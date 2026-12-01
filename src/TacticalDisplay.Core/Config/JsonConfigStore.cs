@@ -121,6 +121,11 @@ public sealed class JsonConfigStore
 
     private static void ApplyDisplaySettingMigrations(TacticalDisplaySettings settings)
     {
+        if (settings.MinTrackedAltitudeFt == 200)
+        {
+            settings.MinTrackedAltitudeFt = 0;
+        }
+
         settings.AirspaceOpacity = System.Math.Clamp(settings.AirspaceOpacity, 0.1, 1.0);
         settings.MapOpacity = System.Math.Clamp(settings.MapOpacity, 0.0, 1.0);
         settings.MapLabelBackgroundOpacity = System.Math.Clamp(settings.MapLabelBackgroundOpacity, 0.0, 1.0);

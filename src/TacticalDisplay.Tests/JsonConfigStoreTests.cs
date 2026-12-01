@@ -102,6 +102,29 @@ public sealed class JsonConfigStoreTests
         Assert.Equal(["efin"], settings.AirspaceFirCodes);
     }
 
+    [Theory]
+    [InlineData(200, 0)]
+    [InlineData(0, 0)]
+    [InlineData(350, 350)]
+    public void LoadDisplaySettings_MigratesOnlyTheOldMinimumTrackedAltitude(double savedMinimum, double expectedMinimum)
+    {
+        var store = new JsonConfigStore(CreateTempDirectory());
+        store.SaveDisplaySettings(new TacticalDisplaySettings
+        {
+            MinTrackedAltitudeFt = savedMinimum,
+            MaxTrackedAltitudeFt = 25000,
+            SelectedRangeNm = 20,
+            Declutter = true
+        });
+
+        var settings = store.LoadDisplaySettings();
+
+        Assert.Equal(expectedMinimum, settings.MinTrackedAltitudeFt);
+        Assert.Equal(25000, settings.MaxTrackedAltitudeFt);
+        Assert.Equal(20, settings.SelectedRangeNm);
+        Assert.True(settings.Declutter);
+    }
+
     [Fact]
     public void LoadManualTargetMetadata_WhenJsonIsInvalid_ReplacesWithEmptyMap()
     {
