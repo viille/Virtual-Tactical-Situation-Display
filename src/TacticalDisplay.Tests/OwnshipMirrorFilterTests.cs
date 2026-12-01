@@ -62,9 +62,12 @@ public sealed class OwnshipMirrorFilterTests
         Assert.Equal(2, repository.Count);
 
         var next = time.AddSeconds(1);
-        repository.ApplySnapshot(new TrafficSnapshot(ownship with { Timestamp = next },
-            [wingman with { Timestamp = next }], next) { SuppressedOwnshipContactIds = ["10"] },
-            classification, settings);
+        var snapshot = new TrafficSnapshot(ownship with { Timestamp = next },
+            [wingman with { Timestamp = next }], next)
+        {
+            SuppressedOwnshipContactIds = ["10"]
+        };
+        repository.ApplySnapshot(snapshot, classification, settings);
 
         Assert.Null(repository.GetTrackedContact("10"));
         Assert.NotNull(repository.GetTrackedContact("11"));
