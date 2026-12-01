@@ -487,8 +487,17 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
     private void HandleObjectAddRemove(IntPtr pData)
     {
         var recv = Marshal.PtrToStructure<SimConnectRecvEventObjectAddRemove>(pData);
-        if (recv.ObjectType != (uint)SimObjectType.Aircraft) return;
+        var eventId = (SystemEventId)recv.EventId;
+        if (eventId is not (SystemEventId.ObjectAdded or SystemEventId.ObjectRemoved)) return;
+
         var objectId = recv.Data;
+        if (DataSourceDebugLog.IsEnabled)
+        {
+            DataSourceDebugLog.Debug(LogSource,
+                $"SimConnect {eventId} | objectId={objectId} objectType={recv.ObjectType}");
+        }
+
+        if (eventId != SystemEventId.ObjectRemoved || recv.ObjectType != (uint)SimObjectType.Aircraft) return;
         lock (_stateLock)
         {
             _latestTraffic.Remove(objectId);
@@ -587,6 +596,11 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                 {
                     generation = ++_nextContactGeneration;
                     _contactGenerations[recv.dwObjectID] = generation;
+                    if (DataSourceDebugLog.IsEnabled)
+                    {
+                        DataSourceDebugLog.Debug(LogSource,
+                            $"Aircraft scan discovered track | objectId={recv.dwObjectID} generation={generation}");
+                    }
                 }
                 _latestTraffic[recv.dwObjectID] = contact with { Generation = generation };
                 _lastTrafficIdentitySamples[recv.dwObjectID] = _latestTraffic[recv.dwObjectID];
