@@ -43,6 +43,12 @@ public sealed class TrafficRepository
         _ownship = snapshot.Ownship;
         _ownshipHistory.Add(snapshot.Ownship);
         _ownshipHistory.RemoveAll(sample => snapshot.Timestamp - sample.Timestamp > TimeSpan.FromSeconds(6));
+        foreach (var id in snapshot.SuppressedOwnshipContactIds)
+        {
+            _contacts.Remove(id);
+            _suppressedContacts.Remove(id);
+        }
+
         var currentContactIds = snapshot.Contacts.Select(contact => contact.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var id in _contacts
                      .Where(pair => pair.Value.Current.Source == TrackSource.TacticalLink && !currentContactIds.Contains(pair.Key))
