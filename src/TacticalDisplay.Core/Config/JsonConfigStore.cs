@@ -1,10 +1,12 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using TacticalDisplay.Core.Models;
 
 namespace TacticalDisplay.Core.Config;
 
 public sealed class JsonConfigStore
 {
+    private const string TrafficMinimumMigrated = "TrafficMinimum200FtMigrated";
     private const string CorruptTimestampFormat = "yyyyMMddHHmmss";
 
     private readonly JsonSerializerOptions _jsonOptions = new()
@@ -37,6 +39,7 @@ public sealed class JsonConfigStore
             var settings = JsonSerializer.Deserialize<TacticalDisplaySettings>(json, _jsonOptions) ?? new TacticalDisplaySettings();
             ApplyDisplaySettingMigrations(settings);
             ValidateDisplaySettings(settings);
+            MigrateTrafficMinimum(path, json, settings);
             return settings;
         }
         catch (Exception)
@@ -51,7 +54,42 @@ public sealed class JsonConfigStore
     public void SaveDisplaySettings(TacticalDisplaySettings settings)
     {
         var path = Path.Combine(ConfigDirectory, "display.json");
-        WriteAllTextAtomic(path, JsonSerializer.Serialize(settings, _jsonOptions));
+        var document = JsonSerializer.SerializeToNode(settings, _jsonOptions)!.AsObject();
+        document[TrafficMinimumMigrated] = true;
+        WriteAllTextAtomic(path, document.ToJsonString(_jsonOptions));
+    }
+
+    private void MigrateTrafficMinimum(string path, string json, TacticalDisplaySettings settings)
+    {
+        if (settings.MinTrackedAltitudeFt != 200)
+        {
+            return;
+        }
+
+        var document = JsonNode.Parse(json)!.AsObject();
+        if (document[TrafficMinimumMigrated] is JsonValue marker &&
+            marker.TryGetValue<bool>(out var migrated) && migrated)
+        {
+            return;
+        }
+
+        settings.MinTrackedAltitudeFt = 0;
+        foreach (var key in document.Select(property => property.Key)
+                     .Where(key => string.Equals(key, nameof(settings.MinTrackedAltitudeFt), StringComparison.OrdinalIgnoreCase))
+                     .ToArray())
+        {
+            document[key] = 0;
+        }
+        document[TrafficMinimumMigrated] = true;
+
+        try
+        {
+            WriteAllTextAtomic(path, document.ToJsonString(_jsonOptions));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Could not save the VTSD traffic altitude migration: {0}", ex.Message);
+        }
     }
 
     public ClassificationConfig LoadClassification()
@@ -121,11 +159,6 @@ public sealed class JsonConfigStore
 
     private static void ApplyDisplaySettingMigrations(TacticalDisplaySettings settings)
     {
-        if (settings.MinTrackedAltitudeFt == 200)
-        {
-            settings.MinTrackedAltitudeFt = 0;
-        }
-
         settings.AirspaceOpacity = System.Math.Clamp(settings.AirspaceOpacity, 0.1, 1.0);
         settings.MapOpacity = System.Math.Clamp(settings.MapOpacity, 0.0, 1.0);
         settings.MapLabelBackgroundOpacity = System.Math.Clamp(settings.MapLabelBackgroundOpacity, 0.0, 1.0);

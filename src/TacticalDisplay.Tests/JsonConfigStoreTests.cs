@@ -108,14 +108,17 @@ public sealed class JsonConfigStoreTests
     [InlineData(350, 350)]
     public void LoadDisplaySettings_MigratesOnlyTheOldMinimumTrackedAltitude(double savedMinimum, double expectedMinimum)
     {
-        var store = new JsonConfigStore(CreateTempDirectory());
-        store.SaveDisplaySettings(new TacticalDisplaySettings
+        var directory = CreateTempDirectory();
+        var path = Path.Combine(directory, "display.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(new
         {
-            MinTrackedAltitudeFt = savedMinimum,
+            minTrackedAltitudeFt = savedMinimum,
             MaxTrackedAltitudeFt = 25000,
             SelectedRangeNm = 20,
-            Declutter = true
-        });
+            Declutter = true,
+            FutureSetting = "keep"
+        }));
+        var store = new JsonConfigStore(directory);
 
         var settings = store.LoadDisplaySettings();
 
@@ -123,6 +126,14 @@ public sealed class JsonConfigStoreTests
         Assert.Equal(25000, settings.MaxTrackedAltitudeFt);
         Assert.Equal(20, settings.SelectedRangeNm);
         Assert.True(settings.Declutter);
+
+        using var persisted = JsonDocument.Parse(File.ReadAllText(path));
+        Assert.Equal(expectedMinimum, persisted.RootElement.GetProperty("minTrackedAltitudeFt").GetDouble());
+        Assert.Equal("keep", persisted.RootElement.GetProperty("FutureSetting").GetString());
+
+        settings.MinTrackedAltitudeFt = 200;
+        store.SaveDisplaySettings(settings);
+        Assert.Equal(200, new JsonConfigStore(directory).LoadDisplaySettings().MinTrackedAltitudeFt);
     }
 
     [Fact]
