@@ -23,7 +23,13 @@ public sealed class TacticalDisplaySettings
     public bool EnableDataSourceDebugLogging { get; set; }
     public double WindowWidth { get; set; } = 1280;
     public double WindowHeight { get; set; } = 840;
-    public double MinTrackedAltitudeFt { get; set; } = 200;
+    public double MinTrackedAltitudeFt { get; set; }
+
+    public bool IncludesTrafficAltitude(double altitudeFt) =>
+        double.IsFinite(altitudeFt) &&
+        (MinTrackedAltitudeFt == 0 || altitudeFt >= MinTrackedAltitudeFt) &&
+        altitudeFt <= MaxTrackedAltitudeFt;
+
     public double MaxTrackedAltitudeFt { get; set; } = 80000;
     public int[] RangeScaleOptionsNm { get; set; } = [5, 10, 20, 40, 80, 100];
     public int SelectedRangeNm { get; set; } = 40;

@@ -12,42 +12,33 @@ namespace TacticalDisplay.Tests;
 public sealed class VatsimCallsignTrafficFeedTests
 {
     [Fact]
-    public async Task Enrichment_CoalescesPendingSnapshotsAndAppliesOwnshipGateBeforePublication()
+    public async Task Enrichment_PublishesSimulatorTrafficWhileVatsimRefreshIsPending()
     {
         var handler = new BlockingHandler();
         var inner = new ManualTrafficFeed();
         var settings = new TacticalDisplaySettings { VatsimDataFeedUrl = "https://unit.test/feed.json" };
-        var feed = new VatsimCallsignTrafficFeed(
-            inner,
-            settings,
-            () => new VatsimOwnshipIdentity("12345", null),
-            new HttpClient(handler));
-        var published = new List<TrafficSnapshot>();
-        var received = new TaskCompletionSource<TrafficSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
-        feed.SnapshotReceived += (_, snapshot) =>
-        {
-            lock (published) published.Add(snapshot);
-            received.TrySetResult(snapshot);
-        };
+        await using var feed = new VatsimCallsignTrafficFeed(inner, settings, () => null, new HttpClient(handler));
+        var published = System.Threading.Channels.Channel.CreateUnbounded<TrafficSnapshot>();
+        feed.SnapshotReceived += (_, snapshot) => published.Writer.TryWrite(snapshot);
 
         var start = DateTimeOffset.UtcNow;
-        inner.Publish(Snapshot(start, "FIRST1"));
-        await handler.RequestStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        inner.Publish(Snapshot(start.AddSeconds(1), "SECOND1"));
-        inner.Publish(Snapshot(start.AddSeconds(2), "OWN1"));
-        handler.Release(new HttpResponseMessage(HttpStatusCode.OK)
+        try
         {
-            Content = new StringContent(
-                "{\"general\":{},\"pilots\":[{\"callsign\":\"OWN1\",\"latitude\":60.1,\"longitude\":24,\"altitude\":5000,\"groundspeed\":250,\"heading\":180,\"cid\":12345}]}",
-                Encoding.UTF8,
-                "application/json")
-        });
+            inner.Publish(Snapshot(start, "FIRST1"));
+            await handler.RequestStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            inner.Publish(Snapshot(start.AddSeconds(1), "SECOND1"));
 
-        var result = await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Equal(start.AddSeconds(2), result.Timestamp);
-        Assert.Null(Assert.Single(result.Contacts).Callsign);
-        lock (published) Assert.Single(published);
-        await feed.DisposeAsync();
+            var first = await published.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            var second = await published.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(start, first.Timestamp);
+            Assert.Equal("FIRST1", Assert.Single(first.Contacts).Callsign);
+            Assert.Equal(start.AddSeconds(1), second.Timestamp);
+            Assert.Equal("SECOND1", Assert.Single(second.Contacts).Callsign);
+        }
+        finally
+        {
+            handler.Release(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        }
     }
 
     [Fact]
@@ -135,6 +126,43 @@ public sealed class VatsimCallsignTrafficFeedTests
                 .Select(contact => contact.Callsign!.Trim().ToUpperInvariant()).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
             snapshot.Contacts.Count(contact => contact.Callsign is not null)));
         await feed.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Enrichment_WeakReplacementDoesNotExtendPreviousCallsign()
+    {
+        var inner = new ManualTrafficFeed();
+        var settings = new TacticalDisplaySettings { VatsimDataFeedUrl = "https://unit.test/feed.json" };
+        await using var feed = new VatsimCallsignTrafficFeed(inner, settings, () => null,
+            new HttpClient(new JsonHandler("""
+                {"general":{},"pilots":[{"callsign":"OLD1","latitude":60.1,"longitude":24,"altitude":5000,"groundspeed":250,"heading":180},{"callsign":"NEW1","latitude":60.2,"longitude":24,"altitude":5500,"groundspeed":250,"heading":180}]}
+                """)));
+        var published = System.Threading.Channels.Channel.CreateUnbounded<TrafficSnapshot>();
+        feed.SnapshotReceived += (_, snapshot) => published.Writer.TryWrite(snapshot);
+
+        var start = DateTimeOffset.UtcNow;
+        var initial = Snapshot(start, null);
+        inner.Publish(initial);
+        var confirmed = await published.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("OLD1", Assert.Single(confirmed.Contacts).Callsign);
+
+        foreach (var seconds in new[] { 10, 25, 31 })
+        {
+            var timestamp = start.AddSeconds(seconds);
+            inner.Publish(new TrafficSnapshot(initial.Ownship with { Timestamp = timestamp },
+                [initial.Contacts[0] with { LatitudeDeg = 60.2, Timestamp = timestamp }], timestamp));
+            var result = await published.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            var contact = Assert.Single(result.Contacts);
+            if (seconds < 31)
+            {
+                Assert.Equal("OLD1", contact.Callsign);
+            }
+            else
+            {
+                Assert.Null(contact.Callsign);
+                Assert.True(contact.CallsignRevoked);
+            }
+        }
     }
 
     [Fact]

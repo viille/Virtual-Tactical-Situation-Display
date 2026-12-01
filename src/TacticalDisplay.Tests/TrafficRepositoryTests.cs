@@ -893,6 +893,46 @@ public sealed class TrafficRepositoryTests
         Assert.Equal("FIN123", repository.BuildPicture(settings).Targets.Single().DisplayName);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0.0)]
+    public void ApplySnapshot_KeepsSlowTaxiingContactWithMissingOrZeroSpeed(double? speedKt)
+    {
+        var repository = new TrafficRepository();
+        var settings = new TacticalDisplaySettings();
+        var classification = new ClassificationConfig();
+        var now = DateTimeOffset.UtcNow;
+        var ownship = new OwnshipState("OWN", 60.0, 24.0, 100, 0, 0, now);
+
+        for (var second = 0; second <= 12; second++)
+        {
+            var timestamp = now.AddSeconds(second);
+            var taxiing = new TrafficContactState("taxiing", null,
+                60.01 + second * 0.000015, 24.0, 100, 0, speedKt, timestamp);
+            var parked = new TrafficContactState("parked", "PARK1",
+                60.02, 24.0, -20, 0, 0, timestamp);
+            repository.ApplySnapshot(new TrafficSnapshot(ownship with { Timestamp = timestamp },
+                [taxiing, parked], timestamp), classification, settings);
+
+            Assert.Equal(2, repository.BuildPicture(settings).Targets.Count);
+        }
+    }
+
+    [Fact]
+    public void ApplySnapshot_HonorsAnExplicitMinimumTrackedAltitude()
+    {
+        var repository = new TrafficRepository();
+        var settings = new TacticalDisplaySettings { MinTrackedAltitudeFt = 200 };
+        var now = DateTimeOffset.UtcNow;
+        var ownship = new OwnshipState("OWN", 60.0, 24.0, 500, 0, 0, now);
+        var contact = new TrafficContactState("low", "LOW1", 60.01, 24.0, 100, 0, 100, now);
+
+        repository.ApplySnapshot(new TrafficSnapshot(ownship, [contact], now),
+            new ClassificationConfig(), settings);
+
+        Assert.Equal(0, repository.Count);
+    }
+
     [Fact]
     public void ApplySnapshot_RevealsSuppressedContactWhenItMoves()
     {

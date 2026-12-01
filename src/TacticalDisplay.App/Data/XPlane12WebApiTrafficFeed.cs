@@ -613,7 +613,7 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
     private bool IsTrackableTraffic(double distanceNm, double altitudeFt) =>
         distanceNm > 0 &&
         distanceNm <= _settings.SelectedRangeNm &&
-        altitudeFt >= _settings.MinTrackedAltitudeFt;
+        _settings.IncludesTrafficAltitude(altitudeFt);
 
     private static bool IsValidLatitudeLongitude(double? latitudeDeg, double? longitudeDeg) =>
         latitudeDeg.HasValue &&

@@ -26,7 +26,6 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
     private readonly TacticalDisplaySettings _settings;
     private readonly HttpClient _httpClient;
     private readonly Func<VatsimOwnshipIdentity?> _getOwnshipIdentity;
-    private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly object _historyLock = new();
     private readonly object _pendingSnapshotLock = new();
     private readonly Queue<TrafficSnapshot> _snapshotHistory = new();
@@ -34,7 +33,8 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
     private readonly CallsignPublicationOwnership _callSignOwnership = new();
     private readonly object _publicationLock = new();
     private IReadOnlyList<VatsimPilotCandidate> _cachedPilots = [];
-    private bool _hasPilotFeedSnapshot;
+    private Task<IReadOnlyList<VatsimPilotCandidate>>? _pilotRefresh;
+    private DateTimeOffset _lastSuccessfulRefreshAt = DateTimeOffset.MinValue;
     private DateTimeOffset _lastRefreshAt = DateTimeOffset.MinValue;
     private bool _isEnriching;
     private TrafficSnapshot? _pendingSnapshot;
@@ -103,8 +103,12 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
         if (_inner is IAarFuelAdapter fuelAdapter) fuelAdapter.FuelSampled -= OnFuelSampled;
         if (_inner is IAarBridgeRuntimeStatusSource bridgeStatus) bridgeStatus.BridgeRuntimeStateChanged -= OnBridgeRuntimeStateChanged;
         await _inner.DisposeAsync();
-        _refreshLock.Dispose();
         _httpClient.Dispose();
+        if (_pilotRefresh is { } refresh)
+        {
+            await Task.WhenAny(refresh).ConfigureAwait(false);
+            _ = refresh.Exception;
+        }
     }
 
     private void OnInnerConnectionChanged(object? sender, bool connected)
@@ -146,16 +150,18 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
             _isEnriching = true;
         }
 
-        _ = EnrichPendingSnapshotsAsync();
+        EnrichPendingSnapshots();
     }
 
-    private async Task EnrichPendingSnapshotsAsync()
+    private void EnrichPendingSnapshots()
     {
         while (true)
         {
             TrafficSnapshot? snapshot;
+            long connectionEpoch;
             lock (_pendingSnapshotLock)
             {
+                connectionEpoch = _connectionEpoch;
                 snapshot = _pendingSnapshot;
                 _pendingSnapshot = null;
                 if (snapshot is null)
@@ -165,14 +171,12 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
                 }
             }
 
-            await EnrichAndPublishOneAsync(snapshot).ConfigureAwait(false);
+            EnrichAndPublishOne(snapshot, connectionEpoch);
         }
     }
 
-    private async Task EnrichAndPublishOneAsync(TrafficSnapshot snapshot)
+    private void EnrichAndPublishOne(TrafficSnapshot snapshot, long connectionEpoch)
     {
-        long connectionEpoch;
-        lock (_pendingSnapshotLock) connectionEpoch = _connectionEpoch;
         if (connectionEpoch != _lastObservedConnectionEpoch)
         {
             _callsignConfirmations.Clear();
@@ -181,13 +185,12 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
 
         try
         {
-            var pilots = await GetPilotsAsync(CancellationToken.None).ConfigureAwait(false);
+            var pilots = GetPilots();
             if (connectionEpoch != GetConnectionEpoch())
             {
                 _callsignConfirmations.Clear();
                 return;
             }
-            if (HasPendingSnapshot()) return;
             var history = GetSnapshotHistory();
             var identity = _getOwnshipIdentity();
             var ownPilot = !string.IsNullOrWhiteSpace(identity?.Cid)
@@ -198,26 +201,17 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
                 identity = identity! with { Callsign = ownPilot.Callsign };
             }
             ResetIdentityStateIfChanged(identity);
-            var allPilots = pilots;
             pilots = ExcludeOwnshipPilots(pilots, identity);
             var reservedCallsigns = snapshot.Contacts
-                .Where(contact => contact.Source == TrackSource.TacticalLink && !string.IsNullOrWhiteSpace(contact.Callsign))
+                .Where(contact => !string.IsNullOrWhiteSpace(contact.Callsign))
                 .Select(contact => contact.Callsign!)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             pilots = pilots.Where(pilot => !reservedCallsigns.Contains(pilot.Callsign)).ToArray();
             var proposed = VatsimCallsignMatcher.EnrichSnapshotFromHistory(snapshot, history, pilots, identity);
-            var confirmationStateBeforeSnapshot = new Dictionary<string, CallsignConfirmation>(_callsignConfirmations, StringComparer.OrdinalIgnoreCase);
             var confirmed = ConfirmCallsignMatches(snapshot, proposed, history, pilots);
             TrafficSnapshot published;
             lock (_pendingSnapshotLock)
             {
-                if (_pendingSnapshot is not null)
-                {
-                    _callsignConfirmations.Clear();
-                    foreach (var pair in confirmationStateBeforeSnapshot) _callsignConfirmations[pair.Key] = pair.Value;
-                    return;
-                }
-
                 if (connectionEpoch != _connectionEpoch)
                 {
                     _callsignConfirmations.Clear();
@@ -240,7 +234,7 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
                 () => $"Callsign lookup failed; publishing simulator snapshot unchanged | error={ex.Message}");
             lock (_pendingSnapshotLock)
             {
-                if (_pendingSnapshot is null && connectionEpoch == _connectionEpoch)
+                if (connectionEpoch == _connectionEpoch)
                 {
                     SnapshotReceived?.Invoke(this, ReconcilePublication(snapshot, GetPublicationIdentity()));
                 }
@@ -251,11 +245,6 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
                 }
             }
         }
-    }
-
-    private bool HasPendingSnapshot()
-    {
-        lock (_pendingSnapshotLock) return _pendingSnapshot is not null;
     }
 
     private long GetConnectionEpoch()
@@ -324,60 +313,60 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
         }
     }
 
-    private async Task<IReadOnlyList<VatsimPilotCandidate>> GetPilotsAsync(CancellationToken cancellationToken)
+    private IReadOnlyList<VatsimPilotCandidate> GetPilots()
     {
-        var refreshInterval = TimeSpan.FromSeconds(Math.Clamp(_settings.VatsimCallsignRefreshSeconds, 15, 300));
         var now = DateTimeOffset.UtcNow;
-        if (_hasPilotFeedSnapshot && now - _lastRefreshAt < refreshInterval)
+        var refreshInterval = TimeSpan.FromSeconds(Math.Clamp(_settings.VatsimCallsignRefreshSeconds, 15, 300));
+        if (_pilotRefresh is null && now - _lastRefreshAt >= refreshInterval)
         {
-            return _cachedPilots;
-        }
-
-        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            now = DateTimeOffset.UtcNow;
-            if (_hasPilotFeedSnapshot && now - _lastRefreshAt < refreshInterval)
-            {
-                return _cachedPilots;
-            }
-
-            using var response = await _httpClient.GetAsync(GetFeedUri(), cancellationToken).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            var feed = await JsonSerializer.DeserializeAsync<VatsimDataFeed>(stream, JsonOptions, cancellationToken).ConfigureAwait(false);
-            if (feed?.Pilots is null)
-            {
-                throw new JsonException("VATSIM feed did not contain a pilots array.");
-            }
-
-            _cachedPilots = feed.Pilots
-                .Where(static pilot => !string.IsNullOrWhiteSpace(pilot.Callsign))
-                .Select(pilot => new VatsimPilotCandidate(
-                    pilot.Callsign.Trim().ToUpperInvariant(),
-                    pilot.Latitude,
-                    pilot.Longitude,
-                    pilot.Altitude,
-                    pilot.Groundspeed,
-                    pilot.Heading,
-                    pilot.LastUpdated ?? feed.General?.UpdateTimestamp,
-                    ReadCid(pilot.Cid)))
-                .ToList() ?? [];
-            _hasPilotFeedSnapshot = true;
             _lastRefreshAt = now;
-
-            DataSourceDebugLog.ThrottledDebug(
-                LogSource,
-                "callsign-feed-refresh",
-                TimeSpan.FromMinutes(1),
-                () => $"VATSIM pilot feed refreshed | pilots={_cachedPilots.Count}");
-
-            return _cachedPilots;
+            _pilotRefresh = RefreshPilotsAsync();
         }
-        finally
+
+        if (_pilotRefresh is { IsCompleted: true } completed)
         {
-            _refreshLock.Release();
+            _pilotRefresh = null;
+            if (completed.IsCompletedSuccessfully)
+            {
+                _cachedPilots = completed.Result;
+                _lastSuccessfulRefreshAt = now;
+            }
+            else
+            {
+                var error = completed.Exception?.GetBaseException().Message ?? "Request cancelled.";
+                DataSourceDebugLog.ThrottledDebug(LogSource, "callsign-feed-refresh-failed",
+                    TimeSpan.FromSeconds(30), () => $"VATSIM pilot feed refresh failed | error={error}");
+            }
         }
+
+        return now - _lastSuccessfulRefreshAt <= refreshInterval + TimeSpan.FromSeconds(10)
+            ? _cachedPilots
+            : [];
+    }
+
+    private async Task<IReadOnlyList<VatsimPilotCandidate>> RefreshPilotsAsync()
+    {
+        using var response = await _httpClient.GetAsync(GetFeedUri()).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+        var feed = await JsonSerializer.DeserializeAsync<VatsimDataFeed>(stream, JsonOptions).ConfigureAwait(false);
+        if (feed?.Pilots is null)
+        {
+            throw new JsonException("VATSIM feed did not contain a pilots array.");
+        }
+
+        return feed.Pilots
+            .Where(static pilot => !string.IsNullOrWhiteSpace(pilot.Callsign))
+            .Select(pilot => new VatsimPilotCandidate(
+                pilot.Callsign.Trim().ToUpperInvariant(),
+                pilot.Latitude,
+                pilot.Longitude,
+                pilot.Altitude,
+                pilot.Groundspeed,
+                pilot.Heading,
+                pilot.LastUpdated ?? feed.General?.UpdateTimestamp,
+                ReadCid(pilot.Cid)))
+            .ToArray();
     }
 
     private void RememberSnapshot(TrafficSnapshot snapshot)
@@ -441,9 +430,9 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
             {
                 var contactIdentity = ContactIdentityKey(enrichedContact);
                 if (_callsignConfirmations.TryGetValue(contactIdentity, out var previous) &&
-                    previous.ConfirmedCallsign is not null && previous.LastObservationTime.HasValue)
+                    previous.ConfirmedCallsign is not null && previous.LastConfirmedEvidenceAt.HasValue)
                 {
-                    if (original.Timestamp - previous.LastObservationTime.Value > ConfirmedCallsignEvidenceRetention)
+                    if (original.Timestamp - previous.LastConfirmedEvidenceAt.Value > ConfirmedCallsignEvidenceRetention)
                     {
                         _callsignConfirmations.Remove(contactIdentity);
                         confirmedContacts.Add(enrichedContact with { Callsign = null, CallsignRevoked = true });
@@ -501,13 +490,11 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
                     $"contact={enrichedContact.Id} callsign={callsign} count={confirmation.CandidateMatchCount} " +
                     $"confirmed={confirmation.Confirmed} pilotUpdated={pilotUpdateTime?.ToString("O") ?? "n/a"}");
 
-            if (confirmation.Confirmed)
+            confirmedContacts.Add(enrichedContact with
             {
-                confirmedContacts.Add(enrichedContact with { Callsign = confirmation.ConfirmedCallsign });
-                continue;
-            }
-
-            confirmedContacts.Add(enrichedContact with { Callsign = confirmation.ConfirmedCallsign });
+                Callsign = confirmation.ConfirmedCallsign,
+                CallsignRevoked = confirmation.ConfirmedCallsign is null && confirmation.PreviousConfirmedCallsign is not null
+            });
         }
 
         return enriched with
@@ -583,11 +570,24 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
             confirmedCallsign = callsign;
         }
 
+        var lastConfirmedEvidenceAt = confirmation.LastConfirmedEvidenceAt;
+        if (string.Equals(confirmedCallsign, callsign, StringComparison.OrdinalIgnoreCase))
+        {
+            lastConfirmedEvidenceAt = observationTime;
+        }
+        else if (lastConfirmedEvidenceAt is DateTimeOffset evidenceAt &&
+                 observationTime - evidenceAt > ConfirmedCallsignEvidenceRetention)
+        {
+            confirmedCallsign = null;
+            lastConfirmedEvidenceAt = null;
+        }
+
         confirmation = confirmation with
         {
             CandidateMatchCount = count,
             LastPilotUpdateTime = pilotUpdateTime ?? confirmation.LastPilotUpdateTime,
             LastObservationTime = observationTime,
+            LastConfirmedEvidenceAt = lastConfirmedEvidenceAt,
             CandidateFirstObservationTime = firstObservationTime,
             PreviousConfirmedCallsign = confirmation.ConfirmedCallsign,
             ConfirmedCallsign = confirmedCallsign,
@@ -785,5 +785,6 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
         string? ConfirmedCallsign,
         bool Confirmed,
         DateTimeOffset? CandidateFirstObservationTime,
-        string? PreviousConfirmedCallsign = null);
+        string? PreviousConfirmedCallsign = null,
+        DateTimeOffset? LastConfirmedEvidenceAt = null);
 }

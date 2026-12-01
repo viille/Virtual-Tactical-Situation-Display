@@ -7,7 +7,7 @@ public sealed class TrafficRepository
 {
     private static readonly TimeSpan StationaryDuplicateGracePeriod = TimeSpan.FromSeconds(5);
     private const double StationarySpeedThresholdKt = 3;
-    private const double MeaningfulMovementThresholdNm = 0.02;
+    private const double MeaningfulMovementThresholdNm = 0.003;
     private static readonly TimeSpan RelativeRangeHistoryWindow = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan MinimumPositionClosureWindow = TimeSpan.FromSeconds(1.5);
     private static readonly TimeSpan MaximumPositionClosureGap = TimeSpan.FromSeconds(3);
@@ -57,7 +57,7 @@ public sealed class TrafficRepository
                 continue;
             }
 
-            if (!PassTrackedAltitude(contact.AltitudeFt, settings.MinTrackedAltitudeFt, settings.MaxTrackedAltitudeFt))
+            if (!settings.IncludesTrafficAltitude(contact.AltitudeFt))
             {
                 _contacts.Remove(contact.Id);
                 continue;
@@ -143,10 +143,6 @@ public sealed class TrafficRepository
     public static string FormatClosureLabel(double? closureKt) =>
         closureKt.HasValue ? $"C{closureKt.Value:+0;-0;+0}" : "C---";
 
-    private static bool PassTrackedAltitude(double altitudeFt, double minTrackedAltitudeFt, double maxTrackedAltitudeFt) =>
-        altitudeFt >= minTrackedAltitudeFt &&
-        altitudeFt <= maxTrackedAltitudeFt;
-
     private bool ShouldSuppressStationaryContact(TrafficContactState contact)
     {
         if (!string.IsNullOrWhiteSpace(contact.Callsign) || !IsStationary(contact))
@@ -155,36 +151,20 @@ public sealed class TrafficRepository
             return false;
         }
 
-        if (!_suppressedContacts.TryGetValue(contact.Id, out var previous))
+        if (!_suppressedContacts.TryGetValue(contact.Id, out var previous) ||
+            previous.PositionAnchor.Generation != contact.Generation ||
+            HasMeaningfulMovement(previous.PositionAnchor, contact))
         {
-            RememberSuppressedContact(contact);
+            _suppressedContacts[contact.Id] = new SuppressedContact(contact, contact.Timestamp);
             return false;
         }
 
-        if (HasMeaningfulMovement(previous.Contact, contact))
+        if (contact.Timestamp > previous.LastSeen)
         {
-            _suppressedContacts.Remove(contact.Id);
-            return false;
+            _suppressedContacts[contact.Id] = previous with { LastSeen = contact.Timestamp };
         }
 
-        RememberSuppressedContact(contact);
-
-        return contact.Timestamp - previous.FirstSeen >= StationaryDuplicateGracePeriod;
-    }
-
-    private void RememberSuppressedContact(TrafficContactState contact)
-    {
-        if (_suppressedContacts.TryGetValue(contact.Id, out var previous))
-        {
-            _suppressedContacts[contact.Id] = previous with
-            {
-                Contact = contact,
-                LastSeen = contact.Timestamp
-            };
-            return;
-        }
-
-        _suppressedContacts[contact.Id] = new SuppressedContact(contact, contact.Timestamp, contact.Timestamp);
+        return contact.Timestamp - previous.PositionAnchor.Timestamp >= StationaryDuplicateGracePeriod;
     }
 
     private static bool IsStationary(TrafficContactState contact) =>
@@ -789,7 +769,6 @@ public sealed class TrafficRepository
     }
 
     private sealed record SuppressedContact(
-        TrafficContactState Contact,
-        DateTimeOffset FirstSeen,
+        TrafficContactState PositionAnchor,
         DateTimeOffset LastSeen);
 }

@@ -678,6 +678,38 @@ public sealed class VatsimCallsignMatcherTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void EnrichSnapshotFromHistory_PrefersDirectCurrentMatchOverHistoricalFallback()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var feedTime = now.AddSeconds(-2);
+        var ownship = new OwnshipState("OWN", 60, 24, 5000, 0, 300, now);
+        var offset = new TrafficContactState("offset", null, 60.05, 24, 5000, 90, 250, feedTime);
+        var history = new TrafficSnapshot(ownship with { Timestamp = feedTime }, [offset], feedTime);
+        var close = offset with { Id = "close", LatitudeDeg = 60.1, Timestamp = now };
+        var current = new TrafficSnapshot(ownship, [offset with { Timestamp = now }, close], now);
+        var pilot = new VatsimPilotCandidate("FIN123", 60.1, 24, 5000, 250, 90, feedTime);
+
+        var enriched = VatsimCallsignMatcher.EnrichSnapshotFromHistory(current, [history], [pilot]);
+
+        Assert.Null(enriched.Contacts[0].Callsign);
+        Assert.Equal("FIN123", enriched.Contacts[1].Callsign);
+    }
+
+    [Fact]
+    public void EnrichSnapshotFromHistory_RejectsDistantKinematicMatchAtDifferentAltitude()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var contact = new TrafficContactState("T1", null, 60.05, 24, 5000, 90, 250, now);
+        var snapshot = new TrafficSnapshot(new OwnshipState("OWN", 60, 24, 5000, 0, 300, now),
+            [contact], now);
+        var pilot = new VatsimPilotCandidate("FIN123", 60.1, 24, 7000, 250, 90, now);
+
+        var enriched = VatsimCallsignMatcher.EnrichSnapshotFromHistory(snapshot, [snapshot], [pilot]);
+
+        Assert.Null(Assert.Single(enriched.Contacts).Callsign);
+    }
+
+    [Fact]
     public void EnrichSnapshotFromHistory_RejectsFallbackWhenMotionDoesNotMatch()
     {
         var now = DateTimeOffset.UtcNow;

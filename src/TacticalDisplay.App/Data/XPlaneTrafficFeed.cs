@@ -153,11 +153,11 @@ public sealed class XPlaneTrafficFeed : ITrafficDataFeed
 
         FSUIPCConnection.AITrafficServices.RefreshAITrafficInformation();
         FSUIPCConnection.AITrafficServices.ApplyFilter(
-            ApplyToGroundTraffic: false,
+            ApplyToGroundTraffic: true,
             ApplyToAirborneTraffic: true,
             StartBearing: 0,
             EndBearing: 360,
-            MinAltitude: _settings.MinTrackedAltitudeFt,
+            MinAltitude: null,
             MaxAltitude: null,
             WithinDistance: _settings.SelectedRangeNm);
 
