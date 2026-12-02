@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.16.3-rc.1 (Unreleased)
+## 0.16.4-rc.1 (Unreleased)
 - Load browser kneepad pages on demand, release map resources on reload and shutdown, and limit overlapping tablet requests.
 - Expire stale SimConnect identity records and old TacticalLink session records to limit memory growth in long sessions.
 - Align the desktop compass rose and overlays to the bearing applied by Mapbox. Set the desktop scope update rate and map turn limit from 10 to 120 Hz in Display settings, with 24 Hz as the default. Skip camera updates for very small changes.
