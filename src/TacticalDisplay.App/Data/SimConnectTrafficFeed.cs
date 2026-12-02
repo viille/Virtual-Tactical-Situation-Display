@@ -293,15 +293,16 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
 
                 if ((now - _lastTrafficRequestAt).TotalMilliseconds >= 500)
                 {
+                    const double callsignTrackingRadiusNm = 100;
                     var radiusMeters = (uint)System.Math.Clamp(
-                        _settings.SelectedRangeNm * 1852.0,
+                        System.Math.Max(_settings.SelectedRangeNm, callsignTrackingRadiusNm) * 1852.0,
                         18520.0,
                         MaxTrafficRequestRadiusMeters);
                     DataSourceDebugLog.ThrottledDebug(
                         LogSource,
                         "traffic-request",
                         TimeSpan.FromSeconds(5),
-                        () => $"Requesting traffic scan | radiusMeters={radiusMeters} rangeNm={_settings.SelectedRangeNm}");
+                        () => $"Requesting traffic scan | radiusMeters={radiusMeters} displayRangeNm={_settings.SelectedRangeNm} callsignTrackingRadiusNm={callsignTrackingRadiusNm}");
                     var trafficRequestHr = api.RequestDataOnSimObjectType(
                         simHandle,
                         (uint)RequestId.TrafficByType,

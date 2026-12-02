@@ -1693,6 +1693,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
         Settings.DataSourceMode = source;
         _repository = new TrafficRepository();
+        _latestOwnship = null;
         Picture = null;
         TrafficText = "0 contacts";
         _refreshCounter = 0;
@@ -1842,7 +1843,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             Application.Current.Dispatcher.BeginInvoke(() => OnTacticalLinkStateChanged(sender, e));
             return;
         }
-        if (!IsTacticalLinkConnected) _repository.RemoveTacticalLinkContacts();
         UpdateAarSampling();
         Aar.NotifyContextChanged();
         Raise(nameof(TacticalLinkStatusText));
@@ -1854,7 +1854,20 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(TacticalLinkState));
         Raise(nameof(IsTacticalLinkConnected));
         Raise(nameof(XPlane12AarStatusText));
-        if (!IsTacticalLinkConnected) _latestOwnship = null;
+        UpdateTacticalLinkTraffic();
+    }
+
+    private void UpdateTacticalLinkTraffic()
+    {
+        if (IsTacticalLinkConnected && DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode) && _latestOwnship is not null)
+        {
+            _repository.UpdateTacticalLinkPeers(_tacticalLink.NearbyPeers, DateTimeOffset.UtcNow, _classification, Settings);
+        }
+        else
+        {
+            _repository.RemoveTacticalLinkContacts();
+        }
+        TrafficText = $"{_repository.Count} contacts";
     }
 
     private void OnCloudAuthStateChanged(object? sender, AuthState state)

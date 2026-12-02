@@ -18,8 +18,6 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
     private const double StrongSwitchMaxDistanceNm = 0.75;
     private const double StrongSwitchMaxAltitudeDeltaFt = 400;
     private static readonly TimeSpan SnapshotHistoryRetention = TimeSpan.FromSeconds(60);
-    private static readonly TimeSpan ConfirmedCallsignEvidenceRetention = TimeSpan.FromSeconds(30);
-
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly ITrafficDataFeed _inner;
@@ -309,7 +307,7 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
                 _identityStateResetPending = false;
             }
 
-            return _callSignOwnership.Reconcile(snapshot, identity?.Callsign, ConfirmedCallsignEvidenceRetention);
+            return _callSignOwnership.Reconcile(snapshot, identity?.Callsign, TimeSpan.FromSeconds(180));
         }
     }
 
@@ -432,15 +430,7 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
                 if (_callsignConfirmations.TryGetValue(contactIdentity, out var previous) &&
                     previous.ConfirmedCallsign is not null && previous.LastConfirmedEvidenceAt.HasValue)
                 {
-                    if (original.Timestamp - previous.LastConfirmedEvidenceAt.Value > ConfirmedCallsignEvidenceRetention)
-                    {
-                        _callsignConfirmations.Remove(contactIdentity);
-                        confirmedContacts.Add(enrichedContact with { Callsign = null, CallsignRevoked = true });
-                    }
-                    else
-                    {
-                        confirmedContacts.Add(enrichedContact with { Callsign = previous.ConfirmedCallsign });
-                    }
+                    confirmedContacts.Add(enrichedContact with { Callsign = previous.ConfirmedCallsign });
                 }
                 else
                 {
@@ -576,7 +566,7 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
             lastConfirmedEvidenceAt = observationTime;
         }
         else if (lastConfirmedEvidenceAt is DateTimeOffset evidenceAt &&
-                 observationTime - evidenceAt > ConfirmedCallsignEvidenceRetention)
+                 observationTime - evidenceAt > TimeSpan.FromSeconds(30))
         {
             confirmedCallsign = null;
             lastConfirmedEvidenceAt = null;

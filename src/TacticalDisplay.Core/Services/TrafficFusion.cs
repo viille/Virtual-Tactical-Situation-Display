@@ -10,10 +10,7 @@ public sealed class TrafficFusion
 
     public TrafficFusionResult Fuse(TrafficSnapshot simulator, IReadOnlyList<TacticalPeer> peers)
     {
-        var direct = peers
-            .Where(peer => peer.LatestTelemetry is not null)
-            .Select(peer => ToTrafficContact(peer, peer.LatestTelemetry!))
-            .ToArray();
+        var direct = GetDirectContacts(peers);
         var directIds = direct.Select(contact => contact.Id).ToHashSet(StringComparer.Ordinal);
         var removed = _previousDirectTrackIds.Except(directIds, StringComparer.Ordinal).ToArray();
         _previousDirectTrackIds.Clear();
@@ -22,6 +19,11 @@ public sealed class TrafficFusion
         var unmatchedSimulator = _deduplicator.SuppressDuplicates(simulator.Contacts, direct);
         return new TrafficFusionResult(unmatchedSimulator.Concat(direct).ToArray(), removed);
     }
+
+    internal static TrafficContactState[] GetDirectContacts(IReadOnlyList<TacticalPeer> peers) => peers
+        .Where(peer => peer.LatestTelemetry is not null)
+        .Select(peer => ToTrafficContact(peer, peer.LatestTelemetry!))
+        .ToArray();
 
     private static TrafficContactState ToTrafficContact(TacticalPeer peer, TacticalTelemetry telemetry) => new(
         "tactical:" + peer.ParticipantId,

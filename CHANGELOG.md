@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.16.3-rc.1 (Unreleased)
+- Update direct TacticalLink peer traffic independently of simulator traffic snapshots so connected peers stay visible when the simulator feed is idle.
+- Scan for MSFS traffic out to at least 100 NM even when the display is zoomed in, so VATSIM callsign matching can continue outside the visible range.
+- Keep confirmed VATSIM callsigns through temporary gaps or ambiguous matches for as long as the contact is tracked. Revoke a callsign when matching evidence identifies a conflict.
+- Extend the evidence window used to resolve competing claims to the same VATSIM callsign from 30 seconds to 3 minutes.
+- Add a local TacticalLink traffic test program for peer updates, disconnects, and reconnects.
+- Keep close formation traffic visible by filtering MSFS ownship mirrors and handling SimConnect object creation and removal separately.
+- Default the minimum tracked altitude to zero and migrate the former 200 ft default once.
+- Show moving and identified ground traffic, including slow taxiing contacts whose speed is missing or reported as zero.
+- Try direct current-position VATSIM matches before fallback matches and enforce the altitude limit for fallback matches.
+- Keep simulator snapshots flowing during VATSIM refreshes and reserve callsigns already supplied by a contact.
+
 ## 0.16.2 - 2026-10-11
 - Route recognized five-tank Headwind A339X/FBW aircraft through their native refuel controller only; prevent a transient direct SimVar write from being reported as a successful transfer.
 - Keep the native refuel controller active while verifying settled simulator fuel read-back, up to 15 seconds, and make the local AAR tester use and verify the same method.

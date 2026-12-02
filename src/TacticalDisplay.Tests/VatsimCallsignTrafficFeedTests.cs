@@ -78,7 +78,7 @@ public sealed class VatsimCallsignTrafficFeedTests
     }
 
     [Fact]
-    public async Task Enrichment_FormationBecomingAmbiguousRetainsConfirmedLabelsUntilEvidenceExpires()
+    public async Task Enrichment_FormationBecomingAmbiguousRetainsConfirmedLabelsForActiveContactLifetime()
     {
         var inner = new ManualTrafficFeed();
         var settings = new TacticalDisplaySettings { VatsimDataFeedUrl = "https://unit.test/feed.json" };
@@ -113,13 +113,19 @@ public sealed class VatsimCallsignTrafficFeedTests
         Assert.Equal("RETRO61", retained.Contacts[0].Callsign);
         Assert.Equal("RETRO62", retained.Contacts[1].Callsign);
 
-        inner.Publish(FormationSnapshot(start.AddSeconds(31), 60.11, 60.11));
+        inner.Publish(FormationSnapshot(start.AddSeconds(181), 60.11, 60.11));
         await signal.WaitAsync(TimeSpan.FromSeconds(5));
-        var expired = published.Last();
-        Assert.All(expired.Contacts, contact =>
+        var retainedLongTerm = published.Last();
+        Assert.Equal("RETRO61", retainedLongTerm.Contacts[0].Callsign);
+        Assert.Equal("RETRO62", retainedLongTerm.Contacts[1].Callsign);
+
+        inner.Publish(FormationSnapshot(start.AddSeconds(182), 60.1, 60.12));
+        await signal.WaitAsync(TimeSpan.FromSeconds(5));
+        var confirmedAgain = published.Last();
+        Assert.All(confirmedAgain.Contacts, contact =>
         {
-            Assert.Null(contact.Callsign);
-            Assert.True(contact.CallsignRevoked);
+            Assert.False(contact.CallsignRevoked);
+            Assert.NotNull(contact.Callsign);
         });
         Assert.All(published, snapshot => Assert.Equal(
             snapshot.Contacts.Where(contact => contact.Callsign is not null)
