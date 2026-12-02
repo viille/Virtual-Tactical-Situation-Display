@@ -714,7 +714,16 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                      .ToList())
         {
             _latestTraffic.Remove(objectId);
+        }
 
+        var identityCutoff = now - (retention + TimeSpan.FromMinutes(2));
+        foreach (var objectId in _lastTrafficIdentitySamples
+                     .Where(pair => pair.Value.Timestamp < identityCutoff)
+                     .Select(pair => pair.Key)
+                     .ToArray())
+        {
+            _lastTrafficIdentitySamples.Remove(objectId);
+            _contactGenerations.Remove(objectId);
         }
     }
 

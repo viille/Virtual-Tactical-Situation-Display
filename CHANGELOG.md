@@ -1,6 +1,11 @@
 # Changelog
 
 ## 0.16.3-rc.1 (Unreleased)
+- Load browser kneepad pages on demand, release map resources on reload and shutdown, and limit overlapping tablet requests.
+- Expire stale SimConnect identity records and old TacticalLink session records to limit memory growth in long sessions.
+- Align the desktop compass rose and overlays to the bearing applied by Mapbox. Set the desktop scope update rate and map turn limit from 10 to 120 Hz in Display settings, with 24 Hz as the default. Skip camera updates for very small changes.
+- Keep settings and window pinning on the desktop by removing SET and PIN from the tablet toolbar.
+- Organize desktop settings into Display, Simulator, Online, Hotkeys, and Support tabs. Keep Save Settings visible and show the tablet display toggle and address under Online.
 - Update direct TacticalLink peer traffic independently of simulator traffic snapshots so connected peers stay visible when the simulator feed is idle.
 - Scan for MSFS traffic out to at least 100 NM even when the display is zoomed in, so VATSIM callsign matching can continue outside the visible range.
 - Keep confirmed VATSIM callsigns through temporary gaps or ambiguous matches for as long as the contact is tracked. Revoke a callsign when matching evidence identifies a conflict.

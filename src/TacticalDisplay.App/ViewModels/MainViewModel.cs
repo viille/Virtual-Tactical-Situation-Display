@@ -269,6 +269,22 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     public ObservableCollection<AirspaceRegionOptionViewModel> AirspaceRegionOptions { get; }
 
+    public double DisplayRefreshRateHz
+    {
+        get => Settings.RenderRateFps;
+        set
+        {
+            var rate = Math.Clamp(value, 10, 120);
+            if (Settings.RenderRateFps == rate)
+                return;
+
+            Settings.RenderRateFps = rate;
+            _renderTimer.Interval = TimeSpan.FromMilliseconds(1000.0 / rate);
+            Raise();
+            Raise(nameof(Settings));
+        }
+    }
+
     public double MapOpacityPercent
     {
         get => Math.Round(Settings.MapOpacity * 100);

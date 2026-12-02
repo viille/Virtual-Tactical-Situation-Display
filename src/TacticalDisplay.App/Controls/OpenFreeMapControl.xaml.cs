@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -24,6 +25,7 @@ public partial class OpenFreeMapControl : UserControl
 
     private bool _webViewReady;
     private bool _initializing;
+    private bool _browserReleased;
     private string? _pendingMapStateJson;
     private bool _mapStateInFlight;
     private bool _webMessageHandlerAttached;
@@ -34,6 +36,15 @@ public partial class OpenFreeMapControl : UserControl
     private DateTimeOffset _lastMapHeartbeatAt;
     private bool _mapShouldRender;
     private readonly DispatcherTimer _mapWatchdogTimer;
+
+    private static readonly DependencyPropertyKey DisplayedBearingDegPropertyKey =
+        DependencyProperty.RegisterReadOnly(nameof(DisplayedBearingDeg), typeof(double?),
+            typeof(OpenFreeMapControl), new PropertyMetadata(null));
+
+    public static readonly DependencyProperty DisplayedBearingDegProperty =
+        DisplayedBearingDegPropertyKey.DependencyProperty;
+
+    public double? DisplayedBearingDeg => (double?)GetValue(DisplayedBearingDegProperty);
 
     public static readonly DependencyProperty PictureProperty = DependencyProperty.Register(
         nameof(Picture),
@@ -82,6 +93,9 @@ public partial class OpenFreeMapControl : UserControl
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (_browserReleased)
+            return;
+
         _mapWatchdogTimer.Start();
         AttachWebViewHandlers();
         if (_webViewReady || _initializing)
@@ -95,13 +109,18 @@ public partial class OpenFreeMapControl : UserControl
         {
             var environment = await CoreWebView2Environment.CreateAsync(
                 userDataFolder: ResolveWebViewUserDataFolder());
+            if (_browserReleased)
+                return;
+
             await MapWebView.EnsureCoreWebView2Async(environment);
+            if (_browserReleased)
+                return;
             MapWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
             MapWebView.CoreWebView2.Settings.AreDevToolsEnabled = false;
             AttachWebViewHandlers();
             MapWebView.NavigateToString(CreateMapHtml());
         }
-        catch (WebView2RuntimeNotFoundException ex)
+        catch (WebView2RuntimeNotFoundException ex) when (!_browserReleased)
         {
             StatusText.Text = $"Map unavailable: WebView2 Runtime is not installed ({ex.HResult:X8})";
             StatusText.Visibility = Visibility.Visible;
@@ -109,6 +128,9 @@ public partial class OpenFreeMapControl : UserControl
         }
         catch (Exception ex)
         {
+            if (_browserReleased)
+                return;
+
             StatusText.Text = $"Map unavailable: {ex.Message} ({ex.HResult:X8})";
             StatusText.Visibility = Visibility.Visible;
         }
@@ -118,17 +140,33 @@ public partial class OpenFreeMapControl : UserControl
         }
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e)
+    private void OnUnloaded(object sender, RoutedEventArgs e) => StopBrowserUpdates();
+
+    private void StopBrowserUpdates()
     {
         DetachWebViewHandlers();
+        SetValue(DisplayedBearingDegPropertyKey, null);
 
         _pendingMapStateJson = null;
         _mapStateInFlight = false;
         _mapWatchdogTimer.Stop();
     }
 
+    internal void ReleaseBrowser()
+    {
+        if (_browserReleased)
+            return;
+
+        _browserReleased = true;
+        _webViewReady = false;
+        StopBrowserUpdates();
+        MapWebView.NavigationCompleted -= OnNavigationCompleted;
+        MapWebView.Dispose();
+    }
+
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
+        SetValue(DisplayedBearingDegPropertyKey, null);
         _webViewReady = e.IsSuccess;
         _mapHeartbeatWatchStartedAt = e.IsSuccess ? DateTimeOffset.UtcNow : DateTimeOffset.MinValue;
         _lastMapHeartbeatAt = DateTimeOffset.MinValue;
@@ -145,6 +183,9 @@ public partial class OpenFreeMapControl : UserControl
 
     private void UpdateMapState()
     {
+        if (_browserReleased)
+            return;
+
         var settings = Settings;
         var picture = Picture;
         var showMap = settings?.ShowMapLayer == true && picture is not null;
@@ -164,6 +205,7 @@ public partial class OpenFreeMapControl : UserControl
             ownship.LongitudeDeg,
             settings.SelectedRangeNm,
             headingUp ? ownship.HeadingDeg : 0.0,
+            settings.RenderRateFps,
             MapboxDefaults.ResolveAccessToken(),
             MapboxDefaults.ResolveDisplayStyleUrl(settings.ShowControlledAirspaceLayer));
 
@@ -232,10 +274,18 @@ public partial class OpenFreeMapControl : UserControl
             return;
         }
 
-        if (!string.Equals(message, "map-state-applied", StringComparison.Ordinal))
+        const string appliedPrefix = "map-state-applied:";
+        if (message?.StartsWith(appliedPrefix, StringComparison.Ordinal) != true)
         {
             return;
         }
+
+        double? bearing = double.TryParse(message.AsSpan(appliedPrefix.Length), NumberStyles.Float,
+            CultureInfo.InvariantCulture, out var appliedBearing) && double.IsFinite(appliedBearing)
+            ? appliedBearing
+            : null;
+        if (_webViewReady && DisplayedBearingDeg != bearing)
+            SetValue(DisplayedBearingDegPropertyKey, bearing);
 
         _mapStateInFlight = false;
         _mapStateSentAt = DateTimeOffset.MinValue;
@@ -326,6 +376,7 @@ public partial class OpenFreeMapControl : UserControl
 
         _lastMapRecoveryAt = now;
         _webViewReady = false;
+        SetValue(DisplayedBearingDegPropertyKey, null);
         _mapStateInFlight = false;
         _mapStateSentAt = DateTimeOffset.MinValue;
         StatusText.Text = "Map restarting...";
@@ -380,9 +431,13 @@ public partial class OpenFreeMapControl : UserControl
             let map = null;
             let currentToken = '';
             let currentStyle = '';
-            const mapUpdateIntervalMs = 500;
+            const steadyMapUpdateIntervalMs = 500;
+            const bearingUpdateThresholdDeg = 0.15;
+            let lastAppliedBearingDeg = null;
+            let lastMapUpdateAt = -Infinity;
             let pendingState = null;
             let updateTimer = null;
+            let heartbeatTimer = null;
 
             const setStatus = text => {
               statusEl.textContent = text || '';
@@ -415,6 +470,7 @@ public partial class OpenFreeMapControl : UserControl
                 map.remove();
                 map = null;
               }
+              lastAppliedBearingDeg = null;
 
               currentToken = token;
               currentStyle = style;
@@ -456,8 +512,10 @@ public partial class OpenFreeMapControl : UserControl
             };
 
             const acknowledgeMapState = () => {
-              window.chrome?.webview?.postMessage('map-state-applied');
+              window.chrome?.webview?.postMessage('map-state-applied:' + (lastAppliedBearingDeg ?? ''));
             };
+
+            const bearingDelta = (a, b) => Math.abs((((a - b) % 360 + 540) % 360) - 180);
 
             const applyLatestMapState = () => {
               updateTimer = null;
@@ -469,17 +527,29 @@ public partial class OpenFreeMapControl : UserControl
               }
 
               try {
+                lastMapUpdateAt = performance.now();
                 if (!ensureMap(state)) {
+                  lastAppliedBearingDeg = null;
                   return;
                 }
 
                 setStatus('');
+                const center = [state.longitudeDeg, state.latitudeDeg];
+                const zoom = calculateZoom(state);
+                if (lastAppliedBearingDeg !== null &&
+                    bearingDelta(state.bearingDeg, lastAppliedBearingDeg) < bearingUpdateThresholdDeg &&
+                    Math.abs(zoom - map.getZoom()) < 0.003 &&
+                    map.project(center).dist(map.project(map.getCenter())) < 1) {
+                  return;
+                }
+
                 map.jumpTo({
-                  center: [state.longitudeDeg, state.latitudeDeg],
-                  zoom: calculateZoom(state),
+                  center,
+                  zoom,
                   bearing: state.bearingDeg,
                   pitch: 0,
                 });
+                lastAppliedBearingDeg = map.getBearing();
               } finally {
                 acknowledgeMapState();
               }
@@ -491,7 +561,14 @@ public partial class OpenFreeMapControl : UserControl
               // for every scope frame can grow the process for the whole session.
               pendingState = state;
               if (updateTimer === null) {
-                updateTimer = setTimeout(applyLatestMapState, mapUpdateIntervalMs);
+                const delta = lastAppliedBearingDeg === null
+                  ? 0
+                  : bearingDelta(state.bearingDeg, lastAppliedBearingDeg);
+                const interval = delta >= bearingUpdateThresholdDeg
+                  ? 1000 / state.turnRefreshRateHz
+                  : steadyMapUpdateIntervalMs;
+                const delay = Math.max(0, interval - (performance.now() - lastMapUpdateAt));
+                updateTimer = setTimeout(applyLatestMapState, delay);
               }
             };
 
@@ -499,8 +576,15 @@ public partial class OpenFreeMapControl : UserControl
               window.chrome.webview.addEventListener('message', event => {
                 window.updateTacticalMap(event.data);
               });
-              setInterval(() => window.chrome.webview.postMessage('map-heartbeat'), 3000);
+              heartbeatTimer = setInterval(() => window.chrome.webview.postMessage('map-heartbeat'), 3000);
             }
+            window.addEventListener('pagehide', () => {
+              clearTimeout(updateTimer);
+              clearInterval(heartbeatTimer);
+              pendingState = null;
+              map?.remove();
+              map = null;
+            }, { once: true });
           </script>
         </body>
         </html>
@@ -536,6 +620,7 @@ public partial class OpenFreeMapControl : UserControl
         double LongitudeDeg,
         double SelectedRangeNm,
         double BearingDeg,
+        double TurnRefreshRateHz,
         string MapboxAccessToken,
         string MapboxStyleUrl);
 }

@@ -184,6 +184,8 @@ public sealed class JsonConfigStore
             settings.SelectedRangeNm = 100;
         }
 
+        settings.RenderRateFps = System.Math.Clamp(settings.RenderRateFps, 10, 120);
+
         if (settings.TrailLengthSamples == 15)
         {
             settings.TrailLengthSamples = 90;

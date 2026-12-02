@@ -34,6 +34,8 @@ public partial class MainWindow : Window
     private const double MinWidthWithoutSettings = 640;
     private const double ScopeSettingsGapWidth = 10;
     private const int MaxCachedKneepadWebViews = 6;
+    private bool _kneepadRefreshRunning;
+    private bool _kneepadRefreshPending;
     private static readonly MarkdownPipeline CloudKneepadMarkdownPipeline = new MarkdownPipelineBuilder()
         .UseAdvancedExtensions()
         .DisableHtml()
@@ -649,6 +651,31 @@ public partial class MainWindow : Window
 
     private async Task UpdateKneepadWebViewsAsync()
     {
+        _kneepadRefreshPending = true;
+        if (_kneepadRefreshRunning || _isClosing)
+            return;
+
+        _kneepadRefreshRunning = true;
+        try
+        {
+            while (_kneepadRefreshPending && !_isClosing)
+            {
+                _kneepadRefreshPending = false;
+                await RefreshSelectedKneepadWebViewAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            DataSourceDebugLog.Warn("App", $"Kneepad WebView2 refresh failed | {ex.Message}");
+        }
+        finally
+        {
+            _kneepadRefreshRunning = false;
+        }
+    }
+
+    private async Task RefreshSelectedKneepadWebViewAsync()
+    {
         var environment = _kneepadWebViewEnvironment;
         if (environment is null)
         {
@@ -656,7 +683,8 @@ public partial class MainWindow : Window
         }
 
         var pages = _viewModel.Settings.KneepadPages;
-        var livePages = pages.ToHashSet();
+        var livePages = pages.Where(page => string.Equals(page.ContentMode, "Url", StringComparison.OrdinalIgnoreCase) &&
+            TryBuildKneepadUri(page.Url, out _)).ToHashSet();
         foreach (var stale in _kneepadWebViews.Keys.Where(page => !livePages.Contains(page)).ToList())
         {
             var webView = _kneepadWebViews[stale];
@@ -667,32 +695,30 @@ public partial class MainWindow : Window
 
         var selectedIndex = pages.Count == 0 ? -1 : System.Math.Clamp(_viewModel.Settings.SelectedKneepadPageIndex, 0, pages.Count - 1);
         var selectedPage = selectedIndex >= 0 ? pages[selectedIndex] : null;
-        foreach (var page in pages)
+        foreach (var webView in _kneepadWebViews.Values)
+            webView.Visibility = Visibility.Collapsed;
+
+        if (!_viewModel.ShowKneepadUrl || selectedPage is null || !livePages.Contains(selectedPage) ||
+            !TryBuildKneepadUri(selectedPage.Url, out var pageUri))
+            return;
+
+        if (!_kneepadWebViews.ContainsKey(selectedPage) && _kneepadWebViews.Count >= MaxCachedKneepadWebViews)
         {
-            if (!string.Equals(page.ContentMode, "Url", StringComparison.OrdinalIgnoreCase) ||
-                !TryBuildKneepadUri(page.Url, out var pageUri))
-            {
-                if (_kneepadWebViews.TryGetValue(page, out var oldWebView))
-                {
-                    oldWebView.Visibility = Visibility.Collapsed;
-                }
-
-                continue;
-            }
-
-            var webView = await EnsureKneepadPageWebViewAsync(page, environment);
-            webView.Visibility = ReferenceEquals(page, selectedPage) && _viewModel.ShowKneepadUrl
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-
-            if (webView.Source is null ||
-                !string.Equals(webView.Source.AbsoluteUri, pageUri!.AbsoluteUri, StringComparison.OrdinalIgnoreCase))
-            {
-                webView.Source = pageUri;
-            }
+            var oldest = _kneepadWebViews.First();
+            _kneepadWebViews.Remove(oldest.Key);
+            KneepadWebViewHost.Children.Remove(oldest.Value);
+            DisposeKneepadWebView(oldest.Value);
         }
 
-        TrimKneepadWebViewCache(selectedPage);
+        var selectedWebView = await EnsureKneepadPageWebViewAsync(selectedPage, environment);
+        if (_isClosing || _kneepadRefreshPending)
+            return;
+
+        if (selectedWebView.Source is null ||
+            !string.Equals(selectedWebView.Source.AbsoluteUri, pageUri!.AbsoluteUri, StringComparison.OrdinalIgnoreCase))
+            selectedWebView.Source = pageUri;
+
+        selectedWebView.Visibility = Visibility.Visible;
     }
 
     private async Task<WebView2> EnsureKneepadPageWebViewAsync(KneepadPage page, CoreWebView2Environment environment)
@@ -708,26 +734,19 @@ public partial class MainWindow : Window
         };
         _kneepadWebViews[page] = webView;
         KneepadWebViewHost.Children.Add(webView);
-        await webView.EnsureCoreWebView2Async(environment);
-        return webView;
-    }
-
-    private void TrimKneepadWebViewCache(KneepadPage? selectedPage)
-    {
-        if (_kneepadWebViews.Count <= MaxCachedKneepadWebViews)
+        try
         {
-            return;
+            await webView.EnsureCoreWebView2Async(environment);
+            return webView;
         }
-
-        foreach (var page in _kneepadWebViews.Keys
-                     .Where(page => !ReferenceEquals(page, selectedPage))
-                     .Take(_kneepadWebViews.Count - MaxCachedKneepadWebViews)
-                     .ToList())
+        catch
         {
-            var webView = _kneepadWebViews[page];
-            KneepadWebViewHost.Children.Remove(webView);
-            DisposeKneepadWebView(webView);
-            _kneepadWebViews.Remove(page);
+            if (_kneepadWebViews.Remove(page))
+            {
+                KneepadWebViewHost.Children.Remove(webView);
+                DisposeKneepadWebView(webView);
+            }
+            throw;
         }
     }
 
@@ -1077,6 +1096,7 @@ public partial class MainWindow : Window
         {
             StoreWindowSize();
             DisposeAllKneepadWebViews();
+            MapControl.ReleaseBrowser();
             _hotkeyService.Dispose();
             if (_webDisplayServer is not null)
             {
@@ -1117,6 +1137,7 @@ public partial class MainWindow : Window
             CloseOwnedWindowsExcept(progressWindow);
             StoreWindowSize();
             DisposeAllKneepadWebViews();
+            MapControl.ReleaseBrowser();
             _hotkeyService.Dispose();
             if (_webDisplayServer is not null)
             {
