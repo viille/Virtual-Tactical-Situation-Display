@@ -1469,8 +1469,8 @@
                         <TabItem Header="Support">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <StackPanel Margin="8,8,8,0">
-                                    <Expander Header="Privacy" Foreground="#7CB9A9" Margin="0,0,0,4">
-                                        <StackPanel Margin="0,8,0,0">
+                                    <GroupBox Header="Privacy" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                        <StackPanel>
                                             <TextBlock Text="VTSD sends one anonymous app_active ping per UTC day with installation ID and app version only. It also sends a ping when the app version changes."
                                                        Foreground="#7CB9A9"
                                                        TextWrapping="Wrap" />
@@ -1483,10 +1483,10 @@
                                                        TextWrapping="Wrap"
                                                        Margin="0,4,0,0" />
                                         </StackPanel>
-                                    </Expander>
+                                    </GroupBox>
 
-                                    <Expander Header="Debug" Foreground="#7CB9A9" Margin="0,0,0,4">
-                                        <StackPanel Margin="0,8,0,0">
+                                    <GroupBox Header="Debug" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                        <StackPanel>
                                             <CheckBox Content="Debug"
                                                       IsChecked="{Binding DataSourceDebugLoggingEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                       Foreground="#9AFAD7" />
@@ -1508,7 +1508,7 @@
                                                        TextWrapping="Wrap"
                                                        Margin="0,8,0,0" />
                                         </StackPanel>
-                                    </Expander>
+                                    </GroupBox>
                                 </StackPanel>
                             </ScrollViewer>
                         </TabItem>

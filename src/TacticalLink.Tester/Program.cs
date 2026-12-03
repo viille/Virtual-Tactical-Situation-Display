@@ -1,6 +1,19 @@
 using TacticalDisplay.Core.Models;
 using TacticalDisplay.Core.Services;
 
+if (args.Length != 0)
+{
+    if (args.Length != 2 || args[0] != "--relay")
+    {
+        Console.Error.WriteLine("Usage: TacticalLink.Tester [--relay <path-to-server-exe>]");
+        Environment.ExitCode = 2;
+        return;
+    }
+
+    await RelaySmokeTest.RunAsync(args[1]);
+    return;
+}
+
 var start = DateTimeOffset.UtcNow;
 var settings = new TacticalDisplaySettings();
 var classification = new ClassificationConfig();
