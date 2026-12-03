@@ -3,9 +3,27 @@ using TacticalDisplay.Core.Services;
 
 if (args.Length != 0)
 {
+    if (args is ["--remote-relay", var keyPath])
+    {
+        await RelaySmokeTest.RunRemoteAsync(keyPath);
+        return;
+    }
+
+    if (args is ["--create-relay-key", var privateKeyPath])
+    {
+        RelaySmokeTest.CreateKeyPair(privateKeyPath);
+        return;
+    }
+
+    if (args is ["--production"])
+    {
+        await ProductionSmokeTest.RunAsync();
+        return;
+    }
+
     if (args.Length != 2 || args[0] != "--relay")
     {
-        Console.Error.WriteLine("Usage: TacticalLink.Tester [--relay <path-to-server-exe>]");
+        Console.Error.WriteLine("Usage: TacticalLink.Tester [--relay <server-exe> | --production | --remote-relay <private-pem> | --create-relay-key <private-pem>]");
         Environment.ExitCode = 2;
         return;
     }

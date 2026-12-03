@@ -33,6 +33,47 @@ Replace the example hostname in the health URL if using a different one. The Tac
 
 To upgrade an existing installation, check out the intended revision and run the same Compose command. Rebuilding the service disconnects active clients and clears in-memory peer state.
 
+## Temporary production relay test
+
+The relay test uses `/v1/test-relay` on a separate peer hub. It accepts only the
+synthetic identities TEST1 and TEST2, does not enable AAR, and never forwards
+test telemetry to the normal `/v1` hub. The endpoint is disabled unless a
+separate RSA public key and a UTC expiry are configured.
+
+1. On the test PC, create a dedicated key in your private SSH directory:
+
+   ```powershell
+   .\TacticalLink.Tester\TacticalLink.Tester.exe --create-relay-key "$env:USERPROFILE\.ssh\vtsd-relay-test.pem"
+   ```
+
+2. Install only the generated `.pem.pub` file's public key in the server's
+   deployment `.env`. Replace the inner newlines with literal `\n`, as for
+   the production public key. Set the expiry to a UTC timestamp within the next
+   24 hours. On Ubuntu, `date -u -d '+30 minutes' +%Y-%m-%dT%H:%M:%SZ` prints a
+   suitable value. Leave the existing production signer settings unchanged.
+
+   ```dotenv
+   TACTICAL_LINK_TEST_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
+   TACTICAL_LINK_TEST_ENABLED_UNTIL=YYYY-MM-DDTHH:MM:SSZ
+   ```
+
+3. Rebuild and recreate only the TacticalLink service:
+
+   ```sh
+   docker compose --env-file deploy/tactical-link/.env -f deploy/tactical-link/docker-compose.yml up -d --build --no-deps tactical-link
+   ```
+
+4. On the test PC, run:
+
+   ```powershell
+   .\TacticalLink.Tester\TacticalLink.Tester.exe --remote-relay "$env:USERPROFILE\.ssh\vtsd-relay-test.pem"
+   ```
+
+Run with at least two minutes left in the window. The tester checks anonymous
+rejection, both callsigns, two-way telemetry, disconnect, and reconnect. The
+server stops admitting tests at the configured expiry. To disable it sooner,
+remove both test settings and recreate the service.
+
 ## Operational limits
 
 Interest defaults to 200 NM and clients may request a radius up to the separately configured safe maximum (1 to 1000 NM, default 500 NM). Reconnect grace is 12 seconds; each authenticated session receives a random public participant ID, retained for reconnect grace, and replacement connections receive a higher generation. Outbound queues are bounded; telemetry coalesces to the newest unsent value per peer. Clients whose queues fill are disconnected. Automated in-process tests cover 50 and 100 participants at 20 frames per second; they are not a measurement of the target VPS. Measure on the 2 vCPU / 4 GB host before making capacity claims.

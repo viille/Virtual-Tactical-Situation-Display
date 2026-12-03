@@ -29,3 +29,20 @@ key for two short-lived test identities. It checks authenticated peer discovery,
 telemetry delivery, disconnect, and reconnect over WebSockets, then stops the
 server it started. No simulator, VATSIM sign-in, or production credentials are
 needed.
+
+## Production smoke check
+
+```powershell
+dotnet run --project src/TacticalLink.Tester -- --production
+```
+
+This checks production HTTPS, AAR registry status, and that the WebSocket endpoint
+rejects an anonymous connection. For an authenticated handshake, supply a
+short-lived server-issued token via the process environment variable
+`VTSD_TEST_PRODUCTION_TOKEN`. Use a dedicated test identity with no concurrent
+desktop session because the server replaces connections for the same identity.
+The tester does not send `CONNECT` or telemetry in production mode.
+
+Use `--remote-relay <private-pem>` for the two-client live relay check. It uses
+the dedicated production test endpoint. Follow the [deployment guide](../../deploy/tactical-link/README.md#temporary-production-relay-test)
+to generate the test key and enable the server's temporary test window.

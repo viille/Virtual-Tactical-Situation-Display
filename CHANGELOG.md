@@ -1,6 +1,9 @@
 # Changelog
 
 ## 0.16.4-rc.1 (Unreleased)
+- Add an isolated, time-limited TacticalLink endpoint for testing two synthetic callsigns from one PC without a simulator or VATSIM sign-in.
+- Add a TacticalLink production smoke check for HTTPS, registry availability, and WebSocket authentication.
+- Retry failed TacticalLink AAR registry refreshes after one minute and resume five-minute checks after a successful refresh.
 - Add a solo TacticalLink relay test using two signed test identities and a temporary loopback server.
 - Load browser kneepad pages on demand, release map resources on reload and shutdown, and limit overlapping tablet requests.
 - Expire stale SimConnect identity records and old TacticalLink session records to limit memory growth in long sessions.
