@@ -7,7 +7,7 @@ public sealed class TrafficRepository
 {
     private static readonly TimeSpan StationaryDuplicateGracePeriod = TimeSpan.FromSeconds(5);
     private const double StationarySpeedThresholdKt = 3;
-    private const double MeaningfulMovementThresholdNm = 0.02;
+    private const double MeaningfulMovementThresholdNm = 0.003;
     private static readonly TimeSpan RelativeRangeHistoryWindow = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan MinimumPositionClosureWindow = TimeSpan.FromSeconds(1.5);
     private static readonly TimeSpan MaximumPositionClosureGap = TimeSpan.FromSeconds(3);
@@ -43,21 +43,51 @@ public sealed class TrafficRepository
         _ownship = snapshot.Ownship;
         _ownshipHistory.Add(snapshot.Ownship);
         _ownshipHistory.RemoveAll(sample => snapshot.Timestamp - sample.Timestamp > TimeSpan.FromSeconds(6));
-        var currentContactIds = snapshot.Contacts.Select(contact => contact.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in snapshot.SuppressedOwnshipContactIds)
+        {
+            _contacts.Remove(id);
+            _suppressedContacts.Remove(id);
+        }
+
+        ApplyContacts(snapshot.Ownship, snapshot.Contacts, snapshot.Timestamp, classification, settings, peersOnly: false);
+    }
+
+    public void UpdateTacticalLinkPeers(
+        IReadOnlyList<TacticalPeer> peers,
+        DateTimeOffset timestamp,
+        ClassificationConfig classification,
+        TacticalDisplaySettings settings)
+    {
+        if (_ownship is { } ownship)
+            ApplyContacts(ownship, TrafficFusion.GetDirectContacts(peers), timestamp, classification, settings, peersOnly: true);
+    }
+
+    private void ApplyContacts(
+        OwnshipState ownship,
+        IReadOnlyList<TrafficContactState> contacts,
+        DateTimeOffset timestamp,
+        ClassificationConfig classification,
+        TacticalDisplaySettings settings,
+        bool peersOnly)
+    {
+        var currentContactIds = contacts.Select(contact => contact.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var id in _contacts
                      .Where(pair => pair.Value.Current.Source == TrackSource.TacticalLink && !currentContactIds.Contains(pair.Key))
                      .Select(pair => pair.Key)
                      .ToArray())
             _contacts.Remove(id);
-        foreach (var contact in snapshot.Contacts)
+        foreach (var contact in contacts)
         {
+            if (peersOnly && timestamp - contact.Timestamp > TimeSpan.FromSeconds(settings.RemoveAfterSeconds))
+                continue;
+
             if (ShouldSuppressStationaryContact(contact))
             {
                 _contacts.Remove(contact.Id);
                 continue;
             }
 
-            if (!PassTrackedAltitude(contact.AltitudeFt, settings.MinTrackedAltitudeFt, settings.MaxTrackedAltitudeFt))
+            if (!settings.IncludesTrafficAltitude(contact.AltitudeFt))
             {
                 _contacts.Remove(contact.Id);
                 continue;
@@ -65,21 +95,24 @@ public sealed class TrafficRepository
 
             if (!_contacts.TryGetValue(contact.Id, out var tracked) || tracked.Generation != contact.Generation)
             {
-                tracked = new TrackedContact(contact, snapshot.Ownship, Classify(contact, classification), _ownshipHistory, snapshot.Timestamp);
+                tracked = new TrackedContact(contact, ownship, Classify(contact, classification), _ownshipHistory, timestamp);
                 _contacts[contact.Id] = tracked;
             }
 
             tracked.PrepareGeneration(contact);
             var enrichedContact = tracked.ResolveCallsign(contact);
-            tracked.Update(enrichedContact, snapshot.Ownship, settings.TrailLengthSamples, Classify(enrichedContact, classification), _ownshipHistory, snapshot.Timestamp);
+            tracked.Update(enrichedContact, ownship, settings.TrailLengthSamples, Classify(enrichedContact, classification), _ownshipHistory, timestamp);
         }
 
-        var staleCutoff = snapshot.Timestamp - TimeSpan.FromSeconds(settings.StaleSeconds);
-        var removeCutoff = snapshot.Timestamp - TimeSpan.FromSeconds(settings.RemoveAfterSeconds);
+        var staleCutoff = timestamp - TimeSpan.FromSeconds(settings.StaleSeconds);
+        var removeCutoff = timestamp - TimeSpan.FromSeconds(settings.RemoveAfterSeconds);
         var removeIds = new List<string>();
 
         foreach (var pair in _contacts)
         {
+            if (peersOnly && pair.Value.Current.Source != TrackSource.TacticalLink)
+                continue;
+
             pair.Value.IsStale = pair.Value.LastUpdate < staleCutoff;
             if (pair.Value.LastUpdate < removeCutoff)
             {
@@ -92,7 +125,10 @@ public sealed class TrafficRepository
             _contacts.Remove(removeId);
         }
 
-        var suppressedRemoveCutoff = snapshot.Timestamp -
+        if (peersOnly)
+            return;
+
+        var suppressedRemoveCutoff = timestamp -
             TimeSpan.FromSeconds(System.Math.Max(settings.RemoveAfterSeconds, 1));
         foreach (var removeId in _suppressedContacts
                      .Where(pair => pair.Value.LastSeen < suppressedRemoveCutoff)
@@ -143,10 +179,6 @@ public sealed class TrafficRepository
     public static string FormatClosureLabel(double? closureKt) =>
         closureKt.HasValue ? $"C{closureKt.Value:+0;-0;+0}" : "C---";
 
-    private static bool PassTrackedAltitude(double altitudeFt, double minTrackedAltitudeFt, double maxTrackedAltitudeFt) =>
-        altitudeFt >= minTrackedAltitudeFt &&
-        altitudeFt <= maxTrackedAltitudeFt;
-
     private bool ShouldSuppressStationaryContact(TrafficContactState contact)
     {
         if (!string.IsNullOrWhiteSpace(contact.Callsign) || !IsStationary(contact))
@@ -155,36 +187,20 @@ public sealed class TrafficRepository
             return false;
         }
 
-        if (!_suppressedContacts.TryGetValue(contact.Id, out var previous))
+        if (!_suppressedContacts.TryGetValue(contact.Id, out var previous) ||
+            previous.PositionAnchor.Generation != contact.Generation ||
+            HasMeaningfulMovement(previous.PositionAnchor, contact))
         {
-            RememberSuppressedContact(contact);
+            _suppressedContacts[contact.Id] = new SuppressedContact(contact, contact.Timestamp);
             return false;
         }
 
-        if (HasMeaningfulMovement(previous.Contact, contact))
+        if (contact.Timestamp > previous.LastSeen)
         {
-            _suppressedContacts.Remove(contact.Id);
-            return false;
+            _suppressedContacts[contact.Id] = previous with { LastSeen = contact.Timestamp };
         }
 
-        RememberSuppressedContact(contact);
-
-        return contact.Timestamp - previous.FirstSeen >= StationaryDuplicateGracePeriod;
-    }
-
-    private void RememberSuppressedContact(TrafficContactState contact)
-    {
-        if (_suppressedContacts.TryGetValue(contact.Id, out var previous))
-        {
-            _suppressedContacts[contact.Id] = previous with
-            {
-                Contact = contact,
-                LastSeen = contact.Timestamp
-            };
-            return;
-        }
-
-        _suppressedContacts[contact.Id] = new SuppressedContact(contact, contact.Timestamp, contact.Timestamp);
+        return contact.Timestamp - previous.PositionAnchor.Timestamp >= StationaryDuplicateGracePeriod;
     }
 
     private static bool IsStationary(TrafficContactState contact) =>
@@ -605,6 +621,14 @@ public sealed class TrafficRepository
             }
 
             var latest = history.OrderByDescending(sample => sample.Timestamp).FirstOrDefault();
+            if (latest is not null && contact.Source == TrackSource.TacticalLink)
+            {
+                DisplayOwnshipForCurrent = latest;
+                DisplayContactForCurrent = contact;
+                DisplayGeometryMode = "tactical-link-latest-ownship";
+                return;
+            }
+
             if (latest is not null &&
                 (latest.Timestamp - targetTimestamp).Duration() <= TimeSpan.FromSeconds(1) &&
                 (snapshotTimestamp - latest.Timestamp).TotalSeconds <= 1 &&
@@ -789,7 +813,6 @@ public sealed class TrafficRepository
     }
 
     private sealed record SuppressedContact(
-        TrafficContactState Contact,
-        DateTimeOffset FirstSeen,
+        TrafficContactState PositionAnchor,
         DateTimeOffset LastSeen);
 }

@@ -92,19 +92,6 @@ public static class VatsimCallsignMatcher
 
         var simulatorContacts = snapshot.Contacts.Where(contact => contact.Source != TrackSource.TacticalLink).ToArray();
         var assignedCallsigns = AssignHistoricalMatches(simulatorContacts, history, pilots);
-        var unresolvedContacts = simulatorContacts
-            .Where(contact =>
-                string.IsNullOrWhiteSpace(contact.Callsign) &&
-                !assignedCallsigns.ContainsKey(contact.Id))
-            .ToList();
-        var assignedPilotIndexes = assignedCallsigns.Values
-            .Select(callsign => FindPilotIndexByCallsign(pilots, callsign))
-            .Where(static index => index >= 0)
-            .ToHashSet();
-        foreach (var pair in AssignCurrentMatches(unresolvedContacts, pilots, null, assignedPilotIndexes))
-        {
-            assignedCallsigns[pair.Key] = pair.Value;
-        }
 
         return EnrichAssignedSnapshot(snapshot, assignedCallsigns);
     }
@@ -200,6 +187,16 @@ public static class VatsimCallsignMatcher
             .Select(callsign => FindPilotIndexByCallsign(pilots, callsign))
             .Where(static index => index >= 0)
             .ToHashSet();
+        // Try direct current-position matches before reserving any callsign through fallback.
+        var unresolvedContacts = contacts
+            .Where(contact => string.IsNullOrWhiteSpace(contact.Callsign) && !assignments.ContainsKey(contact.Id))
+            .ToArray();
+        foreach (var pair in AssignCurrentMatches(unresolvedContacts, pilots, null, assignedPilotIndexes))
+        {
+            assignments[pair.Key] = pair.Value;
+            assignedPilotIndexes.Add(FindPilotIndexByCallsign(pilots, pair.Value));
+        }
+
         var fallbackCandidates = new List<MatchCandidate>();
         for (var contactIndex = 0; contactIndex < contacts.Count; contactIndex++)
         {
@@ -883,11 +880,9 @@ public static class VatsimCallsignMatcher
             (!hasReliableMotion ||
                 ((!hasHeading || headingDeltaDeg <= MaxMatchHeadingDeltaDeg) &&
                  (!hasSpeed || speedDeltaKt <= MaxMatchSpeedDeltaKt)));
-        var altitudeWithinFallback = altitudeDeltaFt <= FallbackMaxAltitudeDeltaFt ||
-            (distanceNm > NearFallbackMaxDistanceNm && hasReliableMotion);
         var isMatch = (timestampAligned && hasReliableMotion &&
             distanceNm <= FallbackMaxDistanceNm &&
-            altitudeWithinFallback &&
+            altitudeDeltaFt <= FallbackMaxAltitudeDeltaFt &&
             headingDeltaDeg <= FallbackMaxHeadingDeltaDeg &&
             speedDeltaKt <= FallbackMaxSpeedDeltaKt) ||
             (!hasReliableMotion && isNearPositionMatch);

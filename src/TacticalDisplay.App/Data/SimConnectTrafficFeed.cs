@@ -45,8 +45,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
     private readonly Dictionary<uint, long> _contactGenerations = [];
     private long _nextContactGeneration;
     private long _sessionGeneration;
-    private readonly Dictionary<uint, int> _ghostHitCounts = [];
-    private readonly HashSet<uint> _suppressedTrafficIds = [];
+    private readonly OwnshipMirrorFilter _ownshipMirrors = new();
+    private const uint SimConnectUserObjectId = 0;
     private DateTimeOffset _lastOwnshipSampleAt = DateTimeOffset.MinValue;
     private DateTimeOffset _lastTrafficRequestAt = DateTimeOffset.MinValue;
     private DateTimeOffset _lastTrafficSampleAt = DateTimeOffset.MinValue;
@@ -293,15 +293,16 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
 
                 if ((now - _lastTrafficRequestAt).TotalMilliseconds >= 500)
                 {
+                    const double callsignTrackingRadiusNm = 100;
                     var radiusMeters = (uint)System.Math.Clamp(
-                        _settings.SelectedRangeNm * 1852.0,
+                        System.Math.Max(_settings.SelectedRangeNm, callsignTrackingRadiusNm) * 1852.0,
                         18520.0,
                         MaxTrafficRequestRadiusMeters);
                     DataSourceDebugLog.ThrottledDebug(
                         LogSource,
                         "traffic-request",
                         TimeSpan.FromSeconds(5),
-                        () => $"Requesting traffic scan | radiusMeters={radiusMeters} rangeNm={_settings.SelectedRangeNm}");
+                        () => $"Requesting traffic scan | radiusMeters={radiusMeters} displayRangeNm={_settings.SelectedRangeNm} callsignTrackingRadiusNm={callsignTrackingRadiusNm}");
                     var trafficRequestHr = api.RequestDataOnSimObjectType(
                         simHandle,
                         (uint)RequestId.TrafficByType,
@@ -487,15 +488,23 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
     private void HandleObjectAddRemove(IntPtr pData)
     {
         var recv = Marshal.PtrToStructure<SimConnectRecvEventObjectAddRemove>(pData);
-        if (recv.ObjectType != (uint)SimObjectType.Aircraft) return;
+        var eventId = (SystemEventId)recv.EventId;
+        if (eventId is not (SystemEventId.ObjectAdded or SystemEventId.ObjectRemoved)) return;
+
         var objectId = recv.Data;
+        if (DataSourceDebugLog.IsEnabled)
+        {
+            DataSourceDebugLog.Debug(LogSource,
+                $"SimConnect {eventId} | objectId={objectId} objectType={recv.ObjectType}");
+        }
+
+        if (eventId != SystemEventId.ObjectRemoved || recv.ObjectType != (uint)SimObjectType.Aircraft) return;
         lock (_stateLock)
         {
             _latestTraffic.Remove(objectId);
             _contactGenerations.Remove(objectId);
             _lastTrafficIdentitySamples.Remove(objectId);
-            _ghostHitCounts.Remove(objectId);
-            _suppressedTrafficIds.Remove(objectId);
+            _ownshipMirrors.Remove(objectId);
         }
     }
 
@@ -551,42 +560,30 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
 
         if (recv.dwRequestID == (uint)RequestId.TrafficByType)
         {
-            if (recv.dwObjectID == 0)
+            if (recv.dwObjectID == SimConnectUserObjectId)
             {
                 return;
             }
 
             var trafficRaw = Marshal.PtrToStructure<TrafficRaw>(payloadPtr);
             var now = DateTimeOffset.UtcNow;
-            if (IsLikelyOwnshipGhost(trafficRaw))
-            {
-                lock (_stateLock)
-                {
-                    _ghostHitCounts.TryGetValue(recv.dwObjectID, out var hits);
-                    hits++;
-                    _ghostHitCounts[recv.dwObjectID] = hits;
-                    if (hits >= 2)
-                    {
-                        _suppressedTrafficIds.Add(recv.dwObjectID);
-                        _contactGenerations.Remove(recv.dwObjectID);
-                        _lastTrafficIdentitySamples.Remove(recv.dwObjectID);
-                        DataSourceDebugLog.Debug(LogSource, $"Suppressing likely ownship ghost target | objectId={recv.dwObjectID}");
-                    }
-                    _latestTraffic.Remove(recv.dwObjectID);
-                }
-                return;
-            }
-
             lock (_stateLock)
             {
-                if (_suppressedTrafficIds.Remove(recv.dwObjectID))
-                {
-                    DataSourceDebugLog.Debug(LogSource, $"Released reused traffic object ID from ownship ghost suppression | objectId={recv.dwObjectID}");
-                }
-
-                _ghostHitCounts.Remove(recv.dwObjectID);
+                var contact = new TrafficContactState(
+                    recv.dwObjectID.ToString(), null, trafficRaw.Latitude, trafficRaw.Longitude,
+                    trafficRaw.AltitudeFt, GeoMath.NormalizeDegrees(trafficRaw.HeadingDeg), trafficRaw.SpeedKt, now,
+                    GroundTrackDeg: GeoMath.NormalizeDegrees(trafficRaw.GroundTrackDeg));
                 _lastTrafficSampleAt = now;
                 _hasReceivedTrafficThisSession = true;
+                if (_ownshipMirrors.Observe(recv.dwObjectID, _latestOwnship, contact))
+                {
+                    if (_latestTraffic.Remove(recv.dwObjectID))
+                        DataSourceDebugLog.Debug(LogSource, $"Suppressing likely ownship mirror | objectId={recv.dwObjectID}");
+                    _contactGenerations.Remove(recv.dwObjectID);
+                    _lastTrafficIdentitySamples.Remove(recv.dwObjectID);
+                    return;
+                }
+
                 var generationChanged = !_contactGenerations.TryGetValue(recv.dwObjectID, out var generation);
                 if (_lastTrafficIdentitySamples.TryGetValue(recv.dwObjectID, out var priorContact))
                 {
@@ -600,19 +597,13 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                 {
                     generation = ++_nextContactGeneration;
                     _contactGenerations[recv.dwObjectID] = generation;
+                    if (DataSourceDebugLog.IsEnabled)
+                    {
+                        DataSourceDebugLog.Debug(LogSource,
+                            $"Aircraft scan discovered track | objectId={recv.dwObjectID} generation={generation}");
+                    }
                 }
-                _latestTraffic[recv.dwObjectID] = new TrafficContactState(
-                    recv.dwObjectID.ToString(),
-                    null,
-                    trafficRaw.Latitude,
-                    trafficRaw.Longitude,
-                    trafficRaw.AltitudeFt,
-                    GeoMath.NormalizeDegrees(trafficRaw.HeadingDeg),
-                    trafficRaw.SpeedKt,
-                    now,
-                    false,
-                    generation,
-                    GeoMath.NormalizeDegrees(trafficRaw.GroundTrackDeg));
+                _latestTraffic[recv.dwObjectID] = contact with { Generation = generation };
                 _lastTrafficIdentitySamples[recv.dwObjectID] = _latestTraffic[recv.dwObjectID];
             }
 
@@ -635,8 +626,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             _contactGenerations.Clear();
             _nextContactGeneration++;
             _sessionGeneration++;
-            _ghostHitCounts.Clear();
-            _suppressedTrafficIds.Clear();
+            _ownshipMirrors.Clear();
             _lastOwnshipSampleAt = DateTimeOffset.MinValue;
             _lastTrafficRequestAt = DateTimeOffset.MinValue;
             _lastTrafficSampleAt = DateTimeOffset.MinValue;
@@ -683,39 +673,18 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             now - lastTrafficSampleAt > TrafficStallRecoveryThreshold;
     }
 
-    private bool IsLikelyOwnshipGhost(TrafficRaw trafficRaw)
-    {
-        OwnshipState? ownship;
-        lock (_stateLock)
-        {
-            ownship = _latestOwnship;
-        }
-
-        if (ownship is null)
-        {
-            return false;
-        }
-
-        var dLat = System.Math.Abs(ownship.LatitudeDeg - trafficRaw.Latitude);
-        var dLon = System.Math.Abs(ownship.LongitudeDeg - trafficRaw.Longitude);
-        var dAlt = System.Math.Abs(ownship.AltitudeFt - trafficRaw.AltitudeFt);
-        var dSpd = System.Math.Abs((ownship.SpeedKt ?? 0) - trafficRaw.SpeedKt);
-
-        // Heuristic ownship ghost filter:
-        // same coordinates (very close) and similar altitude/speed.
-        return dLat < 0.0001 && dLon < 0.0001 && dAlt < 200 && dSpd < 25;
-    }
-
     private void EmitSnapshot()
     {
         OwnshipState? ownship;
         IReadOnlyList<TrafficContactState> traffic;
+        IReadOnlyList<string> mirrors;
         var now = DateTimeOffset.UtcNow;
         lock (_stateLock)
         {
             PruneExpiredTraffic(now);
             ownship = _latestOwnship;
             traffic = _latestTraffic.Values.ToList();
+            mirrors = _ownshipMirrors.GetSuppressedIds(now);
         }
 
         if (ownship is null)
@@ -723,17 +692,16 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             return;
         }
 
-        var filteredTraffic = traffic
-            .Where(t => !IsLikelyOwnshipMirror(ownship, t))
-            .ToList();
-
         DataSourceDebugLog.ThrottledDebug(
             LogSource,
             "snapshot-summary",
             TimeSpan.FromSeconds(2),
-            () => $"Snapshot emitted | trafficCount={filteredTraffic.Count} rawTrafficCount={traffic.Count}");
+            () => $"Snapshot emitted | trafficCount={traffic.Count} ownshipMirrorsSuppressed={mirrors.Count}");
 
-        SnapshotReceived?.Invoke(this, new TrafficSnapshot(ownship, filteredTraffic, now));
+        SnapshotReceived?.Invoke(this, new TrafficSnapshot(ownship, traffic, now)
+        {
+            SuppressedOwnshipContactIds = mirrors
+        });
     }
 
     private void PruneExpiredTraffic(DateTimeOffset now)
@@ -746,33 +714,17 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                      .ToList())
         {
             _latestTraffic.Remove(objectId);
-            _ghostHitCounts.Remove(objectId);
-            _suppressedTrafficIds.Remove(objectId);
         }
-    }
 
-    private static bool IsLikelyOwnshipMirror(OwnshipState ownship, TrafficContactState target)
-    {
-        var rangeNm = GeoMath.DistanceNm(
-            ownship.LatitudeDeg,
-            ownship.LongitudeDeg,
-            target.LatitudeDeg,
-            target.LongitudeDeg);
-        var dAlt = System.Math.Abs(ownship.AltitudeFt - target.AltitudeFt);
-        var dSpd = System.Math.Abs((ownship.SpeedKt ?? 0) - (target.SpeedKt ?? 0));
-        var dHdg = target.HeadingDeg.HasValue
-            ? System.Math.Abs(NormalizeHeadingDelta(ownship.HeadingDeg, target.HeadingDeg.Value))
-            : 180.0;
-
-        return rangeNm < 0.1 && dAlt < 300 && dSpd < 40 && dHdg < 12;
-    }
-
-    private static double NormalizeHeadingDelta(double a, double b)
-    {
-        var d = (a - b) % 360.0;
-        if (d > 180.0) d -= 360.0;
-        if (d < -180.0) d += 360.0;
-        return d;
+        var identityCutoff = now - (retention + TimeSpan.FromMinutes(2));
+        foreach (var objectId in _lastTrafficIdentitySamples
+                     .Where(pair => pair.Value.Timestamp < identityCutoff)
+                     .Select(pair => pair.Key)
+                     .ToArray())
+        {
+            _lastTrafficIdentitySamples.Remove(objectId);
+            _contactGenerations.Remove(objectId);
+        }
     }
 
     private string? ResolveNativeDllPath()

@@ -44,6 +44,7 @@ app.Map("/v1", async (HttpContext context, TacticalLinkHub hub) =>
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
     }
 });
+RelayTestEndpoint.MapIfConfigured(app);
 app.Run();
 
 public sealed record AuthenticatedParticipant(string UserId, string VatsimCid, string Callsign, string? AircraftType, DateTimeOffset ExpiresAt);
@@ -51,20 +52,26 @@ public sealed record ParticipantIdentity(string ParticipantId, string UserId, st
 
 public static class TacticalJwtValidator
 {
-    public static AuthenticatedParticipant Validate(string authorization)
+    public static AuthenticatedParticipant Validate(string authorization) => Validate(
+        authorization,
+        Environment.GetEnvironmentVariable("TACTICAL_LINK_JWT_ISSUER") ?? "https://www.vtsd.app",
+        Environment.GetEnvironmentVariable("TACTICAL_LINK_JWT_AUDIENCE") ?? "tactical-link",
+        Environment.GetEnvironmentVariable("TACTICAL_LINK_JWT_KEY_ID"),
+        Environment.GetEnvironmentVariable("TACTICAL_LINK_JWT_PUBLIC_KEY"));
+
+    internal static AuthenticatedParticipant Validate(string authorization, string expectedIssuer,
+        string expectedAudience, string? expectedKeyId, string? publicKey)
     {
         if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) throw new UnauthorizedAccessException();
         var token = authorization[7..].Trim();
         var parts = token.Split('.');
         if (parts.Length != 3) throw new UnauthorizedAccessException();
+        if (string.IsNullOrWhiteSpace(publicKey)) throw new InvalidOperationException("TacticalLink JWT public key is required.");
         try
         {
             using var header = JsonDocument.Parse(Decode(parts[0]));
             using var payload = JsonDocument.Parse(Decode(parts[1]));
             var root = payload.RootElement;
-            var expectedIssuer = Environment.GetEnvironmentVariable("TACTICAL_LINK_JWT_ISSUER") ?? "https://www.vtsd.app";
-            var expectedAudience = Environment.GetEnvironmentVariable("TACTICAL_LINK_JWT_AUDIENCE") ?? "tactical-link";
-            var expectedKeyId = Environment.GetEnvironmentVariable("TACTICAL_LINK_JWT_KEY_ID");
             if (header.RootElement.GetProperty("alg").GetString() != "RS256" ||
                 (expectedKeyId is { Length: > 0 } && header.RootElement.GetProperty("kid").GetString() != expectedKeyId) ||
                 root.GetProperty("iss").GetString() != expectedIssuer ||
@@ -72,10 +79,8 @@ public static class TacticalJwtValidator
                 root.GetProperty("exp").GetInt64() <= DateTimeOffset.UtcNow.ToUnixTimeSeconds()) throw new UnauthorizedAccessException();
             if (root.TryGetProperty("nbf", out var nbf) && nbf.GetInt64() > DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 10) throw new UnauthorizedAccessException();
 
-            var pem = Environment.GetEnvironmentVariable("TACTICAL_LINK_JWT_PUBLIC_KEY")?.Replace("\\n", "\n");
-            if (string.IsNullOrWhiteSpace(pem)) throw new InvalidOperationException("TACTICAL_LINK_JWT_PUBLIC_KEY is required.");
             using var rsa = RSA.Create();
-            rsa.ImportFromPem(pem);
+            rsa.ImportFromPem(publicKey.Replace("\\n", "\n"));
             var signed = Encoding.ASCII.GetBytes(parts[0] + "." + parts[1]);
             if (!rsa.VerifyData(signed, Decode(parts[2]), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)) throw new UnauthorizedAccessException();
 
@@ -101,7 +106,6 @@ public static class TacticalJwtValidator
         catch (UnauthorizedAccessException) { throw; }
         catch (Exception ex) when (ex is JsonException or FormatException or CryptographicException or KeyNotFoundException or InvalidOperationException or ArgumentException)
         {
-            if (ex is InvalidOperationException && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TACTICAL_LINK_JWT_PUBLIC_KEY"))) throw;
             throw new UnauthorizedAccessException("Invalid TacticalLink token.", ex);
         }
     }
@@ -139,15 +143,17 @@ public sealed class TacticalLinkHub
     private readonly IAarRegistryProvider? _aarRegistryProvider;
     private readonly AarModuleHandler? _aarModuleHandler;
     private readonly ModuleRouter _moduleRouter;
+    private readonly bool _allowAuthRefresh;
     private readonly ConcurrentDictionary<string, System.Threading.RateLimiting.TokenBucketRateLimiter> _telemetryLimiters = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, System.Threading.RateLimiting.TokenBucketRateLimiter> _controlLimiters = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, long> _rateLimitEventsByParticipant = new(StringComparer.Ordinal);
     public TacticalLinkHub(IPeerInterestResolver interestResolver, TimeSpan? reconnectGrace = null, TimeProvider? timeProvider = null,
         int telemetryTokenLimit = 50, int telemetryTokensPerSecond = 45, int controlTokenLimit = 20, int controlTokensPerSecond = 15,
         IAircraftCapabilityResolver? aircraftCapabilities = null, IAarRegistryProvider? aarRegistryProvider = null, ModuleRouter? moduleRouter = null,
-        AarModuleHandler? aarModuleHandler = null)
+        AarModuleHandler? aarModuleHandler = null, bool allowAuthRefresh = true)
     {
         _interestResolver = interestResolver;
+        _allowAuthRefresh = allowAuthRefresh;
         _aircraftCapabilities = aircraftCapabilities ?? new StaticAircraftCapabilityResolver();
         _aarRegistryProvider = aarRegistryProvider;
         _aarModuleHandler = aarModuleHandler;
@@ -360,6 +366,11 @@ public sealed class TacticalLinkHub
                 await _moduleRouter.RouteAsync(root, moduleContext, cancellationToken);
                 break;
             case "AUTH_REFRESH":
+                if (!_allowAuthRefresh)
+                {
+                    peer.TrySend(new { type = "ERROR", code = "AUTH_REFRESH_DISABLED", message = "Reconnect with a new relay test token." });
+                    break;
+                }
                 if (root.TryGetProperty("token", out var refreshToken) && refreshToken.GetString() is { Length: > 0 } jwt)
                 {
                     try

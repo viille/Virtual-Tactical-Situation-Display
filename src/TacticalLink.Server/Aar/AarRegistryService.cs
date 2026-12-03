@@ -10,6 +10,7 @@ public sealed class AarRegistryService : IAarRegistryProvider, IHostedService, I
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(1);
     private readonly IHttpClientFactory _clients;
     private readonly ILogger<AarRegistryService> _logger;
     private readonly string _endpoint;
@@ -44,9 +45,9 @@ public sealed class AarRegistryService : IAarRegistryProvider, IHostedService, I
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         await LoadCacheAsync(cancellationToken);
-        await RefreshAsync(cancellationToken);
+        var refreshed = await RefreshAsync(cancellationToken);
         _loopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _loop = Task.Run(() => RefreshLoopAsync(_loopCts.Token), CancellationToken.None);
+        _loop = RefreshLoopAsync(refreshed, _loopCts.Token);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
@@ -62,13 +63,16 @@ public sealed class AarRegistryService : IAarRegistryProvider, IHostedService, I
         _loop = null;
     }
 
-    private async Task RefreshLoopAsync(CancellationToken cancellationToken)
+    private async Task RefreshLoopAsync(bool refreshed, CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(RefreshInterval);
-        while (await timer.WaitForNextTickAsync(cancellationToken)) await RefreshAsync(cancellationToken);
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            await Task.Delay(refreshed ? RefreshInterval : RetryInterval, cancellationToken);
+            refreshed = await RefreshAsync(cancellationToken);
+        }
     }
 
-    private async Task RefreshAsync(CancellationToken cancellationToken)
+    private async Task<bool> RefreshAsync(CancellationToken cancellationToken)
     {
         await _refreshLock.WaitAsync(cancellationToken);
         try
@@ -83,7 +87,7 @@ public sealed class AarRegistryService : IAarRegistryProvider, IHostedService, I
             if (response.StatusCode == System.Net.HttpStatusCode.NotModified)
             {
                 Volatile.Write(ref _status, $"Using registry v{Current?.Version}; Cloud confirmed it is current.");
-                return;
+                return true;
             }
             response.EnsureSuccessStatusCode();
             await using var body = await response.Content.ReadAsStreamAsync(timeout.Token);
@@ -99,7 +103,7 @@ public sealed class AarRegistryService : IAarRegistryProvider, IHostedService, I
                         throw new InvalidDataException("An immutable published registry version changed its content.");
                     _etag = response.Headers.ETag?.ToString();
                     Volatile.Write(ref _status, $"Using registry v{active.Version}; Cloud returned the same immutable version.");
-                    return;
+                    return true;
                 }
             }
             await PersistAsync(canonical, timeout.Token);
@@ -108,16 +112,19 @@ public sealed class AarRegistryService : IAarRegistryProvider, IHostedService, I
             Volatile.Write(ref _status, $"Using published registry v{canonical.Version}.");
             Changed?.Invoke(this, EventArgs.Empty);
             _logger.LogInformation("Activated AAR registry version {Version} with {ProfileCount} profiles", canonical.Version, canonical.Profiles.Count);
+            return true;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             Volatile.Write(ref _status, Current is null ? "Cloud refresh timed out; no valid local registry is available." : $"Cloud refresh timed out; retaining registry v{Current.Version}.");
             _logger.LogWarning("AAR registry refresh timed out");
+            return false;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or IOException or JsonException or UnauthorizedAccessException)
         {
             Volatile.Write(ref _status, Current is null ? "Cloud is unavailable and no valid local registry is available." : $"Cloud refresh failed; retaining registry v{Current.Version}.");
             _logger.LogWarning(ex, "AAR registry refresh failed; retaining last-known-good snapshot");
+            return false;
         }
         finally { _refreshLock.Release(); }
     }

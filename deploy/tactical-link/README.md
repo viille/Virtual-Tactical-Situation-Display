@@ -19,13 +19,60 @@ Set `TACTICAL_LINK_JWT_PRIVATE_KEY` and the same `TACTICAL_LINK_JWT_KEY_ID` in t
 
 ## Run behind Caddy
 
-The compose file starts both the internal service and Caddy, with persistent certificate volumes and bounded JSON logs. Set `TACTICAL_LINK_HOST` if the public host differs from `link.vtsd.app`, then start them:
+The compose file starts both the internal service and Caddy, with persistent certificate volumes and bounded JSON logs. Point the hostname's DNS records at the host and allow inbound TCP ports 80 and 443. Caddy uses those ports to obtain and serve the TLS certificate. Use the existing production DNS and signer settings when upgrading the production host.
+
+Run these commands from the repository root on the server. Set `TACTICAL_LINK_HOST` in the deployment's `.env` if the public host differs from `link.vtsd.app`.
 
 ```sh
-docker compose -f deploy/tactical-link/docker-compose.yml up -d --build
+docker compose --env-file deploy/tactical-link/.env -f deploy/tactical-link/docker-compose.yml up -d --build
+docker compose --env-file deploy/tactical-link/.env -f deploy/tactical-link/docker-compose.yml ps
+curl --fail --show-error https://link.vtsd.app/healthz
 ```
 
-The server listens only on the Docker network at port 8080. `/healthz` is a liveness check and does not expose participants.
+Replace the example hostname in the health URL if using a different one. The TacticalLink container listens only on the Docker network at port 8080. Caddy serves the public WebSocket endpoint at `wss://link.vtsd.app/v1` on TCP 443. The health endpoint checks HTTPS reachability and server liveness. Use the desktop client's TAC connection to check the authenticated WebSocket path.
+
+To upgrade an existing installation, check out the intended revision and run the same Compose command. Rebuilding the service disconnects active clients and clears in-memory peer state.
+
+## Temporary production relay test
+
+The relay test uses `/v1/test-relay` on a separate peer hub. It accepts only the
+synthetic identities TEST1 and TEST2, does not enable AAR, and never forwards
+test telemetry to the normal `/v1` hub. The endpoint is disabled unless a
+separate RSA public key and a UTC expiry are configured.
+
+1. On the test PC, create a dedicated key in your private SSH directory:
+
+   ```powershell
+   .\TacticalLink.Tester\TacticalLink.Tester.exe --create-relay-key "$env:USERPROFILE\.ssh\vtsd-relay-test.pem"
+   ```
+
+2. Install only the generated `.pem.pub` file's public key in the server's
+   deployment `.env`. Replace the inner newlines with literal `\n`, as for
+   the production public key. Set the expiry to a UTC timestamp within the next
+   24 hours. On Ubuntu, `date -u -d '+30 minutes' +%Y-%m-%dT%H:%M:%SZ` prints a
+   suitable value. Leave the existing production signer settings unchanged.
+
+   ```dotenv
+   TACTICAL_LINK_TEST_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
+   TACTICAL_LINK_TEST_ENABLED_UNTIL=YYYY-MM-DDTHH:MM:SSZ
+   ```
+
+3. Rebuild and recreate only the TacticalLink service:
+
+   ```sh
+   docker compose --env-file deploy/tactical-link/.env -f deploy/tactical-link/docker-compose.yml up -d --build --no-deps tactical-link
+   ```
+
+4. On the test PC, run:
+
+   ```powershell
+   .\TacticalLink.Tester\TacticalLink.Tester.exe --remote-relay "$env:USERPROFILE\.ssh\vtsd-relay-test.pem"
+   ```
+
+Run with at least two minutes left in the window. The tester checks anonymous
+rejection, both callsigns, two-way telemetry, disconnect, and reconnect. The
+server stops admitting tests at the configured expiry. To disable it sooner,
+remove both test settings and recreate the service.
 
 ## Operational limits
 

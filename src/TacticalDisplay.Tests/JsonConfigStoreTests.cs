@@ -102,6 +102,40 @@ public sealed class JsonConfigStoreTests
         Assert.Equal(["efin"], settings.AirspaceFirCodes);
     }
 
+    [Theory]
+    [InlineData(200, 0)]
+    [InlineData(0, 0)]
+    [InlineData(350, 350)]
+    public void LoadDisplaySettings_MigratesOnlyTheOldMinimumTrackedAltitude(double savedMinimum, double expectedMinimum)
+    {
+        var directory = CreateTempDirectory();
+        var path = Path.Combine(directory, "display.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(new
+        {
+            minTrackedAltitudeFt = savedMinimum,
+            MaxTrackedAltitudeFt = 25000,
+            SelectedRangeNm = 20,
+            Declutter = true,
+            FutureSetting = "keep"
+        }));
+        var store = new JsonConfigStore(directory);
+
+        var settings = store.LoadDisplaySettings();
+
+        Assert.Equal(expectedMinimum, settings.MinTrackedAltitudeFt);
+        Assert.Equal(25000, settings.MaxTrackedAltitudeFt);
+        Assert.Equal(20, settings.SelectedRangeNm);
+        Assert.True(settings.Declutter);
+
+        using var persisted = JsonDocument.Parse(File.ReadAllText(path));
+        Assert.Equal(expectedMinimum, persisted.RootElement.GetProperty("minTrackedAltitudeFt").GetDouble());
+        Assert.Equal("keep", persisted.RootElement.GetProperty("FutureSetting").GetString());
+
+        settings.MinTrackedAltitudeFt = 200;
+        store.SaveDisplaySettings(settings);
+        Assert.Equal(200, new JsonConfigStore(directory).LoadDisplaySettings().MinTrackedAltitudeFt);
+    }
+
     [Fact]
     public void LoadManualTargetMetadata_WhenJsonIsInvalid_ReplacesWithEmptyMap()
     {

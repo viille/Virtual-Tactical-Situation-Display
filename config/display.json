@@ -7,7 +7,7 @@
   "VatsimDataFeedUrl": "https://data.vatsim.net/v3/vatsim-data.json",
   "VatsimCallsignRefreshSeconds": 15,
   "EnableDataSourceDebugLogging": false,
-  "MinTrackedAltitudeFt": 200,
+  "MinTrackedAltitudeFt": 0,
   "MaxTrackedAltitudeFt": 80000,
   "RangeScaleOptionsNm": [10, 20, 40, 80, 120],
   "SelectedRangeNm": 40,

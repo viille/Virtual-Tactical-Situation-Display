@@ -21,7 +21,9 @@ public sealed class TacticalLinkClient : IAsyncDisposable
     private readonly object _peerLock = new();
     private readonly Dictionary<string, TacticalPeer> _peers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PendingModuleMessage> _pendingModuleMessages = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (long Revision, string Fingerprint)> _operationRevisions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (long Revision, string Fingerprint, DateTimeOffset SeenAt)> _operationRevisions = new(StringComparer.Ordinal);
+    private static readonly TimeSpan OperationRevisionRetention = TimeSpan.FromHours(24);
+    private DateTimeOffset _nextOperationRevisionPrune;
     private readonly Dictionary<string, ITacticalLinkClientModule> _modules = new(StringComparer.Ordinal);
     private ClientWebSocket? _socket;
     private CancellationTokenSource? _connectionCts;
@@ -479,6 +481,14 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         }
         if (revision is { } currentRevision)
         {
+            var now = DateTimeOffset.UtcNow;
+            if (now >= _nextOperationRevisionPrune)
+            {
+                var cutoff = now - OperationRevisionRetention;
+                foreach (var expired in _operationRevisions.Where(pair => pair.Value.SeenAt <= cutoff).Select(pair => pair.Key).ToArray())
+                    _operationRevisions.Remove(expired);
+                _nextOperationRevisionPrune = now.AddMinutes(1);
+            }
             var key = module + ":" + operationId;
             var fingerprint = kind + "\n" + CanonicalJson(payload);
             if (_operationRevisions.TryGetValue(key, out var previous))
@@ -491,7 +501,7 @@ public sealed class TacticalLinkClient : IAsyncDisposable
                     return;
                 }
             }
-            _operationRevisions[key] = (currentRevision, fingerprint);
+            _operationRevisions[key] = (currentRevision, fingerprint, now);
         }
         var moduleEvent = new TacticalLinkModuleEvent(module, version, transportSequence, kind, operationId, revision, payload.Clone());
         ITacticalLinkClientModule? handler;

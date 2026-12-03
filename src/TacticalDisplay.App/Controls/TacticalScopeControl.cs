@@ -30,6 +30,16 @@ public sealed class TacticalScopeControl : FrameworkElement
         typeof(TacticalScopeControl),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty MapBearingDegProperty = DependencyProperty.Register(
+        nameof(MapBearingDeg), typeof(double?), typeof(TacticalScopeControl),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public double? MapBearingDeg
+    {
+        get => (double?)GetValue(MapBearingDegProperty);
+        set => SetValue(MapBearingDegProperty, value);
+    }
+
     public static readonly DependencyProperty SettingsProperty = DependencyProperty.Register(
         nameof(Settings),
         typeof(TacticalDisplaySettings),
@@ -134,12 +144,14 @@ public sealed class TacticalScopeControl : FrameworkElement
 
         var center = new Point(RenderSize.Width / 2.0, RenderSize.Height / 2.0);
         var radius = GetCompassRadius();
-        var ownshipHeadingDeg = Picture.Ownship.HeadingDeg;
+        var ownshipHeadingDeg = Settings.ShowMapLayer && Settings.OrientationMode == ScopeOrientationMode.HeadingUp
+            ? MapBearingDeg ?? Picture.Ownship.HeadingDeg
+            : Picture.Ownship.HeadingDeg;
         DrawOptionalOverlay(() => DrawAirspaces(dc, center, radius, ownshipHeadingDeg));
         DrawOptionalOverlay(() => DrawBullseye(dc, center, radius, ownshipHeadingDeg));
         DrawRings(dc, center, radius);
         DrawFrameCompass(dc, center, ownshipHeadingDeg);
-        DrawHeadingReadout(dc, center, ownshipHeadingDeg);
+        DrawHeadingReadout(dc, center, Picture.Ownship.HeadingDeg);
         DrawTargets(dc, center, radius, ownshipHeadingDeg);
         DrawOptionalOverlay(() => CollectionOverlayLayer.Draw(dc, CloudMapFeatures, Picture, Settings, center, radius,
             ownshipHeadingDeg, VisualTreeHelper.GetDpi(this).PixelsPerDip));

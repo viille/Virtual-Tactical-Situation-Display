@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.16.4-rc.1 (Unreleased)
+- Add an isolated, time-limited TacticalLink endpoint for testing two synthetic callsigns from one PC without a simulator or VATSIM sign-in.
+- Add a TacticalLink production smoke check for HTTPS, registry availability, and WebSocket authentication.
+- Retry failed TacticalLink AAR registry refreshes after one minute and resume five-minute checks after a successful refresh.
+- Add a solo TacticalLink relay test using two signed test identities and a temporary loopback server.
+- Load browser kneepad pages on demand, release map resources on reload and shutdown, and limit overlapping tablet requests.
+- Expire stale SimConnect identity records and old TacticalLink session records to limit memory growth in long sessions.
+- Align the desktop compass rose and overlays to the bearing applied by Mapbox. Set the desktop scope update rate and map turn limit from 10 to 120 Hz in Display settings, with 24 Hz as the default. Skip camera updates for very small changes.
+- Keep settings and window pinning on the desktop by removing SET and PIN from the tablet toolbar.
+- Organize desktop settings into Display, Simulator, Online, Hotkeys, and Support tabs. Keep Save Settings visible and show the tablet display toggle and address under Online.
+- Show Privacy and Debug controls directly in the Support tab.
+- Update direct TacticalLink peer traffic independently of simulator traffic snapshots so connected peers stay visible when the simulator feed is idle.
+- Scan for MSFS traffic out to at least 100 NM even when the display is zoomed in, so VATSIM callsign matching can continue outside the visible range.
+- Keep confirmed VATSIM callsigns through temporary gaps or ambiguous matches for as long as the contact is tracked. Revoke a callsign when matching evidence identifies a conflict.
+- Extend the evidence window used to resolve competing claims to the same VATSIM callsign from 30 seconds to 3 minutes.
+- Add a local TacticalLink traffic test program for peer updates, disconnects, and reconnects.
+- Keep close formation traffic visible by filtering MSFS ownship mirrors and handling SimConnect object creation and removal separately.
+- Default the minimum tracked altitude to zero and migrate the former 200 ft default once.
+- Show moving and identified ground traffic, including slow taxiing contacts whose speed is missing or reported as zero.
+- Try direct current-position VATSIM matches before fallback matches and enforce the altitude limit for fallback matches.
+- Keep simulator snapshots flowing during VATSIM refreshes and reserve callsigns already supplied by a contact.
+
 ## 0.16.2 - 2026-10-11
 - Route recognized five-tank Headwind A339X/FBW aircraft through their native refuel controller only; prevent a transient direct SimVar write from being reported as a successful transfer.
 - Keep the native refuel controller active while verifying settled simulator fuel read-back, up to 15 seconds, and make the local AAR tester use and verify the same method.

@@ -77,7 +77,10 @@ public sealed record PositionHistoryPoint(
 public sealed record TrafficSnapshot(
     OwnshipState Ownship,
     IReadOnlyList<TrafficContactState> Contacts,
-    DateTimeOffset Timestamp);
+    DateTimeOffset Timestamp)
+{
+    public IReadOnlyList<string> SuppressedOwnshipContactIds { get; init; } = [];
+}
 
 public sealed record ComputedTarget(
     string Id,

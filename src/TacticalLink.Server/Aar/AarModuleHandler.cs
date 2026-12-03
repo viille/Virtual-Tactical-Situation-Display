@@ -1698,6 +1698,12 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         foreach (var request in _requests.Values.Where(request => request.Status != "Pending" && request.TerminalAt is { } terminalAt && terminalAt + CompletedResultTtl <= now &&
                      (request.OperationId is null || !_operations.ContainsKey(request.OperationId))).ToArray())
             _requests.Remove(request.Id);
+
+        foreach (var participant in _participants.Where(pair => !pair.Value.IsConnected &&
+                     pair.Value.DisconnectedAt is { } disconnectedAt && disconnectedAt + CompletedResultTtl <= now &&
+                     !_operations.Values.Any(operation => operation.TankerId == pair.Key || operation.ReceiverId == pair.Key) &&
+                     !_requests.Values.Any(request => request.TankerId == pair.Key || request.ReceiverId == pair.Key)).ToArray())
+            _participants.Remove(participant.Key);
     }
 
     private int GetParticipantEntryCount(string participantId) => _results.TryGetValue(participantId, out var entries) ? entries.Count : 0;

@@ -18,7 +18,7 @@ public sealed class TacticalComputationEngine
         {
             return null;
         }
-        if (!PassTrackedAltitude(contact.AltitudeFt, settings.MinTrackedAltitudeFt, settings.MaxTrackedAltitudeFt))
+        if (!settings.IncludesTrafficAltitude(contact.AltitudeFt))
         {
             return null;
         }
@@ -58,10 +58,6 @@ public sealed class TacticalComputationEngine
             history,
             contact.Timestamp);
     }
-
-    private static bool PassTrackedAltitude(double altitudeFt, double minTrackedAltitudeFt, double maxTrackedAltitudeFt) =>
-        altitudeFt >= minTrackedAltitudeFt &&
-        altitudeFt <= maxTrackedAltitudeFt;
 
     private static bool PassCategoryFilter(TargetCategory category, CategoryFilterMode mode) =>
         mode switch

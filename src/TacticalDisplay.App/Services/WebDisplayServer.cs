@@ -16,6 +16,9 @@ namespace TacticalDisplay.App.Services;
 public sealed class WebDisplayServer : IAsyncDisposable
 {
     public const int DefaultPort = 8787;
+    private const int MaxConcurrentClients = 16;
+    private const int MaxRequestBodyBytes = 16 * 1024;
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan CommandDispatchRefreshThreshold = TimeSpan.FromMilliseconds(1500);
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -30,6 +33,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     private readonly CancellationTokenSource _cts = new();
     private TcpListener? _listener;
     private Task? _serverTask;
+    private int _activeClients;
 
     public WebDisplayServer(MainViewModel viewModel, Dispatcher dispatcher, int port = DefaultPort)
     {
@@ -119,17 +123,25 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 continue;
             }
 
-            _ = Task.Run(() => HandleClientAsync(client, cancellationToken), CancellationToken.None);
+            if (Interlocked.Increment(ref _activeClients) > MaxConcurrentClients)
+            {
+                Interlocked.Decrement(ref _activeClients);
+                client.Dispose();
+                continue;
+            }
+
+            _ = HandleClientAsync(client, cancellationToken);
         }
     }
 
-    private async Task HandleClientAsync(TcpClient client, CancellationToken cancellationToken)
+    private async Task HandleClientAsync(TcpClient client, CancellationToken serverCancellationToken)
     {
         using var _ = client;
         try
         {
-            client.ReceiveTimeout = 3000;
-            client.SendTimeout = 3000;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(serverCancellationToken);
+            timeout.CancelAfter(RequestTimeout);
+            var cancellationToken = timeout.Token;
             using var stream = client.GetStream();
             var request = await ReadRequestAsync(stream, cancellationToken).ConfigureAwait(false);
             if (request is null)
@@ -153,7 +165,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
             if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && path == "/api/snapshot")
             {
-                var snapshot = CaptureSnapshot();
+                var snapshot = await CaptureSnapshotAsync(cancellationToken).ConfigureAwait(false);
                 var json = JsonSerializer.Serialize(snapshot, JsonOptions);
                 await WriteResponseAsync(stream, 200, "OK", "application/json; charset=utf-8", json, cancellationToken).ConfigureAwait(false);
                 return;
@@ -186,7 +198,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                     return;
                 }
 
-                var result = ExecuteCommand(commandRequest.Command);
+                var result = await ExecuteCommandAsync(commandRequest.Command, cancellationToken).ConfigureAwait(false);
                 if (!result.Ok)
                 {
                     var error = JsonSerializer.Serialize(new CommandResponse(false, result.Error ?? "Command failed"), JsonOptions);
@@ -206,6 +218,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
         catch (Exception ex)
         {
             DataSourceDebugLog.Info("Web", $"Request failed | {ex}");
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _activeClients);
         }
     }
 
@@ -228,6 +244,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
             if (headerEnd >= 0)
             {
                 var contentLength = ParseContentLength(textSoFar[..headerEnd]);
+                if (headerEnd >= 64 * 1024 || contentLength > MaxRequestBodyBytes)
+                    return null;
+
                 var expectedLength = headerEnd + 4 + contentLength;
                 while (memory.Length < expectedLength)
                 {
@@ -387,7 +406,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         await stream.WriteAsync(bodyBytes, cancellationToken).ConfigureAwait(false);
     }
 
-    private WebSnapshot CaptureSnapshot()
+    private async Task<WebSnapshot> CaptureSnapshotAsync(CancellationToken cancellationToken)
     {
         if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
         {
@@ -401,7 +420,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 return BuildSnapshot();
             }
 
-            return _dispatcher.Invoke(BuildSnapshot, DispatcherPriority.Send);
+            return await _dispatcher.InvokeAsync(BuildSnapshot, DispatcherPriority.Send, cancellationToken)
+                .Task.ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -445,8 +465,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 _viewModel.InterceptSelectionArmed,
                 _viewModel.InterceptTargetId,
                 settings.TargetSymbolScale,
-                _viewModel.IsAlwaysOnTop,
-                _viewModel.ShowSettings,
                 BuildWebKneepad(settings),
                 [],
                 null,
@@ -483,8 +501,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
             _viewModel.InterceptSelectionArmed,
             _viewModel.InterceptTargetId,
             settings.TargetSymbolScale,
-            _viewModel.IsAlwaysOnTop,
-            _viewModel.ShowSettings,
             BuildWebKneepad(settings),
             BuildWebAirspaces(settings),
             new WebOwnship(
@@ -608,7 +624,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
             : $"{airspace.Name} {lower}-{upper}";
     }
 
-    private CommandResult ExecuteCommand(string command)
+    private async Task<CommandResult> ExecuteCommandAsync(string command, CancellationToken cancellationToken)
     {
         if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
         {
@@ -620,10 +636,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
         {
             var result = _dispatcher.CheckAccess()
                 ? ExecuteCommandOnUi(command)
-                : _dispatcher.InvokeAsync(() => ExecuteCommandOnUi(command), DispatcherPriority.Send)
-                    .Task
-                    .GetAwaiter()
-                    .GetResult();
+                : await _dispatcher.InvokeAsync(() => ExecuteCommandOnUi(command), DispatcherPriority.Send, cancellationToken)
+                    .Task.ConfigureAwait(false);
 
             stopwatch.Stop();
             if (result.Ok && stopwatch.Elapsed > CommandDispatchRefreshThreshold)
@@ -698,12 +712,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 break;
             case "target-down":
                 _viewModel.DecreaseTargetSymbolScaleCommand.Execute(null);
-                break;
-            case "pin":
-                _viewModel.ToggleAlwaysOnTopCommand.Execute(null);
-                break;
-            case "settings":
-                _viewModel.ToggleSettingsCommand.Execute(null);
                 break;
             case "kneepad":
                 _viewModel.ToggleKneepadCommand.Execute(null);
@@ -825,8 +833,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
         bool InterceptSelectionArmed,
         string? InterceptTargetId,
         double TargetSymbolScale,
-        bool IsAlwaysOnTop,
-        bool ShowSettings,
         WebKneepad Kneepad,
         IReadOnlyList<WebAirspace> Airspaces,
         WebOwnship? Ownship,
@@ -863,8 +869,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 false,
                 null,
                 1,
-                false,
-                false,
                 new WebKneepad(false, 1, 1, "Empty", string.Empty, false, string.Empty),
                 [],
                 null,
@@ -1230,8 +1234,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
       <button type="button" data-command="intercept" id="interceptBtn">INT</button>
     </div>
     <div class="right-controls">
-      <button type="button" data-command="pin" id="pinBtn">PIN</button>
-      <div class="side-tick"></div>
       <button type="button" data-command="lara" id="laraBtn">LARA</button>
       <div class="side-tick"></div>
       <button type="button" data-command="area" id="areaBtn">AREA</button>
@@ -1269,8 +1271,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
           <button type="button" data-command="map-overlay-opacity-up">&#x2191;</button>
           <button type="button" data-command="map-overlay-opacity-down">&#x2193;</button>
         </div>
-        <div class="tick"></div>
-        <button type="button" data-command="settings" id="settingsBtn">SET</button>
       </div>
       <div class="status">
         <span id="range" class="muted">RANGE -- NM</span>
@@ -1311,8 +1311,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
       labelsBtn: document.getElementById('labelsBtn'),
       laraBtn: document.getElementById('laraBtn'),
       areaBtn: document.getElementById('areaBtn'),
-      pinBtn: document.getElementById('pinBtn'),
-      settingsBtn: document.getElementById('settingsBtn'),
       kneepadBtn: document.getElementById('kneepadBtn'),
       kneepad: document.getElementById('kneepad'),
       kneepadBody: document.getElementById('kneepadBody'),
@@ -1335,9 +1333,14 @@ public sealed class WebDisplayServer : IAsyncDisposable
       draw();
     }
 
+    let pollInFlight = false;
     async function poll() {
+      if (pollInFlight) return;
+      pollInFlight = true;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
       try {
-        const response = await fetch('/api/snapshot', { cache: 'no-store' });
+        const response = await fetch('/api/snapshot', { cache: 'no-store', signal: controller.signal });
         if (!response.ok) throw new Error(response.status + ' ' + response.statusText);
         snapshot = await response.json();
         lastOkAt = Date.now();
@@ -1345,6 +1348,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
         draw();
       } catch (error) {
         fields.message.textContent = 'Connection lost';
+      } finally {
+        clearTimeout(timeout);
+        pollInFlight = false;
       }
     }
 
@@ -1367,8 +1373,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
       setToggle(fields.labelsBtn, snapshot.labelMode !== 'Off', `LBL ${snapshot.labelMode || ''}`.trim());
       setToggle(fields.laraBtn, snapshot.showAirspaceBoundaries, 'LARA');
       setToggle(fields.areaBtn, snapshot.showControlledAirspaceLayer, 'AREA');
-      setToggle(fields.pinBtn, snapshot.isAlwaysOnTop, 'PIN');
-      setToggle(fields.settingsBtn, snapshot.showSettings, 'SET');
       setToggle(fields.kneepadBtn, snapshot.kneepad?.show, 'KNEE');
       updateKneepad();
       updateMap();
