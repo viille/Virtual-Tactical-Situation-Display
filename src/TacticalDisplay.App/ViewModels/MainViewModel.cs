@@ -247,6 +247,19 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         private set => SetField(ref _airspaceText, value);
     }
 
+    public bool ShowUpcomingAirspaceBookings
+    {
+        get => Settings.ShowUpcomingAirspaceBookings;
+        set
+        {
+            if (Settings.ShowUpcomingAirspaceBookings == value) return;
+            Settings.ShowUpcomingAirspaceBookings = value;
+            _configStore.SaveDisplaySettings(Settings);
+            Raise();
+            Raise(nameof(Airspaces));
+        }
+    }
+
     public double AirspaceOpacityPercent
     {
         get => Math.Round(Settings.AirspaceOpacity * 100);
