@@ -76,6 +76,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private bool _showSimConnectDebugOnFailure;
     private DateTimeOffset? _simConnectCheckingStartedAt;
     private DateTimeOffset _lastCommandRefreshAt = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastUpkeepAt = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastSaveRetryAt = DateTimeOffset.MinValue;
+    private bool _airspacesLoaded;
+    private bool _settingsSaveFailed;
+    private bool _manualTargetsSaveFailed;
 
     public MainViewModel()
     {
@@ -92,6 +97,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         RefreshMsfsAarBridgeStatus();
         _classification = _configStore.LoadClassification();
         _manualTargetMetadata = _configStore.LoadManualTargetMetadata();
+        if (_configStore.LoadWarning is { } loadWarning) DataSourceDebugLog.Important("Config", loadWarning);
         Settings.DataSourceMode = DataSourceModes.Normalize(Settings.DataSourceMode);
         _auth = CloudBootstrapper.Provider.GetRequiredService<AuthService>();
         _auth.StateChanged += OnCloudAuthStateChanged;
@@ -136,7 +142,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         ApplyBullseyeCommand = CreateUiCommand(nameof(ApplyBullseyeCommand), ApplyBullseye);
         ClearBullseyeCommand = CreateUiCommand(nameof(ClearBullseyeCommand), ClearBullseye);
         CancelBullseyeCommand = CreateUiCommand(nameof(CancelBullseyeCommand), CancelBullseye);
-        SaveSettingsCommand = CreateUiCommand(nameof(SaveSettingsCommand), () => _configStore.SaveDisplaySettings(Settings));
+        SaveSettingsCommand = CreateUiCommand(nameof(SaveSettingsCommand), () => SaveSettings());
         ApplyDataSourceCommand = CreateUiCommand(nameof(ApplyDataSourceCommand), ApplyDataSource);
         ToggleSettingsCommand = CreateUiCommand(nameof(ToggleSettingsCommand), ToggleSettingsPanel);
         ToggleTacticalLinkMenuCommand = CreateUiCommand(nameof(ToggleTacticalLinkMenuCommand), ToggleTacticalLinkMenu);
@@ -174,6 +180,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             RefreshPicture();
             UpdateSimConnectCheckingTimeout();
+            RunPeriodicUpkeep();
         };
         _renderTimer.Start();
         _tacticalTelemetryTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000.0 / Settings.TacticalLinkTelemetryRateHz) };
@@ -254,7 +261,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             if (Settings.ShowUpcomingAirspaceBookings == value) return;
             Settings.ShowUpcomingAirspaceBookings = value;
-            _configStore.SaveDisplaySettings(Settings);
+            SaveSettings();
             Raise();
             Raise(nameof(Airspaces));
         }
@@ -433,7 +440,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             }
 
             Settings.EnableDiagnosticTelemetry = value;
-            _configStore.SaveDisplaySettings(Settings);
+            SaveSettings();
             DataSourceDebugLog.Info("App", $"Diagnostic telemetry toggled | enabled={value}");
             Raise();
         }
@@ -443,7 +450,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         Settings.EnableDiagnosticTelemetry = enabled;
         Settings.DiagnosticTelemetryConsentAsked = true;
-        _configStore.SaveDisplaySettings(Settings);
+        SaveSettings();
         DataSourceDebugLog.Info("App", $"Diagnostic telemetry consent answered | enabled={enabled}");
         Raise(nameof(DiagnosticTelemetryEnabled));
     }
@@ -459,7 +466,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             }
 
             Settings.EnableWebServer = value;
-            _configStore.SaveDisplaySettings(Settings);
+            SaveSettings();
             Raise();
         }
     }
@@ -475,7 +482,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             }
 
             Settings.EnableVatsimCallsignLookup = value;
-            _configStore.SaveDisplaySettings(Settings);
+            SaveSettings();
             DataSourceDebugLog.Info("VATSIM", $"VATSIM callsign lookup toggled | enabled={value}");
             Raise();
 
@@ -497,7 +504,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 .ToArray());
             if (string.Equals(Settings.OwnCallsign, normalized, StringComparison.Ordinal)) return;
             Settings.OwnCallsign = normalized;
-            _configStore.SaveDisplaySettings(Settings);
+            SaveSettings();
             Raise();
         }
     }
@@ -510,7 +517,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             if (Settings.TacticalLinkAutoReconnect == value) return;
             Settings.TacticalLinkAutoReconnect = value;
             _tacticalLink.SetAutoReconnect(value);
-            _configStore.SaveDisplaySettings(Settings);
+            SaveSettings();
             Raise();
         }
     }
@@ -524,7 +531,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             if (Settings.TacticalLinkTelemetryRateHz == normalized) return;
             Settings.TacticalLinkTelemetryRateHz = normalized;
             _tacticalTelemetryTimer.Interval = TimeSpan.FromMilliseconds(1000.0 / normalized);
-            _configStore.SaveDisplaySettings(Settings);
+            SaveSettings();
             Raise();
         }
     }
@@ -540,7 +547,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             var normalized = Math.Clamp(value, 10, 500);
             if (Math.Abs(Settings.TacticalLinkInterestRadiusNm - normalized) < 0.001) return;
             Settings.TacticalLinkInterestRadiusNm = normalized;
-            _configStore.SaveDisplaySettings(Settings);
+            SaveSettings();
             _ = _tacticalLink.SetInterestRadiusAsync(normalized, _runCts.Token);
             Raise();
         }
@@ -549,7 +556,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public bool TacticalLinkDebugDiagnostics
     {
         get => Settings.TacticalLinkDebugDiagnostics;
-        set { if (Settings.TacticalLinkDebugDiagnostics == value) return; Settings.TacticalLinkDebugDiagnostics = value; _configStore.SaveDisplaySettings(Settings); Raise(); }
+        set { if (Settings.TacticalLinkDebugDiagnostics == value) return; Settings.TacticalLinkDebugDiagnostics = value; SaveSettings(); Raise(); }
     }
 
     public bool ShowSettings
@@ -678,7 +685,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         DataSourceModes.IsXPlane12(Settings.DataSourceMode) ? "X-Plane 12:" :
         DataSourceModes.IsXPlaneLegacy(Settings.DataSourceMode) ? "XPUIPC:" :
         "Simulator:";
-    public string SimulatorFooterText => $"{SimulatorStatusLabel} {SimConnectText}";
+    public string SimulatorFooterText => $"{SimulatorStatusLabel} {SimConnectText}{(HasUnsavedSettings ? " | SETTINGS NOT SAVED" : string.Empty)}";
 
     public IReadOnlyDictionary<string, ManualTargetMetadata> ManualTargetMetadata => _manualTargetMetadata;
     public ObservableCollection<string> AvailableDataSources { get; } =
@@ -918,6 +925,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         DataSourceDebugLog.Info("App", "Application shutdown");
+        // First, because the caller stops waiting if a connection below does not close in time.
+        SaveSettings();
+        SaveManualTargets();
         try
         {
             _renderTimer.Stop();
@@ -934,8 +944,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
         finally
         {
-            _configStore.SaveDisplaySettings(Settings);
-            _configStore.SaveManualTargetMetadata(_manualTargetMetadata);
             _airspaceDataService.Dispose();
             _runCts.Dispose();
         }
@@ -1035,7 +1043,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void NotifyHotkeyBindingsChanged()
     {
-        _configStore.SaveDisplaySettings(Settings);
+        SaveSettings();
         HotkeyBindingsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1108,6 +1116,48 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         Settings.ShowAirspaceBoundaries = !Settings.ShowAirspaceBoundaries;
         Raise(nameof(Settings));
+    }
+
+    private bool HasUnsavedSettings => _settingsSaveFailed || _manualTargetsSaveFailed;
+
+    private void SaveSettings() => TrySave(ref _settingsSaveFailed, "display.json", () => _configStore.SaveDisplaySettings(Settings));
+
+    private void SaveManualTargets() =>
+        TrySave(ref _manualTargetsSaveFailed, "manual-targets.json", () => _configStore.SaveManualTargetMetadata(_manualTargetMetadata));
+
+    /// <summary>A locked file or a full disk must not end the session; the footer warns and the save is retried.</summary>
+    private void TrySave(ref bool failed, string fileName, Action save)
+    {
+        var failedBefore = failed;
+        try
+        {
+            save();
+            failed = false;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            failed = true;
+            if (!failedBefore) DataSourceDebugLog.Important("Config", $"{fileName} could not be saved; retrying | {ex.Message}");
+        }
+
+        if (failed != failedBefore) Raise(nameof(SimulatorFooterText));
+    }
+
+    private void RunPeriodicUpkeep()
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (now - _lastUpkeepAt < TimeSpan.FromSeconds(1)) return;
+        _lastUpkeepAt = now;
+        UpdateAirspaceText();
+        RetryFailedSaves();
+    }
+
+    private void RetryFailedSaves()
+    {
+        if (!HasUnsavedSettings || DateTimeOffset.UtcNow - _lastSaveRetryAt < TimeSpan.FromSeconds(10)) return;
+        _lastSaveRetryAt = DateTimeOffset.UtcNow;
+        if (_settingsSaveFailed) SaveSettings();
+        if (_manualTargetsSaveFailed) SaveManualTargets();
     }
 
     private RelayCommand CreateUiCommand(string name, Action execute) =>
@@ -1342,7 +1392,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         CurrentKneepadPage.ImagePath = dialog.FileName;
         CurrentKneepadPage.ContentMode = "Image";
         SyncLegacyKneepadSettings();
-        _configStore.SaveDisplaySettings(Settings);
+        SaveSettings();
         Raise(nameof(SelectedKneepadContentMode));
         Raise(nameof(KneepadImagePathText));
         RaiseKneepadState();
@@ -1352,7 +1402,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         CurrentKneepadPage.ImagePath = string.Empty;
         SyncLegacyKneepadSettings();
-        _configStore.SaveDisplaySettings(Settings);
+        SaveSettings();
         Raise(nameof(KneepadImagePathText));
         RaiseKneepadState();
     }
@@ -1428,7 +1478,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         Settings.XPlane12ApiBaseUrl = NormalizeXPlane12ApiBaseUrl(XPlane12ApiBaseUrlText);
         XPlane12ApiBaseUrlText = Settings.XPlane12ApiBaseUrl;
-        _configStore.SaveDisplaySettings(Settings);
+        SaveSettings();
         _ = SwitchDataSourceAsync(SelectedDataSource, forceRestart: true);
     }
 
@@ -1491,7 +1541,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Settings.BullseyeLatitudeDeg = latitude;
         Settings.BullseyeLongitudeDeg = longitude;
         Settings.ShowBullseye = true;
-        _configStore.SaveDisplaySettings(Settings);
+        SaveSettings();
         UpdateBullseyeText();
         Raise(nameof(BullseyeButtonActive));
         Raise(nameof(Settings));
@@ -1502,7 +1552,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         Settings.ShowBullseye = false;
         ShowBullseyePopup = false;
-        _configStore.SaveDisplaySettings(Settings);
+        SaveSettings();
         InitializeBullseyeText();
         Raise(nameof(BullseyeButtonActive));
         Raise(nameof(Settings));
@@ -1679,7 +1729,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             if (!SimConnectTrafficFeed.CanUseDll(Settings.PreferredSimConnectDllPath))
             {
                 Settings.PreferredSimConnectDllPath = null;
-                _configStore.SaveDisplaySettings(Settings);
+                SaveSettings();
             }
 
             var dialog = new SimConnectDebugDialog(
@@ -1776,7 +1826,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             }
         }
 
-        _configStore.SaveDisplaySettings(Settings);
+        SaveSettings();
         await SwitchDataSourceAsync(DataSourceModes.Msfs, forceRestart: true);
     }
 
@@ -1806,7 +1856,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         Settings.PreferredSimConnectDllPath = dllDialog.FileName;
-        _configStore.SaveDisplaySettings(Settings);
+        SaveSettings();
         await SwitchDataSourceAsync(DataSourceModes.Msfs, forceRestart: true);
     }
 
@@ -1872,6 +1922,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             Application.Current.Dispatcher.BeginInvoke(() => OnTacticalLinkStateChanged(sender, e));
             return;
         }
+        if (_tacticalLink.DisconnectReason is { } disconnectReason) TacticalLinkMessage = disconnectReason;
         UpdateAarSampling();
         Aar.NotifyContextChanged();
         Raise(nameof(TacticalLinkStatusText));
@@ -1957,7 +2008,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void OnAarViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(AarViewModel.AarFuelUnit)) _configStore.SaveDisplaySettings(Settings);
+        if (e.PropertyName == nameof(AarViewModel.AarFuelUnit)) SaveSettings();
         Raise($"Aar.{e.PropertyName}");
     }
     private void SelectMsfs2024CommunityFolder()
@@ -1976,7 +2027,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             return;
         }
         Settings.Msfs2024CommunityFolder = resolved;
-        _configStore.SaveDisplaySettings(Settings);
+        SaveSettings();
         RefreshMsfsAarBridgeStatus();
     }
 
@@ -1992,7 +2043,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             var package = await _msfsAarBridgeInstaller.InstallBundledAsync(typeof(MainViewModel).Assembly, community, _runCts.Token);
             Settings.Msfs2024CommunityFolder = community;
-            _configStore.SaveDisplaySettings(Settings);
+            SaveSettings();
             MsfsAarBridgeStatusText = $"Bridge {package.Version} installed. Restart Microsoft Flight Simulator 2024 to load it.";
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
@@ -2171,6 +2222,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
         catch (Exception ex)
         {
+            _airspacesLoaded = false;
             AirspaceText = $"Airspace: unavailable ({ex.Message})";
             DataSourceDebugLog.Info("Airspace", $"Airspace load failed | {ex}");
         }
@@ -2179,8 +2231,17 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private void ApplyLoadedAirspaces(IReadOnlyList<AirspaceArea> airspaces)
     {
         Airspaces = airspaces;
-        var activeCount = airspaces.Count(a => a.IsActive);
-        AirspaceText = $"Airspace: {FormatAirspaceRegion(Settings.AirspaceFirCodes)} {activeCount} active";
+        _airspacesLoaded = true;
+        UpdateAirspaceText();
+    }
+
+    private void UpdateAirspaceText()
+    {
+        // Bookings start and end between downloads, so the count depends on the current time.
+        if (!_airspacesLoaded) return;
+        var activeCount = AirspaceBookingVisibility.CountActive(Airspaces, DateTimeOffset.UtcNow);
+        var warning = _airspaceDataService.ReservationWarning is { } text ? $" ({text})" : string.Empty;
+        AirspaceText = $"Airspace: {FormatAirspaceRegion(Settings.AirspaceFirCodes)} {activeCount} active{warning}";
     }
 
     private void UpdateRefreshRate()
@@ -2278,7 +2339,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             _ => ManualAffiliation.Neutral
         };
 
-        _configStore.SaveManualTargetMetadata(_manualTargetMetadata);
+        SaveManualTargets();
         Raise(nameof(ManualTargetMetadata));
         RefreshPicture();
     }
@@ -2315,7 +2376,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         metadata.DisplayName = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
-        _configStore.SaveManualTargetMetadata(_manualTargetMetadata);
+        SaveManualTargets();
         Raise(nameof(ManualTargetMetadata));
         RefreshPicture();
     }
@@ -2330,7 +2391,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
         metadata.LabelOffsetX = Math.Abs(offsetX) < 0.5 ? 0 : offsetX;
         metadata.LabelOffsetY = Math.Abs(offsetY) < 0.5 ? 0 : offsetY;
-        _configStore.SaveManualTargetMetadata(_manualTargetMetadata);
+        SaveManualTargets();
         Raise(nameof(ManualTargetMetadata));
         RefreshPicture();
     }
@@ -2349,7 +2410,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         metadata.LabelHidden = !metadata.LabelHidden;
-        _configStore.SaveManualTargetMetadata(_manualTargetMetadata);
+        SaveManualTargets();
         Raise(nameof(ManualTargetMetadata));
         RefreshPicture();
     }

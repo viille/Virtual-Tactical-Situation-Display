@@ -5,6 +5,10 @@
     <ProjectReference Include="..\TacticalLink.Server\TacticalLink.Server.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\TacticalDisplay.Updater\UpdateInstallation.cs" Link="Linked\UpdateInstallation.cs" />
+    <Compile Include="..\TacticalDisplay.Watchdog\CrashRestartPolicy.cs" Link="Linked\CrashRestartPolicy.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <Content Include="TestData\aar-registry-published.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

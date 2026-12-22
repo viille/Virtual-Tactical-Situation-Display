@@ -44,10 +44,16 @@ public sealed record AarRegistryReadiness(bool Available, int? Version, string? 
     }
 }
 
-public sealed record TacticalLinkHealthResponse(string Status, AarRegistryReadiness AarRegistry)
+public sealed record TacticalLinkHealthResponse(string Status, AarRegistryReadiness AarRegistry, IReadOnlyList<string> StalledLoops)
 {
-    public static TacticalLinkHealthResponse From(IAarRegistryProvider registry) =>
-        new("ok", AarRegistryReadiness.From(registry));
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsHealthy => StalledLoops.Count == 0;
+
+    public static TacticalLinkHealthResponse From(IAarRegistryProvider registry, BackgroundLoopMonitor? loops = null)
+    {
+        var stalled = loops?.GetStalledLoops() ?? [];
+        return new(stalled.Count == 0 ? "ok" : "unhealthy", AarRegistryReadiness.From(registry), stalled);
+    }
 }
 
 public sealed class AarAircraftCapabilityResolver(IAarRegistryProvider registry) : IAircraftCapabilityResolver

@@ -1739,7 +1739,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
       for (const airspace of snapshot.airspaces) {
         if (airspace.isUpcoming && !snapshot.showUpcomingAirspaceBookings) continue;
-        if (snapshot.showOnlyActiveAirspaceBoundaries && !airspace.isActive && !airspace.isAdiz) continue;
+        if (snapshot.showOnlyActiveAirspaceBoundaries && !airspace.isActive && !airspace.isUpcoming && !airspace.isAdiz) continue;
         const style = airspace.isAdiz
           ? {
               stroke: `rgba(255,80,80,${0.86 * opacity})`,

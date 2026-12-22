@@ -186,6 +186,11 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
 
     private async Task RunAsync(CancellationToken cancellationToken)
     {
+        // A session can end without an exception (failed open, quit, SimConnect error, stall), so every pass waits here.
+        // The last step stays short: it is also the longest wait after the user starts the simulator.
+        var backoff = new ReconnectBackoff(
+            [TimeSpan.FromSeconds(1), _reconnectDelay, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10)],
+            stableAfter: TimeSpan.FromSeconds(60));
         while (!cancellationToken.IsCancellationRequested)
         {
             var dllPath = ResolveNativeDllPath();
@@ -209,7 +214,9 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                     continue;
                 }
 
-                await PollLoopAsync(api, cancellationToken);
+                var startedAt = Environment.TickCount64;
+                try { await PollLoopAsync(api, cancellationToken); }
+                finally { backoff.SessionEnded(TimeSpan.FromMilliseconds(Environment.TickCount64 - startedAt)); }
             }
             catch (OperationCanceledException)
             {
@@ -220,8 +227,9 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             {
                 DataSourceDebugLog.Error(LogSource, "Unhandled exception in run loop", ex);
                 SetConnected(false, forceNotify: true);
-                await Task.Delay(_reconnectDelay, cancellationToken);
             }
+
+            await Task.Delay(backoff.NextDelay(), cancellationToken);
         }
     }
 
@@ -985,9 +993,10 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
 
         public static NativeSimConnectApi? TryCreate(string dllPath)
         {
+            var handle = IntPtr.Zero;
             try
             {
-                var handle = NativeLibrary.Load(dllPath);
+                handle = NativeLibrary.Load(dllPath);
                 var open = GetDelegate<SimConnectOpenDelegate>(handle, "SimConnect_Open");
                 var close = GetDelegate<SimConnectCloseDelegate>(handle, "SimConnect_Close");
                 var addToDef = GetDelegate<SimConnectAddToDataDefinitionDelegate>(handle, "SimConnect_AddToDataDefinition");
@@ -1005,6 +1014,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             catch (Exception ex)
             {
                 DataSourceDebugLog.Error(LogSource, $"Native API load failed for '{dllPath}'", ex);
+                if (handle != IntPtr.Zero) NativeLibrary.Free(handle);
                 return null;
             }
         }

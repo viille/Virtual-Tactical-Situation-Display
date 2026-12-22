@@ -139,6 +139,9 @@ public static class AirspaceBookingVisibility
 {
     public static readonly TimeSpan UpcomingBookingWindow = TimeSpan.FromHours(3);
 
+    public static int CountActive(IEnumerable<AirspaceArea> areas, DateTimeOffset nowUtc) =>
+        areas.Count(area => Resolve(area, nowUtc, showUpcoming: false).IsActive);
+
     public static AirspaceArea Resolve(AirspaceArea area, DateTimeOffset nowUtc, bool showUpcoming)
     {
         var reservations = area.Reservations;

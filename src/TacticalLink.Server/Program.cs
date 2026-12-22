@@ -6,11 +6,13 @@ using System.Text.Json;
 using System.Threading.Channels;
 using TacticalDisplay.Core.Models;
 using TacticalDisplay.Core.Services;
+using TacticalLink.Server;
 using TacticalLink.Server.Aar;
 using TacticalLink.Server.Modules;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls(Environment.GetEnvironmentVariable("TACTICAL_LINK_LISTEN_URL") ?? "http://0.0.0.0:8080");
+builder.Services.AddSingleton<BackgroundLoopMonitor>();
 builder.Services.AddSingleton<IPeerInterestResolver, PeerInterestResolver>();
 builder.Services.AddHttpClient("AarRegistry", client => client.Timeout = Timeout.InfiniteTimeSpan);
 builder.Services.AddSingleton<AarRegistryService>();
@@ -24,7 +26,12 @@ builder.Services.AddSingleton<ModuleRouter>();
 builder.Services.AddSingleton<TacticalLinkHub>();
 var app = builder.Build();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
-app.MapGet("/healthz", (IAarRegistryProvider registry) => Results.Json(TacticalLinkHealthResponse.From(registry)));
+// The hub is requested here so that its loops run, and are monitored, before the first client connects.
+app.MapGet("/healthz", (IAarRegistryProvider registry, BackgroundLoopMonitor loops, TacticalLinkHub _) =>
+{
+    var health = TacticalLinkHealthResponse.From(registry, loops);
+    return Results.Json(health, statusCode: health.IsHealthy ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable);
+});
 app.Map("/v1", async (HttpContext context, TacticalLinkHub hub) =>
 {
     if (!context.WebSockets.IsWebSocketRequest)
@@ -150,8 +157,9 @@ public sealed class TacticalLinkHub
     public TacticalLinkHub(IPeerInterestResolver interestResolver, TimeSpan? reconnectGrace = null, TimeProvider? timeProvider = null,
         int telemetryTokenLimit = 50, int telemetryTokensPerSecond = 45, int controlTokenLimit = 20, int controlTokensPerSecond = 15,
         IAircraftCapabilityResolver? aircraftCapabilities = null, IAarRegistryProvider? aarRegistryProvider = null, ModuleRouter? moduleRouter = null,
-        AarModuleHandler? aarModuleHandler = null, bool allowAuthRefresh = true)
+        AarModuleHandler? aarModuleHandler = null, bool allowAuthRefresh = true, BackgroundLoopMonitor? loopMonitor = null)
     {
+        var loops = loopMonitor ?? new BackgroundLoopMonitor();
         _interestResolver = interestResolver;
         _allowAuthRefresh = allowAuthRefresh;
         _aircraftCapabilities = aircraftCapabilities ?? new StaticAircraftCapabilityResolver();
@@ -170,43 +178,46 @@ public sealed class TacticalLinkHub
         _telemetryTokensPerSecond = telemetryTokensPerSecond;
         _controlTokenLimit = controlTokenLimit;
         _controlTokensPerSecond = controlTokensPerSecond;
-        _ = Task.Run(InterestRefreshLoopAsync);
-        _ = Task.Run(TelemetryExpiryLoopAsync);
-        _ = Task.Run(MetricsLogLoopAsync);
+        _ = Task.Run(() => loops.RunAsync("interest", TimeSpan.FromMilliseconds(100), RefreshInterestIfDirtyAsync));
+        _ = Task.Run(() => loops.RunAsync("telemetry-expiry", TimeSpan.FromSeconds(1), ExpireTelemetryAsync));
+        _ = Task.Run(() => loops.RunAsync("metrics", TimeSpan.FromMinutes(1), LogMetricsAsync));
     }
 
     public async Task RunPeerAsync(WebSocket socket, AuthenticatedParticipant identity, CancellationToken cancellationToken)
     {
         var (publicId, generation, peer, replaced) = Activate(identity, socket);
-        replaced?.CancelGrace();
-        replaced?.TryClose(WebSocketCloseStatus.EndpointUnavailable, "reconnected");
-        if (generation > 1) Interlocked.Increment(ref _reconnects);
-        if (replaced is not null) replaced.Dispose();
-        peer.InterestRadiusNm = _defaultRadiusNm;
-        peer.StartWriter(cancellationToken);
-        peer.PublishedTankerAvailability = peer.OperationalStates.GetValueOrDefault("tankerAvailability");
-        peer.TrySend(new { type = "CONNECTED", participantId = peer.Identity.ParticipantId, callsign = peer.Identity.Callsign, aircraftType = peer.Identity.AircraftType, capabilities = peer.Capabilities, operationalStates = peer.OperationalStates, connectionGeneration = generation });
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                while (!cancellationToken.IsCancellationRequested)
-                {
-                    var lifetime = peer.Identity.ExpiresAt - DateTimeOffset.UtcNow;
-                    if (lifetime <= TimeSpan.Zero)
-                    {
-                        peer.TryClose(WebSocketCloseStatus.PolicyViolation, "authentication expired");
-                        return;
-                    }
-                    await Task.Delay(lifetime < TimeSpan.FromSeconds(10) ? lifetime : TimeSpan.FromSeconds(10), cancellationToken);
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-        }, CancellationToken.None);
-        await RefreshInterestAsync(cancellationToken);
-
+        using var connectionLifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var lifetimeToken = connectionLifetime.Token;
+        // Everything after activation runs inside the try block: a client that aborts during setup must be cleaned up too.
         try
         {
+            replaced?.CancelGrace();
+            replaced?.TryClose(WebSocketCloseStatus.EndpointUnavailable, "reconnected");
+            if (generation > 1) Interlocked.Increment(ref _reconnects);
+            if (replaced is not null) replaced.Dispose();
+            peer.InterestRadiusNm = _defaultRadiusNm;
+            peer.StartWriter(cancellationToken);
+            peer.PublishedTankerAvailability = peer.OperationalStates.GetValueOrDefault("tankerAvailability");
+            peer.TrySend(new { type = "CONNECTED", participantId = peer.Identity.ParticipantId, callsign = peer.Identity.Callsign, aircraftType = peer.Identity.AircraftType, capabilities = peer.Capabilities, operationalStates = peer.OperationalStates, connectionGeneration = generation });
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    while (!lifetimeToken.IsCancellationRequested)
+                    {
+                        var lifetime = peer.Identity.ExpiresAt - DateTimeOffset.UtcNow;
+                        if (lifetime <= TimeSpan.Zero)
+                        {
+                            peer.TryClose(WebSocketCloseStatus.PolicyViolation, "authentication expired");
+                            return;
+                        }
+                        await Task.Delay(lifetime < TimeSpan.FromSeconds(10) ? lifetime : TimeSpan.FromSeconds(10), lifetimeToken);
+                    }
+                }
+                catch (OperationCanceledException) when (lifetimeToken.IsCancellationRequested) { }
+            }, CancellationToken.None);
+            await RefreshInterestAsync(cancellationToken);
+
             var buffer = new byte[32 * 1024];
             while (socket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
             {
@@ -242,6 +253,7 @@ public sealed class TacticalLinkHub
         catch (WebSocketException) { }
         finally
         {
+            connectionLifetime.Cancel();
             if (_peers.TryGetValue(publicId, out var current) && current.Generation == generation)
             {
                 current.MarkDisconnected();
@@ -486,8 +498,11 @@ public sealed class TacticalLinkHub
         await _interestLock.WaitAsync(cancellationToken);
         try
         {
-            var connected = _peers.Values.Where(peer => (peer.IsConnected || peer.InReconnectGrace) && peer.Telemetry is not null).ToArray();
-            var positions = connected.ToDictionary(peer => peer.Identity.ParticipantId, peer => peer.Telemetry!, StringComparer.Ordinal);
+            // Read each peer's telemetry once: the expiry loop can clear it at any time.
+            var positions = new Dictionary<string, TacticalTelemetry>(StringComparer.Ordinal);
+            foreach (var peer in _peers.Values)
+                if ((peer.IsConnected || peer.InReconnectGrace) && peer.Telemetry is { } telemetry)
+                    positions[peer.Identity.ParticipantId] = telemetry;
             foreach (var recipient in _peers.Values.Where(peer => peer.IsConnected))
             {
                 var nearby = recipient.Telemetry is null ? new HashSet<string>() : _interestResolver.Resolve(recipient.Identity.ParticipantId, positions, recipient.InterestRadiusNm).ToHashSet(StringComparer.Ordinal);
@@ -497,7 +512,7 @@ public sealed class TacticalLinkHub
                 {
                     recipient.RemoveTelemetry(id);
                     recipient.TrySend(new { type = "PEER_LEAVE", participantId = id });
-                    recipient.PeerIdentityVersions.Remove(id);
+                    recipient.PeerIdentityVersions.TryRemove(id, out _);
                 }
                 foreach (var id in entered)
                     if (_peers.TryGetValue(id, out var other))
@@ -523,46 +538,39 @@ public sealed class TacticalLinkHub
 
     private void ScheduleInterestRefresh() => Interlocked.Exchange(ref _interestDirty, 1);
 
-    private async Task InterestRefreshLoopAsync()
+    private async Task RefreshInterestIfDirtyAsync()
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
-        while (await timer.WaitForNextTickAsync())
+        if (Interlocked.Exchange(ref _interestDirty, 0) == 0) return;
+        try { await RefreshInterestAsync(CancellationToken.None); }
+        catch
         {
-            if (Interlocked.Exchange(ref _interestDirty, 0) == 0) continue;
-            await RefreshInterestAsync(CancellationToken.None);
+            ScheduleInterestRefresh();
+            throw;
         }
     }
 
-    private async Task TelemetryExpiryLoopAsync()
+    private Task ExpireTelemetryAsync()
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-        while (await timer.WaitForNextTickAsync())
+        var now = DateTimeOffset.UtcNow;
+        foreach (var peer in _peers.Values)
         {
-            var now = DateTimeOffset.UtcNow;
-            var expired = false;
-            foreach (var peer in _peers.Values)
-            {
-                if (peer.Telemetry is not null && now - peer.LastTelemetryReceivedAt > _telemetryStaleAfter)
-                {
-                    peer.Telemetry = null;
-                    expired = true;
-                }
-            }
-            if (expired) await RefreshInterestAsync(CancellationToken.None);
+            if (peer.Telemetry is null || now - peer.LastTelemetryReceivedAt <= _telemetryStaleAfter) continue;
+            peer.Telemetry = null;
+            ScheduleInterestRefresh();
         }
+        return Task.CompletedTask;
     }
 
-    private async Task MetricsLogLoopAsync()
+    private Task LogMetricsAsync()
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
-        while (await timer.WaitForNextTickAsync())
-            Console.WriteLine(JsonSerializer.Serialize(new { eventName = "tactical_link_metrics", activeConnections = _peers.Values.Count(peer => peer.IsConnected), nearbyPeerRelations = Volatile.Read(ref _nearbyPeerRelations), telemetryFramesIn = Interlocked.Read(ref _telemetryFramesIn), telemetryFramesOut = Interlocked.Read(ref _telemetryFramesOut), droppedTelemetryFrames = Interlocked.Read(ref _droppedTelemetryFrames), rateLimitEvents = Interlocked.Read(ref _rateLimitEvents), reconnects = Interlocked.Read(ref _reconnects), authRefreshFailures = Interlocked.Read(ref _authRefreshFailures) }));
+        Console.WriteLine(JsonSerializer.Serialize(new { eventName = "tactical_link_metrics", activeConnections = _peers.Values.Count(peer => peer.IsConnected), nearbyPeerRelations = Volatile.Read(ref _nearbyPeerRelations), telemetryFramesIn = Interlocked.Read(ref _telemetryFramesIn), telemetryFramesOut = Interlocked.Read(ref _telemetryFramesOut), droppedTelemetryFrames = Interlocked.Read(ref _droppedTelemetryFrames), rateLimitEvents = Interlocked.Read(ref _rateLimitEvents), reconnects = Interlocked.Read(ref _reconnects), authRefreshFailures = Interlocked.Read(ref _authRefreshFailures) }));
+        return Task.CompletedTask;
     }
 
     private async Task BroadcastTelemetryAsync(PeerConnection source, CancellationToken cancellationToken)
     {
         var payload = new { type = "TELEMETRY", participantId = source.Identity.ParticipantId, telemetry = source.Telemetry };
-        foreach (var peer in _peers.Values.Where(peer => peer.IsConnected && peer.NearbyParticipantIds.Contains(source.Identity.ParticipantId, StringComparer.Ordinal)))
+        foreach (var peer in _peers.Values.Where(peer => peer.IsConnected && peer.NearbyParticipantIds.Contains(source.Identity.ParticipantId)))
         {
             if (peer.OutboundCount >= 112) peer.TryClose(WebSocketCloseStatus.PolicyViolation, "slow client");
             else peer.TrySendTelemetry(source.Identity.ParticipantId, payload);
@@ -658,6 +666,9 @@ public sealed class TacticalLinkHub
         private readonly IAircraftCapabilityResolver _aircraftCapabilities;
         private readonly Dictionary<string, string> _latestTelemetry = new(StringComparer.Ordinal);
         private readonly SemaphoreSlim _wakeWriter = new(0);
+        private readonly object _operationalStateGate = new();
+        private volatile IReadOnlyDictionary<string, string> _operationalStates = NoOperationalStates;
+        private static readonly IReadOnlyDictionary<string, string> NoOperationalStates = new Dictionary<string, string>(StringComparer.Ordinal);
         private volatile bool _disposed;
         private long _moduleTransportSequence;
         public PeerConnection(ParticipantIdentity identity, long generation, WebSocket socket, IAircraftCapabilityResolver aircraftCapabilities)
@@ -668,7 +679,7 @@ public sealed class TacticalLinkHub
             _aircraftCapabilities = aircraftCapabilities;
             IsConnected = true;
             Capabilities = CapabilitiesFor(identity.AircraftType, _aircraftCapabilities);
-            if (Capabilities.Contains("aar.tanker")) OperationalStates["tankerAvailability"] = "Off";
+            SetTankerAvailability("Off");
         }
         public ParticipantIdentity Identity { get; private set; }
         public long Generation { get; }
@@ -683,9 +694,10 @@ public sealed class TacticalLinkHub
         public int RateLimitViolations { get; set; }
         public double InterestRadiusNm { get; set; } = 200;
         public HashSet<string> NearbyParticipantIds { get; set; } = new(StringComparer.Ordinal);
-        public Dictionary<string, string> PeerIdentityVersions { get; set; } = new(StringComparer.Ordinal);
+        public ConcurrentDictionary<string, string> PeerIdentityVersions { get; init; } = new(StringComparer.Ordinal);
         public HashSet<string> Capabilities { get; private set; }
-        public Dictionary<string, string> OperationalStates { get; private set; } = [];
+        // Other connections read this while it changes, so updates replace the dictionary and never modify a published one.
+        public IReadOnlyDictionary<string, string> OperationalStates => _operationalStates;
         public int OutboundCount { get { lock (_telemetryGate) return _outbound.Reader.Count + _latestTelemetry.Count; } }
         public long NextModuleTransportSequence() => Interlocked.Increment(ref _moduleTransportSequence);
         public bool TrySendModuleEvent(string module, int moduleProtocolVersion, string kind, string? operationId, long? operationRevision, string? messageId, object payload)
@@ -706,10 +718,10 @@ public sealed class TacticalLinkHub
                 LastSequence = 0,
                 InterestRadiusNm = InterestRadiusNm,
                 NearbyParticipantIds = new HashSet<string>(NearbyParticipantIds, StringComparer.Ordinal),
-                PeerIdentityVersions = new Dictionary<string, string>(PeerIdentityVersions, StringComparer.Ordinal)
+                PeerIdentityVersions = new ConcurrentDictionary<string, string>(PeerIdentityVersions, StringComparer.Ordinal)
             };
-            if (resumed.Capabilities.Contains("aar.tanker") && OperationalStates.TryGetValue("tankerAvailability", out var availability))
-                resumed.OperationalStates["tankerAvailability"] = availability;
+            if (OperationalStates.TryGetValue("tankerAvailability", out var availability))
+                resumed.SetTankerAvailability(availability);
             return resumed;
         }
 
@@ -739,6 +751,7 @@ public sealed class TacticalLinkHub
                                 await _socket.CloseOutputAsync(_closeStatus, _closeReason, CancellationToken.None);
                                 return;
                             }
+                            if (_disposed) return;
                             continue;
                         }
                     }
@@ -791,34 +804,35 @@ public sealed class TacticalLinkHub
 
         public void UpdateOperationalStates(JsonElement root)
         {
-            OperationalStates.Remove("tankerAvailability");
+            lock (_operationalStateGate) _operationalStates = NoOperationalStates;
             _ = root;
         }
 
         public void SetTankerAvailability(string state)
         {
-            if (!Capabilities.Contains("aar.tanker") || !AllowedTankerStates.Contains(state)) return;
-            OperationalStates["tankerAvailability"] = state;
+            lock (_operationalStateGate)
+            {
+                if (!Capabilities.Contains("aar.tanker") || !AllowedTankerStates.Contains(state)) return;
+                _operationalStates = new Dictionary<string, string>(StringComparer.Ordinal) { ["tankerAvailability"] = state };
+            }
         }
 
         public void MarkDisconnected() { IsConnected = false; InReconnectGrace = true; }
         public void UpdateIdentity(ParticipantIdentity identity)
         {
-            var wasTanker = Capabilities.Contains("aar.tanker");
-            var availability = OperationalStates.GetValueOrDefault("tankerAvailability", "Off");
             Identity = identity;
-            Capabilities = CapabilitiesFor(identity.AircraftType, _aircraftCapabilities);
-            OperationalStates.Clear();
-            if (Capabilities.Contains("aar.tanker"))
-                OperationalStates["tankerAvailability"] = wasTanker ? availability : "Off";
+            RefreshCapabilities();
         }
         public void RefreshCapabilities()
         {
-            var wasTanker = Capabilities.Contains("aar.tanker");
-            var availability = OperationalStates.GetValueOrDefault("tankerAvailability", "Off");
-            Capabilities = CapabilitiesFor(Identity.AircraftType, _aircraftCapabilities);
-            OperationalStates.Clear();
-            if (Capabilities.Contains("aar.tanker")) OperationalStates["tankerAvailability"] = wasTanker ? availability : "Off";
+            lock (_operationalStateGate)
+            {
+                var wasTanker = Capabilities.Contains("aar.tanker");
+                var availability = OperationalStates.GetValueOrDefault("tankerAvailability", "Off");
+                Capabilities = CapabilitiesFor(Identity.AircraftType, _aircraftCapabilities);
+                _operationalStates = NoOperationalStates;
+                SetTankerAvailability(wasTanker ? availability : "Off");
+            }
         }
         public void StartGrace(TimeSpan gracePeriod, TimeProvider timeProvider, Action expire)
         {
@@ -842,8 +856,7 @@ public sealed class TacticalLinkHub
             _outbound.Writer.TryComplete();
             while (_outbound.Reader.TryRead(out _)) { }
             lock (_telemetryGate) _latestTelemetry.Clear();
-            NearbyParticipantIds.Clear();
-            PeerIdentityVersions.Clear();
+            NearbyParticipantIds = new HashSet<string>(StringComparer.Ordinal);
             try { _wakeWriter.Release(); } catch (SemaphoreFullException) { }
         }
     }

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+- Wait between SimConnect sessions that fail or end, instead of reopening them without a pause, and keep at most ten archived debug logs.
+- Keep TacticalLink server loops running after a failed pass, and return HTTP 503 with the loop names from `/healthz` when one stalls.
+- Reset the TacticalLink reconnect delay after a stable connection, stop reconnecting when the setting is turned off, and limit how long a connection attempt can take.
+- Detect silent TacticalLink connections with pings, announce disconnects before closing, and remove clients that drop during setup.
+- Stop two VTSD instances on one account from disconnecting each other in turn. The newest one keeps the link and the other shows why it ended.
+- Keep V-LARA bookings through feed outages for up to three hours and show their age. Never store an invalid airspace download.
+- Show upcoming bookings on the tablet when only active airspace is shown, and count active bookings correctly in the status text.
+- Compare release candidates correctly, so that later candidates offer the final release.
+- Keep running when settings cannot be saved, show it in the footer, and retry. Restart the app after a crash, at most three times in ten minutes.
+- Reset only invalid settings values, restore the last working settings file when the current one is corrupt, and wait for short file locks.
+- Recreate the map when its browser process ends.
+- Restore the previous version when an update does not start, and close a hung app reliably before updating.
+- Limit every shutdown step in time and end the process after 20 seconds at the latest.
+
 ## 0.16.4-rc.2 (Unreleased)
 - Add an optional three-hour V-LARA booking overlay with upcoming reservation labels in desktop and tablet displays.
 - Add an isolated, time-limited TacticalLink endpoint for testing two synthetic callsigns from one PC without a simulator or VATSIM sign-in.

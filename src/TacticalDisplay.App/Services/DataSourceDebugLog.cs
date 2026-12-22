@@ -10,6 +10,7 @@ public static class DataSourceDebugLog
     private static readonly string LogFilePath = ResolveLogFilePath();
     private static readonly string FallbackCrashLogFilePath = Path.Combine(Path.GetTempPath(), "TacticalDisplay-crash.log");
     private const long MaxLogBytes = 1_000_000;
+    private const int MaxArchivedLogs = 10;
     private const int MaxThrottleKeys = 2048;
     private static readonly TimeSpan ThrottleKeyRetention = TimeSpan.FromMinutes(30);
     private static volatile bool _isEnabled;
@@ -179,6 +180,17 @@ public static class DataSourceDebugLog
         }
 
         File.Move(LogFilePath, archivePath);
+        PruneArchives(Path.GetDirectoryName(LogFilePath)!);
+    }
+
+    internal static void PruneArchives(string directory)
+    {
+        // The timestamp in the name sorts oldest first.
+        foreach (var path in Directory.GetFiles(directory, "debug-*.log").Order(StringComparer.Ordinal).SkipLast(MaxArchivedLogs))
+        {
+            try { File.Delete(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     private static string ResolveLogFilePath()

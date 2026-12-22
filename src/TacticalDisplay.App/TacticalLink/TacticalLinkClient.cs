@@ -6,6 +6,7 @@ using System.Text.Json;
 using TacticalDisplay.App.Cloud;
 using TacticalDisplay.App.Services;
 using TacticalDisplay.Core.Models;
+using TacticalDisplay.Core.Services;
 
 namespace TacticalDisplay.App.TacticalLink;
 
@@ -22,6 +23,8 @@ public sealed class TacticalLinkClient : IAsyncDisposable
     private readonly Dictionary<string, TacticalPeer> _peers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PendingModuleMessage> _pendingModuleMessages = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (long Revision, string Fingerprint, DateTimeOffset SeenAt)> _operationRevisions = new(StringComparer.Ordinal);
+    private const string ReplacedCloseReason = "reconnected";
+    private static readonly TimeSpan ReconnectDelayStep = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan OperationRevisionRetention = TimeSpan.FromHours(24);
     private DateTimeOffset _nextOperationRevisionPrune;
     private readonly Dictionary<string, ITacticalLinkClientModule> _modules = new(StringComparer.Ordinal);
@@ -44,16 +47,23 @@ public sealed class TacticalLinkClient : IAsyncDisposable
     private double _interestRadiusNm = 200;
     private bool _debugDiagnostics;
     private OwnshipState? _previousOwnship;
+    private long _lastReceivedTick;
+    private readonly TacticalLinkClientTimings _timings;
 
-    public TacticalLinkClient(VtsdCloudClient cloud, Uri? serverUri = null)
+    public TacticalLinkClient(VtsdCloudClient cloud, Uri? serverUri = null) : this(cloud, serverUri, new TacticalLinkClientTimings()) { }
+
+    internal TacticalLinkClient(VtsdCloudClient cloud, Uri? serverUri, TacticalLinkClientTimings timings)
     {
         _cloud = cloud;
+        _timings = timings;
         _serverUri = serverUri ?? new Uri("wss://link.vtsd.app/v1");
     }
 
     public TacticalLinkConnectionState ConnectionState { get; private set; } = TacticalLinkConnectionState.Disconnected;
     internal bool ProtocolRejected => _explicitDisconnectRequested && ConnectionState == TacticalLinkConnectionState.Disconnected;
     public IReadOnlyList<TacticalPeer> NearbyPeers { get { lock (_peerLock) return _peers.Values.ToArray(); } }
+    /// <summary>Why the link ended without a user request; null while connecting, connected or after a normal disconnect.</summary>
+    public string? DisconnectReason { get; private set; }
     public string? LocalParticipantId => _participantId;
     public string? LocalCallsign => _callsign;
     public string? LocalAircraftType { get; private set; }
@@ -66,12 +76,14 @@ public sealed class TacticalLinkClient : IAsyncDisposable
     public async Task ConnectAsync(CancellationToken cancellationToken, bool autoReconnect = true, double interestRadiusNm = 200, bool debugDiagnostics = false)
     {
         if (ConnectionState is TacticalLinkConnectionState.Connected or TacticalLinkConnectionState.Connecting) return;
+        _reconnectCts?.Cancel();
+        if (_reconnectTask is not null) { try { await _reconnectTask.ConfigureAwait(false); } catch (OperationCanceledException) { } }
         _explicitDisconnectRequested = false;
+        DisconnectReason = null;
         _applicationToken = cancellationToken;
         _autoReconnect = autoReconnect;
         _interestRadiusNm = System.Math.Clamp(interestRadiusNm, 10, 500);
         _debugDiagnostics = debugDiagnostics;
-        _reconnectCts?.Cancel();
         SetState(TacticalLinkConnectionState.Connecting);
         try { await ConnectCoreAsync(cancellationToken).ConfigureAwait(false); }
         catch
@@ -83,7 +95,18 @@ public sealed class TacticalLinkClient : IAsyncDisposable
 
     private async Task ConnectCoreAsync(CancellationToken cancellationToken)
     {
-        var token = await _cloud.CreateTacticalLinkTokenAsync(cancellationToken).ConfigureAwait(false);
+        using var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        connectTimeout.CancelAfter(_timings.ConnectTimeout);
+        try { await ConnectCoreAsync(connectTimeout.Token, cancellationToken).ConfigureAwait(false); }
+        catch (OperationCanceledException ex) when (connectTimeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException("TacticalLink did not respond in time.", ex);
+        }
+    }
+
+    private async Task ConnectCoreAsync(CancellationToken connectToken, CancellationToken cancellationToken)
+    {
+        var token = await _cloud.CreateTacticalLinkTokenAsync(connectToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(token.Token) || string.IsNullOrWhiteSpace(token.Callsign))
             throw new CloudApiException("VTSD Cloud did not return a complete TacticalLink identity.", errorCode: "TACTICAL_LINK_IDENTITY");
 
@@ -91,16 +114,19 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         socket.Options.SetRequestHeader("Authorization", $"Bearer {token.Token}");
         _socket = socket;
         Interlocked.Exchange(ref _moduleTransportSequence, 0);
-        await socket.ConnectAsync(_serverUri, cancellationToken).ConfigureAwait(false);
+        await socket.ConnectAsync(_serverUri, connectToken).ConfigureAwait(false);
+        if (_explicitDisconnectRequested) throw new OperationCanceledException("TacticalLink was disconnected while connecting.");
         _callsign = token.Callsign;
         _authExpiresAt = token.ExpiresAt;
         _connectionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         SetState(TacticalLinkConnectionState.Connected);
         LocalAircraftType = token.AircraftType;
-        await SendAsync(new { type = "CONNECT", clientInstanceId = _clientInstanceId }, cancellationToken).ConfigureAwait(false);
-        await SendAsync(new { type = "INTEREST_UPDATE", radiusNm = _interestRadiusNm }, cancellationToken).ConfigureAwait(false);
+        await SendAsync(new { type = "CONNECT", clientInstanceId = _clientInstanceId }, connectToken).ConfigureAwait(false);
+        await SendAsync(new { type = "INTEREST_UPDATE", radiusNm = _interestRadiusNm }, connectToken).ConfigureAwait(false);
         if (_debugDiagnostics) DataSourceDebugLog.Info("TacticalLink", $"Connected | callsign={token.Callsign} interestRadiusNm={_interestRadiusNm:0}");
+        Interlocked.Exchange(ref _lastReceivedTick, Environment.TickCount64);
         _receiveTask = ReceiveLoopAsync(socket, _connectionCts.Token);
+        _ = LivenessLoopAsync(socket, _connectionCts.Token);
         _ageRefreshTask = RefreshPeerAgeLoopAsync(_connectionCts.Token);
         _ = AuthRefreshLoopAsync(_connectionCts.Token);
     }
@@ -192,20 +218,23 @@ public sealed class TacticalLinkClient : IAsyncDisposable
     public async Task DisconnectAsync()
     {
         _explicitDisconnectRequested = true;
-        _reconnectCts?.Cancel();
+        DisconnectReason = null;
         var socket = _socket;
-        _connectionCts?.Cancel();
         SetState(TacticalLinkConnectionState.Disconnected);
+        // Cancelling the receive loop aborts the socket, so tell the server first; otherwise it keeps us through the reconnect grace period.
         if (socket is { State: WebSocketState.Open })
         {
             try
             {
-                await SendAsync(new { type = "DISCONNECT" }, CancellationToken.None).ConfigureAwait(false);
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+                using var timeout = new CancellationTokenSource(_timings.DisconnectTimeout);
+                await SendAsync(new { type = "DISCONNECT" }, timeout.Token).ConfigureAwait(false);
                 await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "disconnect", timeout.Token).ConfigureAwait(false);
+                if (_receiveTask is not null) await _receiveTask.WaitAsync(timeout.Token).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException or IOException or InvalidOperationException) { }
         }
+        _reconnectCts?.Cancel();
+        _connectionCts?.Cancel();
         if (_receiveTask is not null) { try { await _receiveTask.ConfigureAwait(false); } catch (OperationCanceledException) { } }
         if (_reconnectTask is not null) { try { await _reconnectTask.ConfigureAwait(false); } catch (OperationCanceledException) { } }
         socket?.Dispose();
@@ -247,6 +276,7 @@ public sealed class TacticalLinkClient : IAsyncDisposable
     private async Task ReceiveLoopAsync(ClientWebSocket socket, CancellationToken cancellationToken)
     {
         var buffer = new byte[16 * 1024];
+        var replaced = false;
         try
         {
             while (socket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
@@ -256,7 +286,12 @@ public sealed class TacticalLinkClient : IAsyncDisposable
                 do
                 {
                     result = await socket.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
-                    if (result.MessageType == WebSocketMessageType.Close) return;
+                    Interlocked.Exchange(ref _lastReceivedTick, Environment.TickCount64);
+                    if (result.MessageType == WebSocketMessageType.Close)
+                    {
+                        replaced = result.CloseStatus == WebSocketCloseStatus.EndpointUnavailable && result.CloseStatusDescription == ReplacedCloseReason;
+                        return;
+                    }
                     message.Write(buffer, 0, result.Count);
                     if (message.Length > 256 * 1024) throw new WebSocketException("TacticalLink message exceeded the size limit.");
                 } while (!result.EndOfMessage);
@@ -264,7 +299,7 @@ public sealed class TacticalLinkClient : IAsyncDisposable
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-        catch (Exception ex) when (ex is WebSocketException or JsonException or IOException)
+        catch (Exception ex)
         {
             DataSourceDebugLog.Warn("TacticalLink", $"Connection interrupted | {ex.Message}");
             SetState(TacticalLinkConnectionState.Degraded);
@@ -274,7 +309,10 @@ public sealed class TacticalLinkClient : IAsyncDisposable
             if (!cancellationToken.IsCancellationRequested && !_explicitDisconnectRequested)
             {
                 _connectionCts?.Cancel();
-                if (_autoReconnect)
+                // Our own reconnects drop the old socket first, so this close means that another VTSD took over the account.
+                // Reconnecting would throw that one out in turn, forever.
+                if (replaced) EndParticipation("Another VTSD connected to TacticalLink with this account. Press Connect to take over.");
+                else if (_autoReconnect)
                 {
                     SetState(TacticalLinkConnectionState.Degraded);
                     if (_reconnectTask is null || _reconnectTask.IsCompleted)
@@ -289,13 +327,56 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         }
     }
 
+    private void EndParticipation(string reason)
+    {
+        _explicitDisconnectRequested = true;
+        DisconnectReason = reason;
+        _connectionCts?.Cancel();
+        SetState(TacticalLinkConnectionState.Disconnected);
+    }
+
+    /// <summary>Detects a link that died without a close, for example after sleep or a network change.</summary>
+    private async Task LivenessLoopAsync(ClientWebSocket socket, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(_timings.PingInterval);
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var idle = TimeSpan.FromMilliseconds(Environment.TickCount64 - Interlocked.Read(ref _lastReceivedTick));
+                if (idle > _timings.ReceiveIdleTimeout)
+                {
+                    DataSourceDebugLog.Warn("TacticalLink", $"No data received; reconnecting | idleSeconds={idle.TotalSeconds:0}");
+                    socket.Abort();
+                    return;
+                }
+                using var sendTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                sendTimeout.CancelAfter(_timings.ReceiveIdleTimeout);
+                await SendAsync(new { type = "PING" }, sendTimeout.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            DataSourceDebugLog.Warn("TacticalLink", $"Keepalive failed; reconnecting | {ex.Message}");
+            socket.Abort();
+        }
+    }
+
     private async Task ReconnectLoopAsync(CancellationToken cancellationToken)
     {
-        var delays = new[] { 1, 2, 5, 10, 20, 30 };
-        var attempt = 0;
+        var backoff = new ReconnectBackoff(_timings.ReconnectDelays, _timings.StableConnection, jitter: 0.2);
         while (!cancellationToken.IsCancellationRequested && !_explicitDisconnectRequested)
         {
-            await Task.Delay(TimeSpan.FromSeconds(delays[Math.Min(attempt++, delays.Length - 1)]), cancellationToken).ConfigureAwait(false);
+            // Wait in short steps so that switching automatic reconnect off takes effect at once.
+            for (var remaining = backoff.NextDelay(); remaining > TimeSpan.Zero && _autoReconnect; remaining -= ReconnectDelayStep)
+                await Task.Delay(remaining < ReconnectDelayStep ? remaining : ReconnectDelayStep, cancellationToken).ConfigureAwait(false);
+            if (_explicitDisconnectRequested) return;
+            if (!_autoReconnect)
+            {
+                SetState(TacticalLinkConnectionState.Disconnected);
+                return;
+            }
             try
             {
                 _socket?.Dispose();
@@ -305,7 +386,9 @@ public sealed class TacticalLinkClient : IAsyncDisposable
                 _connectionCts = null;
                 SetState(TacticalLinkConnectionState.Connecting);
                 await ConnectCoreAsync(cancellationToken).ConfigureAwait(false);
+                var connectedAt = Environment.TickCount64;
                 if (_receiveTask is not null) await _receiveTask.ConfigureAwait(false);
+                backoff.SessionEnded(TimeSpan.FromMilliseconds(Environment.TickCount64 - connectedAt));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }
             catch (Exception ex)
@@ -338,12 +421,12 @@ public sealed class TacticalLinkClient : IAsyncDisposable
             catch (CloudApiException ex) when (ex.ErrorCode is "NO_ACTIVE_VATSIM_PILOT" or "UNAUTHORIZED" or "VATSIM_IDENTITY_REQUIRED" or "APP_SESSION_REQUIRED")
             {
                 DataSourceDebugLog.Warn("TacticalLink", $"Authentication participation ended | {ex.ErrorCode}");
-                _explicitDisconnectRequested = true;
-                _connectionCts?.Cancel();
-                SetState(TacticalLinkConnectionState.Disconnected);
+                EndParticipation(ex.ErrorCode == "NO_ACTIVE_VATSIM_PILOT"
+                    ? "TacticalLink ended: no active VATSIM pilot connection was found. Press Connect when you are online again."
+                    : "TacticalLink ended: sign in to VTSD Cloud again.");
                 return;
             }
-            catch (Exception ex) when (ex is CloudApiException or WebSocketException or ObjectDisposedException or HttpRequestException)
+            catch (Exception ex)
             {
                 DataSourceDebugLog.Warn("TacticalLink", $"Authentication refresh failed; retrying | {ex.Message}");
                 await Task.Delay(retryDelay, cancellationToken).ConfigureAwait(false);
@@ -369,9 +452,7 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         var root = document.RootElement;
         if (!root.TryGetProperty("protocolVersion", out var version) || version.GetInt32() != TacticalLinkProtocol.Version)
         {
-            _explicitDisconnectRequested = true;
-            _connectionCts?.Cancel();
-            SetState(TacticalLinkConnectionState.Disconnected);
+            EndParticipation("TacticalLink uses a newer protocol. Update VTSD.");
             return;
         }
         if (!root.TryGetProperty("type", out var typeNode)) return;
@@ -422,9 +503,7 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         }
         else if (type == "ERROR" && root.TryGetProperty("code", out var codeNode) && codeNode.GetString() is "AUTH_REFRESH_REJECTED" or "IDENTITY_MISMATCH")
         {
-            _explicitDisconnectRequested = true;
-            _connectionCts?.Cancel();
-            SetState(TacticalLinkConnectionState.Disconnected);
+            EndParticipation("TacticalLink rejected the refreshed identity. Press Connect to try again.");
         }
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -629,4 +708,15 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         public TacticalPeer ToDomain() => new(ParticipantId, Callsign, AircraftType, Capabilities, OperationalStates, Telemetry,
             Telemetry is null ? null : DateTimeOffset.UtcNow - Telemetry.SampleTimestampUtc);
     }
+}
+
+internal sealed record TacticalLinkClientTimings
+{
+    public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(20);
+    public TimeSpan DisconnectTimeout { get; init; } = TimeSpan.FromSeconds(2);
+    public TimeSpan PingInterval { get; init; } = TimeSpan.FromSeconds(5);
+    public TimeSpan ReceiveIdleTimeout { get; init; } = TimeSpan.FromSeconds(20);
+    public TimeSpan StableConnection { get; init; } = TimeSpan.FromSeconds(30);
+    public IReadOnlyList<TimeSpan> ReconnectDelays { get; init; } =
+        [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(30)];
 }

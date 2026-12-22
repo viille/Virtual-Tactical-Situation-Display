@@ -1,13 +1,21 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
+using TacticalDisplay.Updater;
 using VirtualTacticalSituationDisplay;
 
 const int maxAttempts = 60;
 const int delayMs = 500;
 const int gracefulExitMs = 15_000;
 const int forcedExitMs = 5_000;
+// The app looks for this argument (UpdateStartupSignal). Versions without it never confirm, and are then kept while they run.
+const string startedFileArgument = "--update-started-file";
+const string watchdogProcessName = "TacticalDisplay.Watchdog";
+var startupTimeout = TimeSpan.FromSeconds(90);
+var exitTolerance = TimeSpan.FromSeconds(20);
 WindowsAppIdentity.SetForCurrentProcess();
+// Inherited from the closed app; passed on, it would make the updated app run without its watchdog.
+Environment.SetEnvironmentVariable("TACTICALDISPLAY_WATCHDOG_ACTIVE", null);
 Application.EnableVisualStyles();
 Application.SetCompatibleTextRenderingDefault(false);
 using var statusWindow = new UpdateStatusWindow();
@@ -44,46 +52,61 @@ try
         return 6;
     }
 
-    var backupExePath = Path.Combine(
-        targetDirectory,
-        $"{Path.GetFileNameWithoutExtension(targetExePath)}.previous{Path.GetExtension(targetExePath)}");
-    var stagedExePath = Path.Combine(
-        targetDirectory,
-        $"{Path.GetFileNameWithoutExtension(targetExePath)}.update{Path.GetExtension(targetExePath)}");
-
-    for (var attempt = 0; attempt < maxAttempts; attempt++)
+    var installation = new UpdateInstallation(targetExePath);
+    var installed = false;
+    for (var attempt = 0; attempt < maxAttempts && !installed; attempt++)
     {
         try
         {
             statusWindow.SetStatus($"Installing update... ({attempt + 1}/{maxAttempts})");
-            if (File.Exists(stagedExePath))
-            {
-                File.Delete(stagedExePath);
-            }
-
-            File.Copy(sourceExePath, stagedExePath, overwrite: true);
-
-            if (File.Exists(backupExePath))
-            {
-                File.Delete(backupExePath);
-            }
-
-            File.Move(targetExePath, backupExePath);
-            File.Move(stagedExePath, targetExePath);
-
-            statusWindow.SetStatus("Starting updated app...");
-            StartUpdatedApp(targetExePath);
-            TryDelete(sourceExePath);
-            TryDelete(stagedExePath);
-            TryDelete(backupExePath);
-            return 0;
+            installation.Install(sourceExePath);
+            installed = true;
         }
         catch
         {
-            TryRestoreBackup(targetExePath, backupExePath);
-            TryDelete(stagedExePath);
             Thread.Sleep(delayMs);
         }
+    }
+
+    if (installed)
+    {
+        statusWindow.SetStatus("Starting updated app...");
+        var startedFile = Path.Combine(Path.GetDirectoryName(sourceExePath)!, "app-started");
+        TryDelete(startedFile);
+        var result = StartupResult.Exited;
+        try
+        {
+            StartUpdatedApp(targetExePath, startedFileArgument, startedFile);
+            result = UpdateInstallation.WaitForStartup(
+                () => File.Exists(startedFile), () => IsAppRunning(targetExePath), PumpingWait, startupTimeout, exitTolerance);
+        }
+        catch
+        {
+            // The new file could not be started at all, for example because a virus scanner blocked it.
+        }
+
+        TryDelete(sourceExePath);
+        if (result == StartupResult.Started)
+        {
+            installation.Commit();
+            return 0;
+        }
+
+        // Running without a confirmation: do not touch it, but keep the previous version beside it.
+        if (result == StartupResult.StillRunning) return 0;
+
+        statusWindow.SetStatus("Update did not start. Restoring...");
+        var restored = false;
+        for (var attempt = 0; attempt < 10 && !restored; attempt++)
+        {
+            restored = installation.RollBack();
+            if (!restored) PumpingWait(TimeSpan.FromMilliseconds(delayMs));
+        }
+
+        statusWindow.SetStatus(restored ? "Previous version restored." : "Update failed.");
+        PumpingWait(TimeSpan.FromMilliseconds(2500));
+        if (restored) StartUpdatedApp(targetExePath);
+        return 7;
     }
 
     statusWindow.SetStatus("Update failed.");
@@ -125,7 +148,8 @@ static bool EnsureProcessExited(int processId)
 
         try
         {
-            process.Kill(entireProcessTree: true);
+            // Not the whole tree: this updater is a child of the app, and killing a tree that contains the caller throws.
+            process.Kill();
         }
         catch
         {
@@ -140,28 +164,37 @@ static bool EnsureProcessExited(int processId)
     }
 }
 
-static void StartUpdatedApp(string targetExePath)
+static void StartUpdatedApp(string targetExePath, params string[] arguments)
 {
-    Process.Start(new ProcessStartInfo
+    var startInfo = new ProcessStartInfo
     {
         FileName = targetExePath,
         WorkingDirectory = Path.GetDirectoryName(targetExePath),
         UseShellExecute = true
-    });
+    };
+    foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
+    Process.Start(startInfo)?.Dispose();
 }
 
-static void TryRestoreBackup(string targetExePath, string backupExePath)
+// The watchdog counts as running: it starts the app, and starts it again after a crash.
+static bool IsAppRunning(string targetExePath) =>
+    IsProcessRunning(Path.GetFileNameWithoutExtension(targetExePath)) || IsProcessRunning(watchdogProcessName);
+
+static bool IsProcessRunning(string name)
 {
-    try
+    var processes = Process.GetProcessesByName(name);
+    foreach (var process in processes) process.Dispose();
+    return processes.Length > 0;
+}
+
+static void PumpingWait(TimeSpan duration)
+{
+    var until = Environment.TickCount64 + (long)duration.TotalMilliseconds;
+    do
     {
-        if (!File.Exists(targetExePath) && File.Exists(backupExePath))
-        {
-            File.Move(backupExePath, targetExePath);
-        }
-    }
-    catch
-    {
-    }
+        Application.DoEvents();
+        Thread.Sleep(50);
+    } while (Environment.TickCount64 < until);
 }
 
 static void TryDelete(string path)

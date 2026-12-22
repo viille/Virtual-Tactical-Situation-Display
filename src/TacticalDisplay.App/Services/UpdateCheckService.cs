@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
+using TacticalDisplay.Core.Models;
 
 namespace TacticalDisplay.App.Services;
 
@@ -44,8 +45,8 @@ public sealed class UpdateCheckService
         var tagName = root.TryGetProperty("tag_name", out var tagNameProperty)
             ? tagNameProperty.GetString()
             : null;
-        var latestVersion = ParseVersion(tagName);
-        if (latestVersion is null || latestVersion <= currentVersion)
+        var latestVersion = SemanticVersion.Parse(tagName);
+        if (latestVersion is null || latestVersion.CompareTo(currentVersion) <= 0)
         {
             return null;
         }
@@ -154,36 +155,11 @@ public sealed class UpdateCheckService
         });
     }
 
-    private static Version? GetCurrentVersion()
+    private static SemanticVersion? GetCurrentVersion()
     {
-        var informationalVersion = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
-            .InformationalVersion;
-
-        return ParseVersion(informationalVersion)
-            ?? Assembly.GetExecutingAssembly().GetName().Version;
-    }
-
-    private static Version? ParseVersion(string? rawVersion)
-    {
-        if (string.IsNullOrWhiteSpace(rawVersion))
-        {
-            return null;
-        }
-
-        var normalized = rawVersion.Trim();
-        if (normalized.StartsWith('v') || normalized.StartsWith('V'))
-        {
-            normalized = normalized[1..];
-        }
-
-        var separatorIndex = normalized.IndexOfAny(['-', '+']);
-        if (separatorIndex >= 0)
-        {
-            normalized = normalized[..separatorIndex];
-        }
-
-        return Version.TryParse(normalized, out var version) ? version : null;
+        var assembly = Assembly.GetExecutingAssembly();
+        return SemanticVersion.Parse(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion)
+            ?? SemanticVersion.Parse(assembly.GetName().Version?.ToString());
     }
 
     private static Uri? ResolveAppAssetDownloadUrl(JsonElement releaseRoot) =>
@@ -216,8 +192,8 @@ public sealed class UpdateCheckService
         return null;
     }
 
-    private static string BuildUserAgent(Version version) =>
-        $"Tactical-Situation-Display/{version}";
+    private static string BuildUserAgent(SemanticVersion? version) =>
+        $"Tactical-Situation-Display/{version?.ToString() ?? "0.0"}";
 
     private static async Task DownloadFileAsync(
         Uri uri,
@@ -229,7 +205,7 @@ public sealed class UpdateCheckService
         {
             Timeout = TimeSpan.FromMinutes(2)
         };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildUserAgent(GetCurrentVersion() ?? new Version(0, 0)));
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildUserAgent(GetCurrentVersion()));
         using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
 
@@ -257,7 +233,7 @@ public sealed class UpdateCheckService
         {
             Timeout = TimeSpan.FromSeconds(15)
         };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildUserAgent(GetCurrentVersion() ?? new Version(0, 0)));
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildUserAgent(GetCurrentVersion()));
         var text = await client.GetStringAsync(uri, cancellationToken);
         return ParseSha256(text);
     }
@@ -307,8 +283,8 @@ public sealed class UpdateCheckService
 }
 
 public sealed record UpdateCheckResult(
-    Version CurrentVersion,
-    Version LatestVersion,
+    SemanticVersion CurrentVersion,
+    SemanticVersion LatestVersion,
     string LatestTag,
     Uri ReleaseUri,
     Uri? AssetDownloadUri,

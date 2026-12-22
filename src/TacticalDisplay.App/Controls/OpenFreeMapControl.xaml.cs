@@ -1,12 +1,14 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using TacticalDisplay.App.Services;
 using TacticalDisplay.Core.Models;
 
@@ -35,6 +37,9 @@ public partial class OpenFreeMapControl : UserControl
     private DateTimeOffset _mapHeartbeatWatchStartedAt;
     private DateTimeOffset _lastMapHeartbeatAt;
     private bool _mapShouldRender;
+    private bool _recreateBrowserPending;
+    private static readonly TimeSpan MapRecoveryInterval = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan BrowserStartTimeout = TimeSpan.FromSeconds(60);
     private readonly DispatcherTimer _mapWatchdogTimer;
 
     private static readonly DependencyPropertyKey DisplayedBearingDegPropertyKey =
@@ -91,7 +96,7 @@ public partial class OpenFreeMapControl : UserControl
         ((OpenFreeMapControl)d).UpdateMapState();
     }
 
-    private async void OnLoaded(object sender, RoutedEventArgs e)
+    private void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (_browserReleased)
             return;
@@ -104,21 +109,28 @@ public partial class OpenFreeMapControl : UserControl
             return;
         }
 
+        _ = InitializeBrowserAsync();
+    }
+
+    private async Task InitializeBrowserAsync()
+    {
         _initializing = true;
+        // A recovery can replace the control; work on the one this call started with.
+        var webView = MapWebView;
         try
         {
             var environment = await CoreWebView2Environment.CreateAsync(
-                userDataFolder: ResolveWebViewUserDataFolder());
+                userDataFolder: ResolveWebViewUserDataFolder()).WaitAsync(BrowserStartTimeout);
             if (_browserReleased)
                 return;
 
-            await MapWebView.EnsureCoreWebView2Async(environment);
+            await webView.EnsureCoreWebView2Async(environment).WaitAsync(BrowserStartTimeout);
             if (_browserReleased)
                 return;
-            MapWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
-            MapWebView.CoreWebView2.Settings.AreDevToolsEnabled = false;
+            webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+            webView.CoreWebView2.Settings.AreDevToolsEnabled = false;
             AttachWebViewHandlers();
-            MapWebView.NavigateToString(CreateMapHtml());
+            webView.NavigateToString(CreateMapHtml());
         }
         catch (WebView2RuntimeNotFoundException ex) when (!_browserReleased)
         {
@@ -131,8 +143,11 @@ public partial class OpenFreeMapControl : UserControl
             if (_browserReleased)
                 return;
 
+            DataSourceDebugLog.Warn("Map", $"WebView2 map could not start; retrying | {ex.Message} ({ex.HResult:X8})");
             StatusText.Text = $"Map unavailable: {ex.Message} ({ex.HResult:X8})";
             StatusText.Visibility = Visibility.Visible;
+            _lastMapRecoveryAt = DateTimeOffset.UtcNow;
+            _recreateBrowserPending = true;
         }
         finally
         {
@@ -174,6 +189,7 @@ public partial class OpenFreeMapControl : UserControl
         if (!e.IsSuccess)
         {
             StatusText.Text = $"Map unavailable: {e.WebErrorStatus}";
+            _recreateBrowserPending = true;
             return;
         }
 
@@ -226,7 +242,7 @@ public partial class OpenFreeMapControl : UserControl
     {
         if (!_webViewReady ||
             _mapStateInFlight ||
-            MapWebView.CoreWebView2 is null ||
+            TryGetCore() is not { } core ||
             _pendingMapStateJson is null)
         {
             return;
@@ -238,9 +254,9 @@ public partial class OpenFreeMapControl : UserControl
         _mapStateSentAt = DateTimeOffset.UtcNow;
         try
         {
-            MapWebView.CoreWebView2.PostWebMessageAsJson(json);
+            core.PostWebMessageAsJson(json);
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or COMException)
         {
             _pendingMapStateJson ??= json;
             _mapStateInFlight = false;
@@ -292,9 +308,16 @@ public partial class OpenFreeMapControl : UserControl
         SendPendingMapState();
     }
 
+    /// <summary>The property throws once the browser process has exited or the control is disposed.</summary>
+    private CoreWebView2? TryGetCore()
+    {
+        try { return MapWebView.CoreWebView2; }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException) { return null; }
+    }
+
     private void AttachWebViewHandlers()
     {
-        var core = MapWebView.CoreWebView2;
+        var core = TryGetCore();
         if (core is null)
         {
             return;
@@ -315,33 +338,45 @@ public partial class OpenFreeMapControl : UserControl
 
     private void DetachWebViewHandlers()
     {
-        var core = MapWebView.CoreWebView2;
-        if (core is null)
+        try
         {
-            return;
+            if (TryGetCore() is { } core)
+            {
+                if (_webMessageHandlerAttached) core.WebMessageReceived -= OnWebMessageReceived;
+                if (_processFailedHandlerAttached) core.ProcessFailed -= OnWebViewProcessFailed;
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException)
+        {
+            // The browser process is gone, and its event registrations with it.
         }
 
-        if (_webMessageHandlerAttached)
-        {
-            core.WebMessageReceived -= OnWebMessageReceived;
-            _webMessageHandlerAttached = false;
-        }
-
-        if (_processFailedHandlerAttached)
-        {
-            core.ProcessFailed -= OnWebViewProcessFailed;
-            _processFailedHandlerAttached = false;
-        }
+        _webMessageHandlerAttached = false;
+        _processFailedHandlerAttached = false;
     }
 
     private void OnWebViewProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
         DataSourceDebugLog.Warn("Map", $"WebView2 process failed | kind={e.ProcessFailedKind}");
-        RecoverMapRenderer($"WebView2 process failed ({e.ProcessFailedKind})");
+        var kind = e.ProcessFailedKind;
+        if (kind is CoreWebView2ProcessFailedKind.BrowserProcessExited)
+        {
+            _webViewReady = false;
+            _recreateBrowserPending = true;
+        }
+
+        // The control must not be disposed or reloaded inside its own event handler.
+        Dispatcher.BeginInvoke(() => RecoverMapRenderer($"WebView2 process failed ({kind})"));
     }
 
     private void OnMapWatchdogTick(object? sender, EventArgs e)
     {
+        if (_recreateBrowserPending)
+        {
+            RecoverMapRenderer("map browser is not running");
+            return;
+        }
+
         if (_mapShouldRender && _webViewReady && _mapHeartbeatWatchStartedAt != DateTimeOffset.MinValue)
         {
             var lastHeartbeat = _lastMapHeartbeatAt == DateTimeOffset.MinValue
@@ -368,8 +403,8 @@ public partial class OpenFreeMapControl : UserControl
     private void RecoverMapRenderer(string reason)
     {
         var now = DateTimeOffset.UtcNow;
-        if (!_webViewReady || MapWebView.CoreWebView2 is null ||
-            now - _lastMapRecoveryAt < TimeSpan.FromSeconds(15))
+        if (_browserReleased || _initializing || (!_webViewReady && !_recreateBrowserPending) ||
+            now - _lastMapRecoveryAt < MapRecoveryInterval)
         {
             return;
         }
@@ -381,8 +416,48 @@ public partial class OpenFreeMapControl : UserControl
         _mapStateSentAt = DateTimeOffset.MinValue;
         StatusText.Text = "Map restarting...";
         StatusText.Visibility = Visibility.Visible;
-        DataSourceDebugLog.Warn("Map", $"Reloading WebView2 map | reason={reason}");
-        MapWebView.CoreWebView2.Reload();
+        if (!_recreateBrowserPending && TryGetCore() is not null)
+        {
+            try
+            {
+                DataSourceDebugLog.Warn("Map", $"Reloading WebView2 map | reason={reason}");
+                MapWebView.NavigateToString(CreateMapHtml());
+                return;
+            }
+            catch (Exception ex)
+            {
+                DataSourceDebugLog.Warn("Map", $"WebView2 map reload failed; recreating the browser | {ex.Message}");
+            }
+        }
+
+        RecreateBrowser(reason);
+    }
+
+    private void RecreateBrowser(string reason)
+    {
+        DataSourceDebugLog.Warn("Map", $"Recreating WebView2 map | reason={reason}");
+        _recreateBrowserPending = false;
+        try
+        {
+            DetachWebViewHandlers();
+            var old = MapWebView;
+            old.NavigationCompleted -= OnNavigationCompleted;
+            RootGrid.Children.Remove(old);
+            try { old.Dispose(); }
+            catch (Exception ex) { DataSourceDebugLog.Warn("Map", $"Failed WebView2 control could not be disposed | {ex.Message}"); }
+
+            var replacement = new WebView2CompositionControl { DefaultBackgroundColor = System.Drawing.Color.Transparent };
+            replacement.NavigationCompleted += OnNavigationCompleted;
+            MapWebView = replacement;
+            RootGrid.Children.Insert(0, replacement);
+            UpdateMapState();
+            _ = InitializeBrowserAsync();
+        }
+        catch (Exception ex)
+        {
+            DataSourceDebugLog.Warn("Map", $"WebView2 map could not be recreated; retrying | {ex.Message}");
+            _recreateBrowserPending = true;
+        }
     }
 
     private static string CreateMapHtml() =>

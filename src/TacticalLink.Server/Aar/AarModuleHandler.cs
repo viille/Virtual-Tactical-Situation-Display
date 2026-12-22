@@ -7,7 +7,7 @@ namespace TacticalLink.Server.Aar;
 
 public sealed record AarServerEvent(string ParticipantId, string Kind, string? OperationId, long? OperationRevision, object Payload);
 
-public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider? timeProvider = null, AarContactConfiguration? contactConfiguration = null) : IModuleMessageHandler, IModuleOperationalStateChangeSource, IHostedService
+public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider? timeProvider = null, AarContactConfiguration? contactConfiguration = null, BackgroundLoopMonitor? loopMonitor = null) : IModuleMessageHandler, IModuleOperationalStateChangeSource, IHostedService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan CompletedResultTtl = TimeSpan.FromHours(24);
@@ -1345,13 +1345,13 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
 
     private async Task LifecycleLoopAsync(CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
         try
         {
-            while (await timer.WaitForNextTickAsync(cancellationToken))
+            await (loopMonitor ?? new BackgroundLoopMonitor()).RunAsync("aar-lifecycle", TimeSpan.FromMilliseconds(250), () =>
             {
                 ProcessLifecycleTick();
-            }
+                return Task.CompletedTask;
+            }, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
     }

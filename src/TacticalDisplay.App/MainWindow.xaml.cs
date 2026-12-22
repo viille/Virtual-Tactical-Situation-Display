@@ -43,6 +43,9 @@ public partial class MainWindow : Window
 
     private readonly MainViewModel _viewModel = new();
     private readonly UpdateCheckService _updateCheckService = new();
+    private static readonly TimeSpan ShutdownLimit = TimeSpan.FromSeconds(20);
+    // The updater ends the process itself after 15 seconds.
+    private static readonly TimeSpan UpdateShutdownLimit = TimeSpan.FromSeconds(14);
     private readonly TelemetryService _telemetryService = new();
     private readonly GlobalHotkeyService _hotkeyService;
     private WebDisplayServer? _webDisplayServer;
@@ -1092,66 +1095,85 @@ public partial class MainWindow : Window
 
     private async Task CompleteShutdownAsync()
     {
+        ExitProcessAfter(ShutdownLimit);
+        await RunShutdownStepsAsync();
+        _shutdownCompleted = true;
+        Closing -= OnClosingAsync;
+        _isClosing = false;
         try
         {
-            StoreWindowSize();
-            DisposeAllKneepadWebViews();
-            MapControl.ReleaseBrowser();
-            _hotkeyService.Dispose();
-            if (_webDisplayServer is not null)
-            {
-                await _webDisplayServer.DisposeAsync();
-                _webDisplayServer = null;
-            }
-            await TrackCloudClosedAsync();
-            await _viewModel.DisposeAsync();
+            DataSourceDebugLog.MarkCleanShutdown();
+            await Dispatcher.InvokeAsync(Close, DispatcherPriority.Background);
         }
         catch (Exception ex)
         {
-            DataSourceDebugLog.Info("App", $"Shutdown cleanup failed | {ex}");
+            DataSourceDebugLog.Info("App", $"Final window close failed | {ex}");
         }
-        finally
+    }
+
+    /// <summary>Runs every cleanup step with a time limit; a failed or hung step never prevents the later ones.</summary>
+    private async Task RunShutdownStepsAsync()
+    {
+        await RunShutdownStepAsync("window", () =>
         {
-            _shutdownCompleted = true;
-            Closing -= OnClosingAsync;
-            _isClosing = false;
-            try
-            {
-                DataSourceDebugLog.MarkCleanShutdown();
-                await Dispatcher.InvokeAsync(Close, DispatcherPriority.Background);
-            }
-            catch (Exception ex)
-            {
-                DataSourceDebugLog.Info("App", $"Final window close failed | {ex}");
-            }
-        }
+            StoreWindowSize();
+            return Task.CompletedTask;
+        }, TimeSpan.FromSeconds(1));
+        await RunShutdownStepAsync("browsers", () =>
+        {
+            DisposeAllKneepadWebViews();
+            MapControl.ReleaseBrowser();
+            return Task.CompletedTask;
+        }, TimeSpan.FromSeconds(1));
+        await RunShutdownStepAsync("hotkeys", () =>
+        {
+            _hotkeyService.Dispose();
+            return Task.CompletedTask;
+        }, TimeSpan.FromSeconds(1));
+        await RunShutdownStepAsync("web display", async () =>
+        {
+            var server = _webDisplayServer;
+            _webDisplayServer = null;
+            if (server is not null) await server.DisposeAsync();
+        }, TimeSpan.FromSeconds(3));
+        await RunShutdownStepAsync("cloud", TrackCloudClosedAsync, TimeSpan.FromSeconds(2));
+        await RunShutdownStepAsync("settings and connections", () => _viewModel.DisposeAsync().AsTask(), TimeSpan.FromSeconds(6));
+    }
+
+    private static async Task RunShutdownStepAsync(string name, Func<Task> step, TimeSpan limit)
+    {
+        try { await step().WaitAsync(limit); }
+        catch (TimeoutException) { DataSourceDebugLog.Important("App", $"Shutdown step timed out; continuing | step={name}"); }
+        catch (Exception ex) { DataSourceDebugLog.Important("App", $"Shutdown step failed; continuing | step={name} error={ex}"); }
+    }
+
+    /// <summary>Last resort for a blocked UI thread. An invisible process would hold the web port and the executable.</summary>
+    private static void ExitProcessAfter(TimeSpan limit)
+    {
+        var thread = new Thread(() =>
+        {
+            Thread.Sleep(limit);
+            DataSourceDebugLog.Important("App", "Shutdown did not finish in time; ending the process");
+            Environment.Exit(0);
+        })
+        {
+            IsBackground = true,
+            Name = "Shutdown limit"
+        };
+        thread.Start();
     }
 
     private async Task ShutdownForUpdateAsync(UpdateProgressWindow progressWindow)
     {
+        ExitProcessAfter(UpdateShutdownLimit);
         _isClosing = true;
         _viewModel.SuppressModalDialogs = true;
-        progressWindow.Update(new UpdateProgress("Closing current app...", null));
         try
         {
+            progressWindow.Update(new UpdateProgress("Closing current app...", null));
             CloseOwnedWindowsExcept(progressWindow);
-            StoreWindowSize();
-            DisposeAllKneepadWebViews();
-            MapControl.ReleaseBrowser();
-            _hotkeyService.Dispose();
-            if (_webDisplayServer is not null)
-            {
-                await _webDisplayServer.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
-                _webDisplayServer = null;
-            }
-
-            await TrackCloudClosedAsync();
-            await _viewModel.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await RunShutdownStepsAsync();
             DataSourceDebugLog.MarkCleanShutdown();
-        }
-        catch (TimeoutException ex)
-        {
-            DataSourceDebugLog.Warn("App", $"Update shutdown timed out; exiting process | {ex.Message}");
         }
         catch (Exception ex)
         {
