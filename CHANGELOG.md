@@ -9,6 +9,7 @@
 - Keep V-LARA bookings through feed outages for up to three hours and show their age. Never store an invalid airspace download.
 - Show upcoming bookings on the tablet when only active airspace is shown, and count active bookings correctly in the status text.
 - Add a Receive beta versions setting under Support. It offers release candidates as well as final releases, and is on by default only in release candidate builds.
+- Offer the latest final version when beta versions are turned off in a release candidate build. Going back to an older version is confirmed first and keeps a copy of the settings.
 - Show the full version, including the release candidate number, in the window title and settings.
 - Let the Create Release Tag workflow create numbered release candidates, and stop it from failing when the newest tag is a prerelease.
 - Keep running when settings cannot be saved, show it in the footer, and retry. Restart the app after a crash, at most three times in ten minutes.

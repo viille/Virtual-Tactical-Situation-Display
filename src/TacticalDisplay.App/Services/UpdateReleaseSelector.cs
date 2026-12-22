@@ -42,6 +42,10 @@ internal static class UpdateReleaseSelector
         return newest;
     }
 
+    /// <summary>Reads the latest final release, whether it is newer or older than the current version.</summary>
+    public static (JsonElement Release, SemanticVersion Version)? SelectFinal(JsonElement latestRelease) =>
+        SelectNewer(latestRelease, SemanticVersion.Parse("0.0.0")!) is { } selected && !selected.Version.IsPrerelease ? selected : null;
+
     private static bool HasAsset(JsonElement release, string name) =>
         release.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array &&
         assets.EnumerateArray().Any(asset => asset.TryGetProperty("name", out var value) &&

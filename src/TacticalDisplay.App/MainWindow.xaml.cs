@@ -43,6 +43,7 @@ public partial class MainWindow : Window
 
     private readonly MainViewModel _viewModel = new();
     private readonly UpdateCheckService _updateCheckService = new();
+    private bool _isOfferingRelease;
     private static readonly TimeSpan ShutdownLimit = TimeSpan.FromSeconds(20);
     // The updater ends the process itself after 15 seconds.
     private static readonly TimeSpan UpdateShutdownLimit = TimeSpan.FromSeconds(14);
@@ -162,70 +163,9 @@ public partial class MainWindow : Window
         try
         {
             var result = await _updateCheckService.CheckForUpdateAsync(_viewModel.ReceivePrereleaseUpdates, CancellationToken.None);
-            if (result is null)
+            if (result is not null)
             {
-                return;
-            }
-
-            var message =
-                $"A new version is available.\n\n" +
-                $"Current: v{result.CurrentVersion}\n" +
-                $"Latest: {result.LatestTag}\n\n";
-
-            var releaseNotes = TrimReleaseNotes(result.ReleaseNotes);
-            if (!string.IsNullOrWhiteSpace(releaseNotes))
-            {
-                message += $"Changelog:\n{releaseNotes}\n\n";
-            }
-
-            message += "Download and install it now?";
-
-            if (MessageBox.Show(
-                    this,
-                    message,
-                    "Update Available",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Information) == MessageBoxResult.Yes)
-            {
-                if (result.AssetDownloadUri is null)
-                {
-                    DataSourceDebugLog.Warn("Update", $"Automatic update unavailable; release asset missing | release={result.LatestTag}");
-                    OfferManualReleasePage(result.ReleaseUri, "The automatic updater could not find the release executable asset.");
-                    return;
-                }
-
-                try
-                {
-                    var progressWindow = new UpdateProgressWindow
-                    {
-                        Owner = this
-                    };
-                    var progress = new Progress<UpdateProgress>(progressWindow.Update);
-                    progressWindow.Show();
-                    if (await _updateCheckService.DownloadAndStartUpdateAsync(result, progress, CancellationToken.None))
-                    {
-                        await ShutdownForUpdateAsync(progressWindow);
-                    }
-                    else
-                    {
-                        progressWindow.Close();
-                        OfferManualReleasePage(result.ReleaseUri, "The automatic updater could not install the update.");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    foreach (Window window in OwnedWindows)
-                    {
-                        if (window is UpdateProgressWindow)
-                        {
-                            window.Close();
-                            break;
-                        }
-                    }
-
-                    DataSourceDebugLog.Warn("Update", $"Automatic update failed with exception | release={result.LatestTag} error={ex}");
-                    OfferManualReleasePage(result.ReleaseUri, "The automatic updater failed.");
-                }
+                await OfferReleaseAsync(result);
             }
         }
         catch
@@ -234,8 +174,144 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task OfferReleaseAsync(UpdateCheckResult result)
+    {
+        // The startup check and the beta setting can both lead here.
+        if (_isOfferingRelease || _isClosing)
+        {
+            return;
+        }
+
+        _isOfferingRelease = true;
+        try
+        {
+            if (result.IsDowngrade ? ConfirmDowngrade(result) : ConfirmUpdate(result))
+            {
+                await InstallReleaseAsync(result);
+            }
+        }
+        finally
+        {
+            _isOfferingRelease = false;
+        }
+    }
+
+    private bool ConfirmUpdate(UpdateCheckResult result)
+    {
+        var message =
+            $"A new version is available.\n\n" +
+            $"Current: v{result.CurrentVersion}\n" +
+            $"Latest: {result.LatestTag}\n\n";
+
+        var releaseNotes = TrimReleaseNotes(result.ReleaseNotes);
+        if (!string.IsNullOrWhiteSpace(releaseNotes))
+        {
+            message += $"Changelog:\n{releaseNotes}\n\n";
+        }
+
+        message += "Download and install it now?";
+        return MessageBox.Show(this, message, "Update Available", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes;
+    }
+
+    private bool ConfirmDowngrade(UpdateCheckResult result) =>
+        MessageBox.Show(
+            this,
+            $"The latest final version is older than the beta version you are using.\n\n" +
+            $"Current: v{result.CurrentVersion}\n" +
+            $"Final: {result.LatestTag}\n\n" +
+            "Going back removes the features and fixes added since then, and the older version may reset some settings. " +
+            "A copy of your settings is kept.\n\n" +
+            $"Go back to {result.LatestTag} now? Choose No to stay on this version until a newer final version is released.",
+            "Return to Final Version",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+            MessageBoxResult.No) == MessageBoxResult.Yes;
+
+    private async Task InstallReleaseAsync(UpdateCheckResult result)
+    {
+        if (result.AssetDownloadUri is null)
+        {
+            DataSourceDebugLog.Warn("Update", $"Automatic update unavailable; release asset missing | release={result.LatestTag}");
+            OfferManualReleasePage(result.ReleaseUri, "The automatic updater could not find the release executable asset.");
+            return;
+        }
+
+        try
+        {
+            if (result.IsDowngrade)
+            {
+                _viewModel.BackUpSettingsBeforeDowngrade(result.CurrentVersion.ToString());
+            }
+
+            var progressWindow = new UpdateProgressWindow
+            {
+                Owner = this
+            };
+            var progress = new Progress<UpdateProgress>(progressWindow.Update);
+            progressWindow.Show();
+            if (await _updateCheckService.DownloadAndStartUpdateAsync(result, progress, CancellationToken.None))
+            {
+                await ShutdownForUpdateAsync(progressWindow);
+            }
+            else
+            {
+                progressWindow.Close();
+                OfferManualReleasePage(result.ReleaseUri, "The automatic updater could not install the update.");
+            }
+        }
+        catch (Exception ex)
+        {
+            foreach (Window window in OwnedWindows)
+            {
+                if (window is UpdateProgressWindow)
+                {
+                    window.Close();
+                    break;
+                }
+            }
+
+            DataSourceDebugLog.Warn("Update", $"Automatic update failed with exception | release={result.LatestTag} error={ex}");
+            OfferManualReleasePage(result.ReleaseUri, "The automatic updater failed.");
+        }
+    }
+
+    private void OnInstallFinalVersionClicked(object sender, RoutedEventArgs e) => _ = OfferFinalVersionAsync(reportFailure: true);
+
+    private async Task OfferFinalVersionAsync(bool reportFailure)
+    {
+        try
+        {
+            var result = await _updateCheckService.FindFinalReleaseAsync(CancellationToken.None);
+            if (result is not null)
+            {
+                await OfferReleaseAsync(result);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            DataSourceDebugLog.Warn("Update", $"Final version check failed | {ex.Message}");
+        }
+
+        if (reportFailure && !_isClosing)
+        {
+            MessageBox.Show(
+                this,
+                "The latest final version could not be checked. Check the network connection and try again.",
+                "Return to Final Version",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+    }
+
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MainViewModel.ReceivePrereleaseUpdates) && _viewModel.CanReturnToFinalVersion)
+        {
+            // Only asked when the setting is turned off; the button under it stays available.
+            _ = OfferFinalVersionAsync(reportFailure: false);
+        }
+
         if (e.PropertyName == nameof(MainViewModel.IsAlwaysOnTop))
         {
             Topmost = _viewModel.IsAlwaysOnTop;

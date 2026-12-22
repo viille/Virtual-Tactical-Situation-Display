@@ -75,6 +75,23 @@ internal sealed class UpdateInstallation
         return confirmed() ? StartupResult.Started : notRunningFor == TimeSpan.Zero ? StartupResult.StillRunning : StartupResult.Exited;
     }
 
+    /// <summary>For versions that cannot confirm: accepts the start once the app has kept running for the given time.</summary>
+    public static Func<bool> StaysRunning(Func<bool> isRunning, TimeSpan duration, Func<TimeSpan> clock)
+    {
+        TimeSpan? since = null;
+        return () =>
+        {
+            if (!isRunning())
+            {
+                since = null;
+                return false;
+            }
+
+            since ??= clock();
+            return clock() - since >= duration;
+        };
+    }
+
     private static bool TryMove(string from, string to)
     {
         try

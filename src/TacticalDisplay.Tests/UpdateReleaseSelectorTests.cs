@@ -46,6 +46,16 @@ public sealed class UpdateReleaseSelectorTests
         Assert.Null(Select("0.16.5", Release("v0.16.5")));
     }
 
+    [Theory]
+    [InlineData("v0.16.2", "0.16.2")]
+    [InlineData("v0.16.0-alpha.4", null)]
+    [InlineData("nightly", null)]
+    public void FinalReleaseIsFoundEvenWhenOlderButNeverAPrerelease(string tag, string? expected)
+    {
+        using var document = JsonDocument.Parse(Release(tag));
+        Assert.Equal(expected, UpdateReleaseSelector.SelectFinal(document.RootElement)?.Version.ToString());
+    }
+
     private static string? Select(string current, string json)
     {
         using var document = JsonDocument.Parse(json);

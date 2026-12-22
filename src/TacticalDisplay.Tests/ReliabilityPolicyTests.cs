@@ -128,6 +128,24 @@ public sealed class ReliabilityPolicyTests
     }
 
     [Fact]
+    public void VersionThatCannotConfirmIsAcceptedAfterRunningWithoutABreak()
+    {
+        var now = TimeSpan.Zero;
+        var running = true;
+        var accepted = UpdateInstallation.StaysRunning(() => running, TimeSpan.FromSeconds(15), () => now);
+        Assert.False(accepted());
+        now = TimeSpan.FromSeconds(14);
+        Assert.False(accepted());
+        running = false;
+        Assert.False(accepted());
+        running = true;
+        now = TimeSpan.FromSeconds(20);
+        Assert.False(accepted());
+        now = TimeSpan.FromSeconds(35);
+        Assert.True(accepted());
+    }
+
+    [Fact]
     public void StartupSignalWritesOnlyTheRequestedFile()
     {
         var path = Path.Combine(CreateDirectory(), "app-started");

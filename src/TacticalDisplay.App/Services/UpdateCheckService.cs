@@ -13,10 +13,22 @@ public sealed class UpdateCheckService
 {
     private const string AppAssetName = UpdateReleaseSelector.AppAssetName;
     private const string AppAssetSha256Name = UpdateReleaseSelector.AppAssetSha256Name;
+    /// <summary>Tells the updater that the installed version may be too old to confirm its start.</summary>
+    private const string NoConfirmationArgument = "--no-start-confirmation";
     private const string EmbeddedUpdaterResourceName = "tacticaldisplay.updater.exe";
     private static readonly Uri ReleasesPageUri = new("https://github.com/viille/Virtual-Tactical-Situation-Display/releases/latest");
 
-    public async Task<UpdateCheckResult?> CheckForUpdateAsync(bool includePrereleases, CancellationToken cancellationToken)
+    public Task<UpdateCheckResult?> CheckForUpdateAsync(bool includePrereleases, CancellationToken cancellationToken) =>
+        FindReleaseAsync(includePrereleases, UpdateReleaseSelector.SelectNewer, cancellationToken);
+
+    /// <summary>Finds the latest final release even when it is older than this build, so that a beta user can return to it.</summary>
+    public Task<UpdateCheckResult?> FindFinalReleaseAsync(CancellationToken cancellationToken) =>
+        FindReleaseAsync(includePrereleases: false, static (response, _) => UpdateReleaseSelector.SelectFinal(response), cancellationToken);
+
+    private static async Task<UpdateCheckResult?> FindReleaseAsync(
+        bool includePrereleases,
+        Func<JsonElement, SemanticVersion, (JsonElement Release, SemanticVersion Version)?> select,
+        CancellationToken cancellationToken)
     {
         var currentVersion = GetCurrentVersion();
         if (currentVersion is null)
@@ -39,7 +51,7 @@ public sealed class UpdateCheckService
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-        if (UpdateReleaseSelector.SelectNewer(document.RootElement, currentVersion) is not { } selected)
+        if (select(document.RootElement, currentVersion) is not { } selected)
         {
             return null;
         }
@@ -125,16 +137,15 @@ public sealed class UpdateCheckService
 
         progress?.Report(new UpdateProgress("Installing update and restarting...", null));
         DataSourceDebugLog.Info("Update", $"Launching updater | updater={updaterExePath} sourceExe={newExePath} targetExe={currentExePath}");
+        List<string> arguments = [Environment.ProcessId.ToString(), newExePath, currentExePath];
+        if (result.IsDowngrade) arguments.Add(NoConfirmationArgument);
         Process.Start(new ProcessStartInfo
         {
             FileName = updaterExePath,
             WorkingDirectory = updateDirectory,
             UseShellExecute = true
         }
-        .WithArguments(
-            Environment.ProcessId.ToString(),
-            newExePath,
-            currentExePath));
+        .WithArguments([.. arguments]));
 
         return true;
     }
@@ -285,7 +296,10 @@ public sealed record UpdateCheckResult(
     Uri ReleaseUri,
     Uri? AssetDownloadUri,
     Uri? AssetSha256DownloadUri,
-    string? ReleaseNotes);
+    string? ReleaseNotes)
+{
+    public bool IsDowngrade => LatestVersion.CompareTo(CurrentVersion) < 0;
+}
 
 public sealed record UpdateProgress(string Message, double? Percent);
 

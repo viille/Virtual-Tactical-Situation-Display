@@ -540,6 +540,16 @@ public sealed class JsonConfigStore
         return normalized.Length == 0 ? [EfinActivationUrl, EettActivationUrl] : normalized;
     }
 
+    /// <summary>Copies the saved settings aside before an older version, which can discard them, takes over.</summary>
+    public void BackUpBeforeDowngrade(string currentVersion)
+    {
+        foreach (var fileName in new[] { "display.json", "manual-targets.json" })
+        {
+            var path = Path.Combine(ConfigDirectory, fileName);
+            if (File.Exists(path)) File.Copy(path, $"{path}.from-{currentVersion}", overwrite: true);
+        }
+    }
+
     private void AddWarning(string message) => LoadWarning = LoadWarning is null ? message : $"{LoadWarning}; {message}";
 
     /// <summary>Loading must succeed even where the folder is read-only or a file is locked.</summary>

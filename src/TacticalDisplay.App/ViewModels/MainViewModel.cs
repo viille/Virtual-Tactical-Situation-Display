@@ -442,7 +442,17 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             Settings.ReceivePrereleaseUpdates = value;
             SaveSettings();
             Raise();
+            Raise(nameof(CanReturnToFinalVersion));
         }
+    }
+
+    public bool CanReturnToFinalVersion => !ReceivePrereleaseUpdates && UpdateCheckService.GetCurrentVersion()?.IsPrerelease == true;
+
+    public void BackUpSettingsBeforeDowngrade(string currentVersion)
+    {
+        SaveSettings();
+        SaveManualTargets();
+        _configStore.BackUpBeforeDowngrade(currentVersion);
     }
 
     public bool DiagnosticTelemetryEnabled

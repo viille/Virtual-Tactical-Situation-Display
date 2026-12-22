@@ -1479,6 +1479,10 @@
                                                        Foreground="#7CB9A9"
                                                        TextWrapping="Wrap"
                                                        Margin="0,6,0,0" />
+                                            <Button Content="Install Latest Final Version"
+                                                    Click="OnInstallFinalVersionClicked"
+                                                    Visibility="{Binding CanReturnToFinalVersion, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                    Margin="0,8,0,0" />
                                         </StackPanel>
                                     </GroupBox>
 

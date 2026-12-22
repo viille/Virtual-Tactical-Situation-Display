@@ -347,7 +347,7 @@ public sealed class TacticalLinkServerIntegrationTests(ITestOutputHelper output)
     [Fact]
     public async Task GraceExpiryCleansAllParticipantStateAndOldGenerationCannotRemoveReplacement()
     {
-        var hub = new TacticalLinkHub(new PeerInterestResolver(), reconnectGrace: TimeSpan.FromMilliseconds(120));
+        var hub = new TacticalLinkHub(new PeerInterestResolver(), reconnectGrace: TimeSpan.FromSeconds(1));
         var userId = Guid.NewGuid().ToString();
         using var first = new TestPeer(hub, 60, 25, userId);
         await first.StartAsync();

@@ -10,6 +10,9 @@ const int gracefulExitMs = 15_000;
 const int forcedExitMs = 5_000;
 // The app looks for this argument (UpdateStartupSignal). Versions without it never confirm, and are then kept while they run.
 const string startedFileArgument = "--update-started-file";
+// Given when going back to an older version, which cannot confirm.
+const string noConfirmationArgument = "--no-start-confirmation";
+var acceptedRunTime = TimeSpan.FromSeconds(15);
 const string watchdogProcessName = "TacticalDisplay.Watchdog";
 var startupTimeout = TimeSpan.FromSeconds(90);
 var exitTolerance = TimeSpan.FromSeconds(20);
@@ -76,9 +79,12 @@ try
         var result = StartupResult.Exited;
         try
         {
+            var staysRunning = args.Skip(3).Contains(noConfirmationArgument)
+                ? UpdateInstallation.StaysRunning(() => IsAppRunning(targetExePath), acceptedRunTime, () => TimeSpan.FromMilliseconds(Environment.TickCount64))
+                : () => false;
             StartUpdatedApp(targetExePath, startedFileArgument, startedFile);
             result = UpdateInstallation.WaitForStartup(
-                () => File.Exists(startedFile), () => IsAppRunning(targetExePath), PumpingWait, startupTimeout, exitTolerance);
+                () => File.Exists(startedFile) || staysRunning(), () => IsAppRunning(targetExePath), PumpingWait, startupTimeout, exitTolerance);
         }
         catch
         {

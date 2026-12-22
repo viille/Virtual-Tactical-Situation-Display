@@ -274,6 +274,18 @@ public sealed class JsonConfigStoreTests
         Assert.True(new JsonConfigStore(directory).LoadManualTargetMetadata().ContainsKey("42"));
     }
 
+    [Fact]
+    public void SettingsAreCopiedBeforeADowngrade()
+    {
+        var directory = CreateTempDirectory();
+        var store = new JsonConfigStore(directory);
+        store.BackUpBeforeDowngrade("0.16.4-rc.3");
+        store.SaveDisplaySettings(new TacticalDisplaySettings { OwnCallsign = "VIPER11" });
+        store.BackUpBeforeDowngrade("0.16.4-rc.3");
+        store.SaveDisplaySettings(new TacticalDisplaySettings());
+        Assert.Contains("VIPER11", File.ReadAllText(Path.Combine(directory, "display.json.from-0.16.4-rc.3")));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(true)]
