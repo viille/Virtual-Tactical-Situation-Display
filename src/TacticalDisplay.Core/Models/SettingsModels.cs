@@ -18,6 +18,8 @@ public sealed class TacticalDisplaySettings
     public string AarFuelUnit { get; set; } = "KG";
     public double TacticalLinkInterestRadiusNm { get; set; } = 200;
     public bool TacticalLinkDebugDiagnostics { get; set; }
+    /// <summary>Null until the user chooses; release candidate builds then receive candidates and final builds do not.</summary>
+    public bool? ReceivePrereleaseUpdates { get; set; }
     public bool EnableDiagnosticTelemetry { get; set; }
     public bool DiagnosticTelemetryConsentAsked { get; set; }
     public bool EnableDataSourceDebugLogging { get; set; }

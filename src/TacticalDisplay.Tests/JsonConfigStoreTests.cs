@@ -274,6 +274,18 @@ public sealed class JsonConfigStoreTests
         Assert.True(new JsonConfigStore(directory).LoadManualTargetMetadata().ContainsKey("42"));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BetaVersionChoiceIsStored(bool? choice)
+    {
+        var store = new JsonConfigStore(CreateTempDirectory());
+        store.SaveDisplaySettings(new TacticalDisplaySettings { ReceivePrereleaseUpdates = choice });
+        Assert.Equal(choice, store.LoadDisplaySettings().ReceivePrereleaseUpdates);
+        Assert.Null(store.LoadWarning);
+    }
+
     private static string CreateTempDirectory()
     {
         var directory = Path.Combine(Path.GetTempPath(), "VTSD-tests", Guid.NewGuid().ToString("N"));

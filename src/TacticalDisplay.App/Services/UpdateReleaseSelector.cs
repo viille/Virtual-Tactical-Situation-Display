@@ -4,8 +4,8 @@ using TacticalDisplay.Core.Models;
 namespace TacticalDisplay.App.Services;
 
 /// <summary>
-/// Picks the release to offer. Prerelease builds follow newer prereleases as well as final releases;
-/// final builds are only offered what GitHub marks as the latest final release.
+/// Picks the release to offer. With prereleases included, the newest of all releases is offered;
+/// otherwise only what GitHub marks as the latest final release.
 /// </summary>
 internal static class UpdateReleaseSelector
 {
@@ -13,8 +13,10 @@ internal static class UpdateReleaseSelector
     internal const string AppAssetSha256Name = "TacticalDisplay.App.exe.sha256";
     private const string ReleasesApi = "https://api.github.com/repos/viille/Virtual-Tactical-Situation-Display/releases";
 
-    public static Uri GetApiUri(SemanticVersion current) =>
-        new(current.IsPrerelease ? $"{ReleasesApi}?per_page=30" : $"{ReleasesApi}/latest");
+    public static bool IncludesPrereleases(bool? userChoice, SemanticVersion? current) => userChoice ?? current?.IsPrerelease == true;
+
+    public static Uri GetApiUri(bool includePrereleases) =>
+        new(includePrereleases ? $"{ReleasesApi}?per_page=30" : $"{ReleasesApi}/latest");
 
     /// <summary>Accepts either one release or a list, and returns the newest one that is newer than the current version.</summary>
     public static (JsonElement Release, SemanticVersion Version)? SelectNewer(JsonElement response, SemanticVersion current)

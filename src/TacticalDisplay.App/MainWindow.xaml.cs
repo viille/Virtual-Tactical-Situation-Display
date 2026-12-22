@@ -161,7 +161,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var result = await _updateCheckService.CheckForUpdateAsync(CancellationToken.None);
+            var result = await _updateCheckService.CheckForUpdateAsync(_viewModel.ReceivePrereleaseUpdates, CancellationToken.None);
             if (result is null)
             {
                 return;

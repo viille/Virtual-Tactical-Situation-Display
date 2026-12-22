@@ -14,6 +14,19 @@ public sealed class UpdateReleaseSelectorTests
     public void PrereleaseBuildIsOfferedNewestPrerelease(string current, string? expected) =>
         Assert.Equal(expected, Select(current, List(Release("v0.16.2"), Release("v0.16.4-rc.9"), Release("v0.16.4-rc.10"), Release("v0.16.4-rc.2"))));
 
+    [Theory]
+    [InlineData(null, "0.16.4-rc.1", true)]
+    [InlineData(null, "0.16.4", false)]
+    [InlineData(null, null, false)]
+    [InlineData(true, "0.16.4", true)]
+    [InlineData(false, "0.16.4-rc.1", false)]
+    public void UserChoiceOverridesTheDefaultOfTheBuild(bool? choice, string? current, bool expected) =>
+        Assert.Equal(expected, UpdateReleaseSelector.IncludesPrereleases(choice, SemanticVersion.Parse(current)));
+
+    [Fact]
+    public void FinalBuildWithBetaVersionsOnIsOfferedACandidate() =>
+        Assert.Equal("v0.16.5-rc.1", Select("0.16.4", List(Release("v0.16.5-rc.1"), Release("v0.16.4"), Release("v0.16.4-rc.3"))));
+
     [Fact]
     public void FinalReleaseWinsOverItsCandidates() =>
         Assert.Equal("v0.16.4", Select("0.16.4-rc.2", List(Release("v0.16.4-rc.3"), Release("v0.16.4"))));
@@ -26,8 +39,8 @@ public sealed class UpdateReleaseSelectorTests
     [Fact]
     public void FinalBuildUsesTheSingleLatestRelease()
     {
-        Assert.EndsWith("/releases/latest", UpdateReleaseSelector.GetApiUri(SemanticVersion.Parse("0.16.4")!).ToString());
-        Assert.DoesNotContain("latest", UpdateReleaseSelector.GetApiUri(SemanticVersion.Parse("0.16.4-rc.1")!).ToString());
+        Assert.EndsWith("/releases/latest", UpdateReleaseSelector.GetApiUri(includePrereleases: false).ToString());
+        Assert.DoesNotContain("latest", UpdateReleaseSelector.GetApiUri(includePrereleases: true).ToString());
         // Without the file the user is still told and sent to the release page.
         Assert.Equal("v0.16.5", Select("0.16.4", Release("v0.16.5", assets: "[]")));
         Assert.Null(Select("0.16.5", Release("v0.16.5")));

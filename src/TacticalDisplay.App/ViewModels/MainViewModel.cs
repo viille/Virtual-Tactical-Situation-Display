@@ -429,6 +429,22 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
+    public bool ReceivePrereleaseUpdates
+    {
+        get => UpdateReleaseSelector.IncludesPrereleases(Settings.ReceivePrereleaseUpdates, UpdateCheckService.GetCurrentVersion());
+        set
+        {
+            if (ReceivePrereleaseUpdates == value)
+            {
+                return;
+            }
+
+            Settings.ReceivePrereleaseUpdates = value;
+            SaveSettings();
+            Raise();
+        }
+    }
+
     public bool DiagnosticTelemetryEnabled
     {
         get => Settings.EnableDiagnosticTelemetry;

@@ -16,7 +16,7 @@ public sealed class UpdateCheckService
     private const string EmbeddedUpdaterResourceName = "tacticaldisplay.updater.exe";
     private static readonly Uri ReleasesPageUri = new("https://github.com/viille/Virtual-Tactical-Situation-Display/releases/latest");
 
-    public async Task<UpdateCheckResult?> CheckForUpdateAsync(CancellationToken cancellationToken)
+    public async Task<UpdateCheckResult?> CheckForUpdateAsync(bool includePrereleases, CancellationToken cancellationToken)
     {
         var currentVersion = GetCurrentVersion();
         if (currentVersion is null)
@@ -31,7 +31,7 @@ public sealed class UpdateCheckService
         client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildUserAgent(currentVersion));
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
 
-        using var response = await client.GetAsync(UpdateReleaseSelector.GetApiUri(currentVersion), cancellationToken);
+        using var response = await client.GetAsync(UpdateReleaseSelector.GetApiUri(includePrereleases), cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             return null;
