@@ -80,7 +80,10 @@ public partial class MainWindow : Window
         KeyDown += OnWindowKeyDown;
     }
 
-    private static string GetDisplayVersion()
+    private static string GetDisplayVersion() => UpdateCheckService.GetCurrentVersion()?.ToString() ?? "unknown";
+
+    /// <summary>Telemetry and debug reports carry the version without a prerelease suffix.</summary>
+    private static string GetReportedVersion()
     {
         var informationalVersion = Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
@@ -147,7 +150,7 @@ public partial class MainWindow : Window
         await InitializeKneepadWebViewsAsync();
         PromptForDiagnosticTelemetryConsentIfNeeded();
         _telemetryService.SendStartupTelemetryInBackground(
-            GetDisplayVersion(),
+            GetReportedVersion(),
             _viewModel.Settings,
             _viewModel.DiagnosticTelemetryEnabled);
 
@@ -606,7 +609,7 @@ public partial class MainWindow : Window
     private void OnSendDebugReportClicked(object sender, RoutedEventArgs e)
     {
         var dialog = new DebugReportDialog(
-            GetDisplayVersion(),
+            GetReportedVersion(),
             _viewModel.Settings,
             _telemetryService)
         {

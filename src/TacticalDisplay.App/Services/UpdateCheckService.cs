@@ -11,10 +11,9 @@ namespace TacticalDisplay.App.Services;
 
 public sealed class UpdateCheckService
 {
-    private const string AppAssetName = "TacticalDisplay.App.exe";
-    private const string AppAssetSha256Name = "TacticalDisplay.App.exe.sha256";
+    private const string AppAssetName = UpdateReleaseSelector.AppAssetName;
+    private const string AppAssetSha256Name = UpdateReleaseSelector.AppAssetSha256Name;
     private const string EmbeddedUpdaterResourceName = "tacticaldisplay.updater.exe";
-    private static readonly Uri LatestReleaseApiUri = new("https://api.github.com/repos/viille/Virtual-Tactical-Situation-Display/releases/latest");
     private static readonly Uri ReleasesPageUri = new("https://github.com/viille/Virtual-Tactical-Situation-Display/releases/latest");
 
     public async Task<UpdateCheckResult?> CheckForUpdateAsync(CancellationToken cancellationToken)
@@ -32,7 +31,7 @@ public sealed class UpdateCheckService
         client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildUserAgent(currentVersion));
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
 
-        using var response = await client.GetAsync(LatestReleaseApiUri, cancellationToken);
+        using var response = await client.GetAsync(UpdateReleaseSelector.GetApiUri(currentVersion), cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             return null;
@@ -40,16 +39,13 @@ public sealed class UpdateCheckService
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-        var root = document.RootElement;
-
-        var tagName = root.TryGetProperty("tag_name", out var tagNameProperty)
-            ? tagNameProperty.GetString()
-            : null;
-        var latestVersion = SemanticVersion.Parse(tagName);
-        if (latestVersion is null || latestVersion.CompareTo(currentVersion) <= 0)
+        if (UpdateReleaseSelector.SelectNewer(document.RootElement, currentVersion) is not { } selected)
         {
             return null;
         }
+
+        var (root, latestVersion) = selected;
+        var tagName = root.GetProperty("tag_name").GetString();
 
         var htmlUrl = root.TryGetProperty("html_url", out var htmlUrlProperty)
             ? htmlUrlProperty.GetString()
@@ -155,7 +151,7 @@ public sealed class UpdateCheckService
         });
     }
 
-    private static SemanticVersion? GetCurrentVersion()
+    internal static SemanticVersion? GetCurrentVersion()
     {
         var assembly = Assembly.GetExecutingAssembly();
         return SemanticVersion.Parse(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion)

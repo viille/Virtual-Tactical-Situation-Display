@@ -1,0 +1,47 @@
+using System.Text.Json;
+using TacticalDisplay.Core.Models;
+
+namespace TacticalDisplay.App.Services;
+
+/// <summary>
+/// Picks the release to offer. Prerelease builds follow newer prereleases as well as final releases;
+/// final builds are only offered what GitHub marks as the latest final release.
+/// </summary>
+internal static class UpdateReleaseSelector
+{
+    internal const string AppAssetName = "TacticalDisplay.App.exe";
+    internal const string AppAssetSha256Name = "TacticalDisplay.App.exe.sha256";
+    private const string ReleasesApi = "https://api.github.com/repos/viille/Virtual-Tactical-Situation-Display/releases";
+
+    public static Uri GetApiUri(SemanticVersion current) =>
+        new(current.IsPrerelease ? $"{ReleasesApi}?per_page=30" : $"{ReleasesApi}/latest");
+
+    /// <summary>Accepts either one release or a list, and returns the newest one that is newer than the current version.</summary>
+    public static (JsonElement Release, SemanticVersion Version)? SelectNewer(JsonElement response, SemanticVersion current)
+    {
+        (JsonElement Release, SemanticVersion Version)? newest = null;
+        var isList = response.ValueKind == JsonValueKind.Array;
+        foreach (var release in isList ? response.EnumerateArray().ToArray() : [response])
+        {
+            if (release.ValueKind != JsonValueKind.Object ||
+                release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True ||
+                !release.TryGetProperty("tag_name", out var tag) || tag.ValueKind != JsonValueKind.String ||
+                SemanticVersion.Parse(tag.GetString()) is not { } version ||
+                version.CompareTo(newest?.Version ?? current) <= 0)
+            {
+                continue;
+            }
+
+            // A release appears in the list before its build has uploaded the files; an older complete one is then the better offer.
+            if (isList && !(HasAsset(release, AppAssetName) && HasAsset(release, AppAssetSha256Name))) continue;
+            newest = (release, version);
+        }
+
+        return newest;
+    }
+
+    private static bool HasAsset(JsonElement release, string name) =>
+        release.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array &&
+        assets.EnumerateArray().Any(asset => asset.TryGetProperty("name", out var value) &&
+            string.Equals(value.GetString(), name, StringComparison.OrdinalIgnoreCase));
+}

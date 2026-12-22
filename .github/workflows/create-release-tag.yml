@@ -12,6 +12,11 @@ on:
           - patch
           - minor
           - major
+      release_candidate:
+        description: Create the next release candidate (-rc.N) instead of the final version
+        required: true
+        default: false
+        type: boolean
       target_branch:
         description: Branch to tag
         required: true
@@ -42,35 +47,32 @@ jobs:
         id: version
         shell: pwsh
         run: |
-          $latestTag = git tag --list "v*" --sort=-v:refname | Select-Object -First 1
-          if ([string]::IsNullOrWhiteSpace($latestTag)) {
-            $major = 0
-            $minor = 1
-            $patch = 0
-          }
-          else {
-            $latestVersion = [Version]($latestTag.TrimStart('v', 'V'))
-            $major = $latestVersion.Major
-            $minor = $latestVersion.Minor
-            $patch = $latestVersion.Build
+          # Tags that are not vX.Y.Z or vX.Y.Z-suffix are ignored.
+          $tags = @(git tag --list "v*" | ForEach-Object {
+            if ($_ -match '^[vV](\d+\.\d+\.\d+)(?:-(.+))?$') {
+              [pscustomobject]@{ Core = [Version]$Matches[1]; Suffix = [string]$Matches[2] }
+            }
+          })
+          $final = $tags | Where-Object { -not $_.Suffix } | Sort-Object Core | Select-Object -Last 1
+          $base = if ($final) { $final.Core } else { [Version]'0.1.0' }
+
+          $next = switch ("${{ inputs.bump_type }}") {
+            "major" { [Version]::new($base.Major + 1, 0, 0) }
+            "minor" { [Version]::new($base.Major, $base.Minor + 1, 0) }
+            default { [Version]::new($base.Major, $base.Minor, $base.Build + 1) }
           }
 
-          switch ("${{ inputs.bump_type }}") {
-            "major" {
-              $major += 1
-              $minor = 0
-              $patch = 0
-            }
-            "minor" {
-              $minor += 1
-              $patch = 0
-            }
-            default {
-              $patch += 1
-            }
-          }
+          # Continue or finish a candidate series that is already ahead, for example 0.16.4-rc.2 after 0.16.2.
+          $open = $tags | Where-Object { $_.Suffix -match '^rc\.\d+$' -and $_.Core -gt $next } | Sort-Object Core | Select-Object -Last 1
+          if ($open) { $next = $open.Core }
 
-          $version = "{0}.{1}.{2}" -f $major, $minor, $patch
+          $version = $next.ToString(3)
+          if ("${{ inputs.release_candidate }}" -eq "true") {
+            $numbers = @($tags | Where-Object { $_.Core -eq $next -and $_.Suffix -match '^rc\.\d+$' } |
+              ForEach-Object { [int]$_.Suffix.Substring(3) })
+            $number = 1 + [int]($numbers | Measure-Object -Maximum).Maximum
+            $version = "$version-rc.$number"
+          }
           $tag = "v$version"
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=$tag" >> $env:GITHUB_OUTPUT
