@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.4-rc.3 - 2026-12-22
 - Wait between SimConnect sessions that fail or end, instead of reopening them without a pause, and keep at most ten archived debug logs.
 - Keep TacticalLink server loops running after a failed pass, and return HTTP 503 with the loop names from `/healthz` when one stalls.
 - Reset the TacticalLink reconnect delay after a stable connection, stop reconnecting when the setting is turned off, and limit how long a connection attempt can take.
