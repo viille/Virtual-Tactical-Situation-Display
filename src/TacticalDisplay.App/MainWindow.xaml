@@ -1270,6 +1270,7 @@
                                     <GroupBox Header="V-LARA Airspace" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
                                         <StackPanel>
                                             <TextBlock Text="{Binding AirspaceText}" Foreground="#9AFAD7" />
+                                            <CheckBox Content="Show upcoming bookings" IsChecked="{Binding ShowUpcomingAirspaceBookings, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="#D9F2EC" Margin="0,6,0,0" />
                                             <TextBlock Text="Region"
                                                        Foreground="#7CB9A9"
                                                        Margin="0,6,0,0" />

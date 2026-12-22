@@ -120,7 +120,45 @@ public sealed record AirspaceArea(
     bool IsActive,
     int? ActiveLowerAltitudeFt,
     int? ActiveUpperAltitudeFt,
-    IReadOnlyList<AirspacePolygon> Polygons);
+    IReadOnlyList<AirspacePolygon> Polygons,
+    DateTimeOffset? ReservationStartUtc = null,
+    DateTimeOffset? ReservationEndUtc = null,
+    bool IsUpcoming = false,
+    IReadOnlyList<AirspaceReservation>? Reservations = null);
+
+public sealed record AirspaceReservation(
+    int? LowerAltitudeFt,
+    int? UpperAltitudeFt,
+    IReadOnlyList<AirspacePolygon> Polygons,
+    DateTimeOffset? StartUtc,
+    DateTimeOffset? EndUtc,
+    bool IsActiveStatus,
+    bool IsCancelled = false);
+
+public static class AirspaceBookingVisibility
+{
+    public static readonly TimeSpan UpcomingBookingWindow = TimeSpan.FromHours(3);
+
+    public static AirspaceArea Resolve(AirspaceArea area, DateTimeOffset nowUtc, bool showUpcoming)
+    {
+        var reservations = area.Reservations;
+        if (reservations is null || reservations.Count == 0)
+            return area;
+
+        var eligible = reservations.Where(r => !r.IsCancelled &&
+            (r.StartUtc.HasValue && r.EndUtc.HasValue && r.EndUtc > r.StartUtc || r.IsActiveStatus)).ToArray();
+        var active = eligible.FirstOrDefault(r => r.IsActiveStatus || r.StartUtc <= nowUtc && r.EndUtc >= nowUtc);
+        if (active is not null)
+            return area with { IsActive = true, IsUpcoming = false, ActiveLowerAltitudeFt = active.LowerAltitudeFt, ActiveUpperAltitudeFt = active.UpperAltitudeFt, Polygons = active.Polygons.Count > 0 ? active.Polygons : area.Polygons, ReservationStartUtc = active.StartUtc, ReservationEndUtc = active.EndUtc };
+
+        var upcoming = showUpcoming
+            ? eligible.Where(r => r.StartUtc > nowUtc && r.StartUtc <= nowUtc + UpcomingBookingWindow).OrderBy(r => r.StartUtc).FirstOrDefault()
+            : null;
+        if (upcoming is null)
+            return area with { IsActive = false, IsUpcoming = false, ActiveLowerAltitudeFt = null, ActiveUpperAltitudeFt = null, ReservationStartUtc = null, ReservationEndUtc = null };
+        return area with { IsActive = false, IsUpcoming = true, ActiveLowerAltitudeFt = upcoming.LowerAltitudeFt, ActiveUpperAltitudeFt = upcoming.UpperAltitudeFt, Polygons = upcoming.Polygons.Count > 0 ? upcoming.Polygons : area.Polygons, ReservationStartUtc = upcoming.StartUtc, ReservationEndUtc = upcoming.EndUtc };
+    }
+}
 
 public sealed record AirspacePolygon(
     IReadOnlyList<AirspaceCoordinate> Exterior);

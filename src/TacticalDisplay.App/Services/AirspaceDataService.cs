@@ -46,7 +46,7 @@ public sealed class AirspaceDataService : IDisposable
         return await AddLocalAdizAirspacesAsync(airspaces, cancellationToken);
     }
 
-    private async Task<Dictionary<string, AirspaceActivation>> LoadActiveAirspacesBestEffortAsync(
+    private async Task<Dictionary<string, List<AirspaceReservation>>> LoadActiveAirspacesBestEffortAsync(
         TacticalDisplaySettings settings,
         CancellationToken cancellationToken)
     {
@@ -122,7 +122,7 @@ public sealed class AirspaceDataService : IDisposable
         return Path.Combine(AppDataPaths.AirspaceCacheDirectory, $"{firCode}-{hash}.geojson");
     }
 
-    private async Task<Dictionary<string, AirspaceActivation>> LoadActiveAirspacesAsync(TacticalDisplaySettings settings, CancellationToken cancellationToken)
+    private async Task<Dictionary<string, List<AirspaceReservation>>> LoadActiveAirspacesAsync(TacticalDisplaySettings settings, CancellationToken cancellationToken)
     {
         var urls = ResolveAirspaceActivationUrls(settings);
         if (urls.Count == 0)
@@ -130,7 +130,7 @@ public sealed class AirspaceDataService : IDisposable
             return [];
         }
 
-        var activations = new Dictionary<string, AirspaceActivation>(StringComparer.OrdinalIgnoreCase);
+        var activations = new Dictionary<string, List<AirspaceReservation>>(StringComparer.OrdinalIgnoreCase);
         var nowUtc = DateTimeOffset.UtcNow;
         foreach (var url in urls)
         {
@@ -138,9 +138,10 @@ public sealed class AirspaceDataService : IDisposable
             {
                 var text = await _httpClient.GetStringAsync(url, cancellationToken);
                 using var document = JsonDocument.Parse(text);
-                foreach (var (name, activation) in ParseReservationActivations(document.RootElement, nowUtc))
+                foreach (var (name, reservationList) in ParseReservationActivations(document.RootElement, nowUtc))
                 {
-                    activations[name] = activation;
+                    if (!activations.TryGetValue(name, out var existing)) activations[name] = existing = [];
+                    existing.AddRange(reservationList);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -156,9 +157,9 @@ public sealed class AirspaceDataService : IDisposable
         return activations;
     }
 
-    private static Dictionary<string, AirspaceActivation> ParseReservationActivations(JsonElement root, DateTimeOffset nowUtc)
+    private static Dictionary<string, List<AirspaceReservation>> ParseReservationActivations(JsonElement root, DateTimeOffset nowUtc)
     {
-        var activations = new Dictionary<string, AirspaceActivation>(StringComparer.OrdinalIgnoreCase);
+        var activations = new Dictionary<string, List<AirspaceReservation>>(StringComparer.OrdinalIgnoreCase);
         if (root.ValueKind != JsonValueKind.Array)
         {
             return activations;
@@ -170,13 +171,15 @@ public sealed class AirspaceDataService : IDisposable
                 ReadString(reservation, "status"),
                 "active",
                 StringComparison.OrdinalIgnoreCase);
-            var isWithinActivationWindow =
-                TryReadUnixMilliseconds(reservation, "start", out var activeFromUtc) &&
-                TryReadUnixMilliseconds(reservation, "end", out var activeUntilUtc) &&
-                nowUtc >= activeFromUtc &&
-                nowUtc <= activeUntilUtc;
+            var activeFromUtc = default(DateTimeOffset);
+            var activeUntilUtc = default(DateTimeOffset);
+            var hasTimes = TryReadUnixMilliseconds(reservation, "start", out activeFromUtc) && TryReadUnixMilliseconds(reservation, "end", out activeUntilUtc) && activeUntilUtc > activeFromUtc;
+            var isWithinActivationWindow = hasTimes && nowUtc >= activeFromUtc && nowUtc <= activeUntilUtc;
+            var status = ReadString(reservation, "status");
+            var isUpcoming = hasTimes && nowUtc < activeFromUtc && activeFromUtc <= nowUtc + AirspaceBookingVisibility.UpcomingBookingWindow &&
+                (string.Equals(status, "reserved", StringComparison.OrdinalIgnoreCase) || string.Equals(status, "pending", StringComparison.OrdinalIgnoreCase));
 
-            if ((!hasActiveStatus && !isWithinActivationWindow) ||
+            if ((!hasActiveStatus && !isWithinActivationWindow && !isUpcoming) ||
                 !reservation.TryGetProperty("areas", out var areas) ||
                 areas.ValueKind != JsonValueKind.Array)
             {
@@ -194,17 +197,20 @@ public sealed class AirspaceDataService : IDisposable
                 var polygons = area.TryGetProperty("coordinates", out var coordinates)
                     ? ParsePolygonCoordinates(coordinates)
                     : [];
-                activations[name] = new AirspaceActivation(
+                var candidate = new AirspaceReservation(
                     FlightLevelToAltitudeFt(ReadNullableInt(area, "lower")),
                     FlightLevelToAltitudeFt(ReadNullableInt(area, "upper")),
-                    polygons);
+                    polygons, hasTimes ? activeFromUtc : null, hasTimes ? activeUntilUtc : null, hasActiveStatus,
+                    string.Equals(status, "cancelled", StringComparison.OrdinalIgnoreCase) || string.Equals(status, "canceled", StringComparison.OrdinalIgnoreCase));
+                if (!activations.TryGetValue(name, out var list)) activations[name] = list = [];
+                list.Add(candidate);
             }
         }
 
         return activations;
     }
 
-    private static IReadOnlyList<AirspaceArea> ParseGeoJson(JsonElement root, IReadOnlyDictionary<string, AirspaceActivation> activeAirspaces)
+    private static IReadOnlyList<AirspaceArea> ParseGeoJson(JsonElement root, IReadOnlyDictionary<string, List<AirspaceReservation>> activeAirspaces)
     {
         if (!root.TryGetProperty("features", out var features) || features.ValueKind != JsonValueKind.Array)
         {
@@ -235,22 +241,24 @@ public sealed class AirspaceDataService : IDisposable
 
             var properties = feature.TryGetProperty("properties", out var p) ? p : default;
             var name = ReadString(properties, "name");
-            var isActive = activeAirspaces.TryGetValue(name, out var activation);
+            activeAirspaces.TryGetValue(name, out var reservations);
+            var activation = reservations?.FirstOrDefault();
             airspaces.Add(new AirspaceArea(
                 name,
                 ReadString(properties, "type"),
                 ReadNullableInt(properties, "lowerFL"),
                 ReadNullableInt(properties, "upperFL"),
-                isActive,
+                false,
                 activation?.LowerAltitudeFt,
                 activation?.UpperAltitudeFt,
-                polygons));
+                polygons,
+                activation?.StartUtc, activation?.EndUtc, false, reservations));
         }
 
-        foreach (var (name, activation) in activeAirspaces)
+        foreach (var (name, reservations) in activeAirspaces)
         {
             if (airspaces.Any(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ||
-                activation.Polygons.Count == 0)
+                !reservations.Any(r => r.Polygons.Count > 0))
             {
                 continue;
             }
@@ -260,10 +268,10 @@ public sealed class AirspaceDataService : IDisposable
                 "Reservation",
                 null,
                 null,
-                true,
-                activation.LowerAltitudeFt,
-                activation.UpperAltitudeFt,
-                activation.Polygons));
+                false,
+                null,
+                null,
+                reservations.First(r => r.Polygons.Count > 0).Polygons, Reservations: reservations));
         }
 
         return airspaces;
@@ -280,7 +288,7 @@ public sealed class AirspaceDataService : IDisposable
         }
 
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-        var localAirspaces = ParseGeoJson(document.RootElement, new Dictionary<string, AirspaceActivation>());
+        var localAirspaces = ParseGeoJson(document.RootElement, new Dictionary<string, List<AirspaceReservation>>());
         if (localAirspaces.Count == 0)
         {
             return airspaces;
@@ -488,8 +496,4 @@ public sealed class AirspaceDataService : IDisposable
 
     public void Dispose() => _httpClient.Dispose();
 
-    private sealed record AirspaceActivation(
-        int? LowerAltitudeFt,
-        int? UpperAltitudeFt,
-        IReadOnlyList<AirspacePolygon> Polygons);
 }

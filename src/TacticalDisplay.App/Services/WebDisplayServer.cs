@@ -456,6 +456,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 settings.ShowAirspaceBoundaries,
                 settings.AirspaceOpacity,
                 settings.ShowOnlyActiveAirspaceBoundaries,
+                settings.ShowUpcomingAirspaceBookings,
                 settings.ShowControlledAirspaceLayer,
                 settings.TrailsEnabled,
                 settings.ShowBullseye,
@@ -492,6 +493,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
             settings.ShowAirspaceBoundaries,
             settings.AirspaceOpacity,
             settings.ShowOnlyActiveAirspaceBoundaries,
+            settings.ShowUpcomingAirspaceBookings,
             settings.ShowControlledAirspaceLayer,
             settings.TrailsEnabled,
             settings.ShowBullseye,
@@ -577,17 +579,22 @@ public sealed class WebDisplayServer : IAsyncDisposable
             return [];
         }
 
+        var nowUtc = DateTimeOffset.UtcNow;
         return _viewModel.Airspaces
-            .Where(area => !settings.ShowOnlyActiveAirspaceBoundaries || area.IsActive || IsAdizAirspace(area))
-            .Select(static area =>
+            .Select(area => AirspaceBookingVisibility.Resolve(area, nowUtc, settings.ShowUpcomingAirspaceBookings))
+            .Where(area => !settings.ShowOnlyActiveAirspaceBoundaries || area.IsActive || area.IsUpcoming || IsAdizAirspace(area))
+            .Select(area =>
             {
                 var isAdiz = IsAdizAirspace(area);
+                var activeNow = area.IsActive || area.IsUpcoming && area.ReservationStartUtc <= DateTimeOffset.UtcNow && area.ReservationEndUtc > DateTimeOffset.UtcNow;
+                var upcoming = area.IsUpcoming && !activeNow;
                 return new WebAirspace(
                     area.Name,
                     area.Type,
-                    area.IsActive,
+                    activeNow,
                     isAdiz,
-                    BuildAirspaceLabelText(area),
+                    upcoming ? BuildUpcomingAirspaceLabelText(area) : BuildAirspaceLabelText(area),
+                    upcoming,
                     area.Polygons
                         .Select(static polygon => new WebAirspacePolygon(
                             polygon.Exterior
@@ -605,6 +612,15 @@ public sealed class WebDisplayServer : IAsyncDisposable
         airspace.Name.Equals("EFR100", StringComparison.OrdinalIgnoreCase) ||
         airspace.Name.Equals("EFD400", StringComparison.OrdinalIgnoreCase) ||
         airspace.Type.Contains("ADIZ", StringComparison.OrdinalIgnoreCase);
+
+    private static string BuildUpcomingAirspaceLabelText(AirspaceArea area)
+    {
+        var times = $"{area.ReservationStartUtc:yyyy-MM-dd HH:mm}Z-{area.ReservationEndUtc:yyyy-MM-dd HH:mm}Z";
+        var lower = area.ActiveLowerAltitudeFt.HasValue ? area.ActiveLowerAltitudeFt.Value == 0 ? "SFC" : $"FL{area.ActiveLowerAltitudeFt.Value / 100:000}" : string.Empty;
+        var upper = area.ActiveUpperAltitudeFt.HasValue ? area.ActiveUpperAltitudeFt.Value >= 99900 ? "UNL" : $"FL{area.ActiveUpperAltitudeFt.Value / 100:000}" : string.Empty;
+        var levels = string.IsNullOrEmpty(lower) && string.IsNullOrEmpty(upper) ? string.Empty : $" {lower}-{upper}";
+        return $"{area.Name} UPCOMING {times}{levels}";
+    }
 
     private static string BuildAirspaceLabelText(AirspaceArea airspace)
     {
@@ -824,6 +840,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         bool ShowAirspaceBoundaries,
         double AirspaceOpacity,
         bool ShowOnlyActiveAirspaceBoundaries,
+        bool ShowUpcomingAirspaceBookings,
         bool ShowControlledAirspaceLayer,
         bool TrailsEnabled,
         bool ShowBullseye,
@@ -860,6 +877,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 false,
                 1.0,
                 true,
+                false,
                 true,
                 true,
                 false,
@@ -921,6 +939,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         bool IsActive,
         bool IsAdiz,
         string Label,
+        bool IsUpcoming,
         IReadOnlyList<WebAirspacePolygon> Polygons);
 
     private sealed record WebAirspacePolygon(
@@ -1719,6 +1738,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       ctx.clip();
 
       for (const airspace of snapshot.airspaces) {
+        if (airspace.isUpcoming && !snapshot.showUpcomingAirspaceBookings) continue;
         if (snapshot.showOnlyActiveAirspaceBoundaries && !airspace.isActive && !airspace.isAdiz) continue;
         const style = airspace.isAdiz
           ? {
@@ -1727,6 +1747,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
               width: 1.4,
               label: `rgba(255,120,120,${opacity})`
             }
+          : airspace.isUpcoming
+            ? { stroke: `rgba(130,190,175,${0.58 * opacity})`, fill: 'transparent', width: 1, label: `rgba(145,200,185,${0.8 * opacity})` }
           : airspace.isActive
             ? {
                 stroke: `rgba(247,200,115,${0.82 * opacity})`,
@@ -1751,11 +1773,13 @@ public sealed class WebDisplayServer : IAsyncDisposable
           ctx.fillStyle = style.fill;
           ctx.strokeStyle = style.stroke;
           ctx.lineWidth = style.width;
+          ctx.setLineDash(airspace.isUpcoming ? [6, 4] : []);
           ctx.fill();
           ctx.stroke();
         }
 
-        if ((airspace.isActive || airspace.isAdiz) && airspace.label) {
+        ctx.setLineDash([]);
+        if ((airspace.isActive || airspace.isUpcoming || airspace.isAdiz) && airspace.label) {
           drawAirspaceLabel(airspace, center, radius, style.label);
         }
       }

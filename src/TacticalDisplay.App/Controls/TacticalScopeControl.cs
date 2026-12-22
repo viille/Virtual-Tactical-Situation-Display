@@ -354,10 +354,13 @@ public sealed class TacticalScopeControl : FrameworkElement
         dc.PushClip(new RectangleGeometry(new Rect(0, 0, RenderSize.Width, RenderSize.Height)));
         try
         {
-            foreach (var airspace in Airspaces)
+            foreach (var sourceAirspace in Airspaces)
             {
+                var airspace = AirspaceBookingVisibility.Resolve(sourceAirspace, DateTimeOffset.UtcNow, Settings.ShowUpcomingAirspaceBookings);
                 var isAdiz = IsAdizAirspace(airspace);
-                if (Settings.ShowOnlyActiveAirspaceBoundaries && !airspace.IsActive && !isAdiz)
+                var isActive = airspace.IsActive || airspace.IsUpcoming && airspace.ReservationStartUtc <= DateTimeOffset.UtcNow && airspace.ReservationEndUtc > DateTimeOffset.UtcNow;
+                var isUpcoming = airspace.IsUpcoming && !isActive && airspace.ReservationStartUtc > DateTimeOffset.UtcNow;
+                if (Settings.ShowOnlyActiveAirspaceBoundaries && !isActive && !isUpcoming && !isAdiz)
                 {
                     continue;
                 }
@@ -377,11 +380,16 @@ public sealed class TacticalScopeControl : FrameworkElement
                     }
                     else
                     {
-                        dc.DrawGeometry(airspace.IsActive ? activeFill : inactiveFill, airspace.IsActive ? pen : inactivePen, geometry);
+                        if (isUpcoming)
+                        {
+                            var upcomingPen = new Pen(new SolidColorBrush(WithScaledAlpha(130, 120, 190, 170, opacity)), 1.0) { DashStyle = DashStyles.Dash };
+                            dc.DrawGeometry(Brushes.Transparent, upcomingPen, geometry);
+                        }
+                        else dc.DrawGeometry(isActive ? activeFill : inactiveFill, isActive ? pen : inactivePen, geometry);
                     }
                 }
 
-                if ((airspace.IsActive || isAdiz) && !string.IsNullOrWhiteSpace(airspace.Name))
+                if ((isActive || isUpcoming || isAdiz) && !string.IsNullOrWhiteSpace(airspace.Name))
                 {
                     DrawAirspaceLabel(dc, airspace, center, radius, opacity, ownshipHeadingDeg, isAdiz);
                 }
@@ -510,7 +518,18 @@ public sealed class TacticalScopeControl : FrameworkElement
         var labelColor = isAdiz
             ? WithScaledAlpha(255, 255, 120, 120, opacity)
             : WithScaledAlpha(255, 247, 200, 115, opacity);
-        DrawCenteredText(dc, BuildAirspaceLabelText(airspace), point.x, point.y, labelColor, 11, FontWeights.SemiBold);
+        var upcoming = airspace.IsUpcoming && airspace.ReservationStartUtc > DateTimeOffset.UtcNow;
+        var label = upcoming ? BuildUpcomingAirspaceLabelText(airspace) : BuildAirspaceLabelText(airspace);
+        DrawCenteredText(dc, label, point.x, point.y, upcoming ? WithScaledAlpha(180, 130, 190, 175, opacity) : labelColor, 11, FontWeights.SemiBold);
+    }
+
+    private static string BuildUpcomingAirspaceLabelText(AirspaceArea airspace)
+    {
+        var times = $"{airspace.ReservationStartUtc:yyyy-MM-dd HH:mm}Z-{airspace.ReservationEndUtc:yyyy-MM-dd HH:mm}Z";
+        var lower = airspace.ActiveLowerAltitudeFt.HasValue ? airspace.ActiveLowerAltitudeFt.Value == 0 ? "SFC" : $"FL{airspace.ActiveLowerAltitudeFt.Value / 100:000}" : string.Empty;
+        var upper = airspace.ActiveUpperAltitudeFt.HasValue ? airspace.ActiveUpperAltitudeFt.Value >= 99900 ? "UNL" : $"FL{airspace.ActiveUpperAltitudeFt.Value / 100:000}" : string.Empty;
+        var levels = string.IsNullOrEmpty(lower) && string.IsNullOrEmpty(upper) ? string.Empty : $" {lower}-{upper}";
+        return $"{airspace.Name} UPCOMING {times}{levels}";
     }
 
     private static string BuildAirspaceLabelText(AirspaceArea airspace)

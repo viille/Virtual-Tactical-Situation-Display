@@ -1,6 +1,7 @@
 # Changelog
 
-## 0.16.4-rc.1 (Unreleased)
+## 0.16.4-rc.2 (Unreleased)
+- Add an optional three-hour V-LARA booking overlay with upcoming reservation labels in desktop and tablet displays.
 - Add an isolated, time-limited TacticalLink endpoint for testing two synthetic callsigns from one PC without a simulator or VATSIM sign-in.
 - Add a TacticalLink production smoke check for HTTPS, registry availability, and WebSocket authentication.
 - Retry failed TacticalLink AAR registry refreshes after one minute and resume five-minute checks after a successful refresh.

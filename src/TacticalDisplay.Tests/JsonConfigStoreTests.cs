@@ -64,6 +64,17 @@ public sealed class JsonConfigStoreTests
     }
 
     [Fact]
+    public void LoadDisplaySettings_OldConfigDefaultsUpcomingBookingsToOff()
+    {
+        var directory = CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory, "display.json"), "{\"ShowAirspaceBoundaries\":true}");
+
+        var settings = new JsonConfigStore(directory).LoadDisplaySettings();
+
+        Assert.False(settings.ShowUpcomingAirspaceBookings);
+    }
+
+    [Fact]
     public void LoadDisplaySettings_WhenSingleAirspaceFirIsConfigured_PreservesRegionSelection()
     {
         var directory = CreateTempDirectory();
