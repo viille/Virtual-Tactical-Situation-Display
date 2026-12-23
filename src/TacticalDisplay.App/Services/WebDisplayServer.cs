@@ -731,6 +731,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
             case "label-opacity-down":
                 _viewModel.DecreaseMapOverlayOpacityCommand.Execute(null);
                 break;
+            case "map-switch":
+                _viewModel.SwitchMapCommand.Execute(null);
+                break;
             case "map":
                 _viewModel.ToggleMapCommand.Execute(null);
                 break;
@@ -1247,22 +1250,25 @@ public sealed class WebDisplayServer : IAsyncDisposable
       letter-spacing: 0;
       touch-action: manipulation;
     }
-    .arrow-label { color: #8ea5ad; font-size: 11px; font-weight: 600; }
-    .arrow-stack {
+    .half-label { color: #8ea5ad; font-size: 11px; font-weight: 600; }
+    .half-keys {
       display: flex;
       flex-direction: column;
       justify-content: center;
       margin: 0 4px;
     }
-    .arrow-stack button {
-      width: 22px;
-      height: 18px;
-      min-width: 22px;
-      min-height: 18px;
-      margin: 2px 1px;
+    .half-keys button {
+      width: 30px;
+      height: 20px;
+      min-width: 30px;
+      min-height: 20px;
+      margin: 1px;
       padding: 0;
-      font-size: 10px;
+      font-size: 13px;
     }
+    .half { display: flex; align-items: center; justify-content: center; }
+    /* Used in flight with a finger, so taller than the ones at the top. */
+    .half .half-keys button { height: 27px; min-height: 27px; }
     .fullscreen-controls button {
       width: 42px;
       min-width: 42px;
@@ -1308,7 +1314,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
       font-size: 10px;
     }
     @media (max-height: 620px) {
-      .left-controls button, .right-controls button { height: 32px; min-height: 32px; margin: 2px 3px; }
+      .left-controls > button, .right-controls > button { height: 32px; min-height: 32px; margin: 2px 3px; }
+      .half .half-keys button { height: 22px; min-height: 22px; }
       .side-tick { margin: 1px auto; }
     }
     @media (max-width: 720px) {
@@ -1339,16 +1346,16 @@ public sealed class WebDisplayServer : IAsyncDisposable
     <div class="top-controls">
       <button type="button" data-command="orientation" id="orientationBtn">N/HDG</button>
       <div class="tick"></div>
-      <span class="arrow-label">MAP</span>
-      <div class="arrow-stack">
-        <button type="button" data-command="map-opacity-up">&#x2191;</button>
-        <button type="button" data-command="map-opacity-down">&#x2193;</button>
+      <span class="half-label">MAP</span>
+      <div class="half-keys">
+        <button type="button" data-command="map-opacity-up">+</button>
+        <button type="button" data-command="map-opacity-down">&#x2212;</button>
       </div>
       <div class="tick"></div>
-      <span class="arrow-label">LBL</span>
-      <div class="arrow-stack">
-        <button type="button" data-command="map-overlay-opacity-up">&#x2191;</button>
-        <button type="button" data-command="map-overlay-opacity-down">&#x2193;</button>
+      <span class="half-label">LBL</span>
+      <div class="half-keys">
+        <button type="button" data-command="map-overlay-opacity-up">+</button>
+        <button type="button" data-command="map-overlay-opacity-down">&#x2212;</button>
       </div>
     </div>
     <div class="fullscreen-controls">
@@ -1356,13 +1363,21 @@ public sealed class WebDisplayServer : IAsyncDisposable
     </div>
     <div class="left-controls">
       <div class="side-tick"></div>
-      <button type="button" data-command="range-up">RNG +</button>
+      <div class="half">
+        <span class="half-label">RNG</span>
+        <div class="half-keys">
+          <button type="button" data-command="range-up">+</button>
+          <button type="button" data-command="range-down">&#x2212;</button>
+        </div>
+      </div>
       <div class="side-tick"></div>
-      <button type="button" data-command="range-down">RNG -</button>
-      <div class="side-tick"></div>
-      <button type="button" data-command="target-up">TGT +</button>
-      <div class="side-tick"></div>
-      <button type="button" data-command="target-down">TGT -</button>
+      <div class="half">
+        <span class="half-label">TGT</span>
+        <div class="half-keys">
+          <button type="button" data-command="target-up">+</button>
+          <button type="button" data-command="target-down">&#x2212;</button>
+        </div>
+      </div>
       <div class="side-tick"></div>
       <button type="button" data-command="labels" id="labelsBtn">LBL</button>
       <div class="side-tick"></div>
@@ -1375,9 +1390,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     </div>
     <div class="right-controls">
       <div class="side-tick"></div>
-      <button type="button" data-command="map" id="mapBtn">MAP</button>
-      <div class="side-tick"></div>
-      <button type="button" data-command="area" id="areaBtn">AREA</button>
+      <button type="button" data-command="map-switch" id="mapBtn">MAP</button>
       <div class="side-tick"></div>
       <button type="button" data-command="lara" id="laraBtn">LARA</button>
       <div class="side-tick"></div>
@@ -1446,7 +1459,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
       interceptBtn: document.getElementById('interceptBtn'),
       labelsBtn: document.getElementById('labelsBtn'),
       laraBtn: document.getElementById('laraBtn'),
-      areaBtn: document.getElementById('areaBtn'),
       atcBtn: document.getElementById('atcBtn'),
       kneepadBtn: document.getElementById('kneepadBtn'),
       kneepad: document.getElementById('kneepad'),
@@ -1566,7 +1578,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
         snapshot.outdated || (snapshot.showMapLayer ? mapError : '');
       fields.orientationBtn.classList.toggle('active', snapshot.orientation === 'HeadingUp');
       fields.orientationBtn.textContent = snapshot.orientation === 'HeadingUp' ? 'HDG-UP' : 'N-UP';
-      setToggle(fields.mapBtn, snapshot.showMapLayer, 'MAP');
+      setToggle(fields.mapBtn, snapshot.showMapLayer,
+        !snapshot.showMapLayer ? 'MAP OFF' : snapshot.showControlledAirspaceLayer ? 'MAP TAC' : 'MAP STD');
       setToggle(fields.declutterBtn, snapshot.declutter, 'DCLR');
       setToggle(fields.trailsBtn, snapshot.trailsEnabled, 'TRAIL');
       setToggle(fields.bullseyeBtn, snapshot.showBullseye, 'BE');
@@ -1574,7 +1587,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
       fields.interceptBtn.classList.toggle('selection-armed', !!snapshot.interceptSelectionArmed);
       setToggle(fields.labelsBtn, snapshot.labelMode !== 'Off', `LBL ${snapshot.labelMode || ''}`.trim());
       setToggle(fields.laraBtn, snapshot.showAirspaceBoundaries, 'LARA');
-      setToggle(fields.areaBtn, snapshot.showControlledAirspaceLayer, 'AREA');
       setToggle(fields.atcBtn, snapshot.showAtcSectors, 'ATC');
       updateAtcList();
       setToggle(fields.kneepadBtn, snapshot.kneepad?.show, 'KNEE');

@@ -74,13 +74,13 @@
             <Setter Property="BorderBrush" Value="#6F8792" />
             <Setter Property="BorderThickness" Value="1" />
         </Style>
-        <Style x:Key="MfdArrowButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="22" />
-            <Setter Property="Height" Value="18" />
+        <Style x:Key="MfdHalfButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="20" />
             <Setter Property="Margin" Value="2,1" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="FontFamily" Value="Consolas" />
-            <Setter Property="FontSize" Value="10" />
+            <Setter Property="FontSize" Value="13" />
             <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="Foreground" Value="#D9F2EC" />
             <Setter Property="Background" Value="#283843" />
@@ -212,14 +212,14 @@
                         <Border Style="{StaticResource MfdTickStyle}" />
                         <TextBlock Text="MAP" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
                         <StackPanel VerticalAlignment="Center" Margin="4,0">
-                            <Button Content="&#x2191;" ToolTip="Map: brighter" Command="{Binding IncreaseMapOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
-                            <Button Content="&#x2193;" ToolTip="Map: dimmer" Command="{Binding DecreaseMapOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
+                            <Button Content="+" ToolTip="Map: brighter" Command="{Binding IncreaseMapOpacityCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
+                            <Button Content="&#x2212;" ToolTip="Map: dimmer" Command="{Binding DecreaseMapOpacityCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
                         </StackPanel>
                         <Border Style="{StaticResource MfdTickStyle}" />
                         <TextBlock Text="LBL" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
                         <StackPanel VerticalAlignment="Center" Margin="4,0">
-                            <Button Content="&#x2191;" ToolTip="Label background: stronger" Command="{Binding IncreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
-                            <Button Content="&#x2193;" ToolTip="Label background: fainter" Command="{Binding DecreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
+                            <Button Content="+" ToolTip="Label background: stronger" Command="{Binding IncreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
+                            <Button Content="&#x2212;" ToolTip="Label background: fainter" Command="{Binding DecreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
                         </StackPanel>
                     </StackPanel>
                     <StackPanel Grid.Row="0"
@@ -279,13 +279,21 @@
                     <!-- Range and traffic. -->
                     <StackPanel Grid.Row="1" Grid.Column="0" VerticalAlignment="Center">
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <Button Content="RNG +" ToolTip="Range: see farther" Command="{Binding IncreaseRangeCommand}" Style="{StaticResource MfdSideButtonStyle}" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock Text="RNG" Width="24" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
+                            <StackPanel VerticalAlignment="Center">
+                                <Button Content="+" ToolTip="Range: see farther" Command="{Binding IncreaseRangeCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
+                                <Button Content="&#x2212;" ToolTip="Range: see closer" Command="{Binding DecreaseRangeCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
+                            </StackPanel>
+                        </StackPanel>
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <Button Content="RNG -" ToolTip="Range: see closer" Command="{Binding DecreaseRangeCommand}" Style="{StaticResource MfdSideButtonStyle}" />
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <Button Content="TGT +" ToolTip="Target symbols: larger" Command="{Binding IncreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdSideButtonStyle}" />
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <Button Content="TGT -" ToolTip="Target symbols: smaller" Command="{Binding DecreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdSideButtonStyle}" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock Text="TGT" Width="24" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
+                            <StackPanel VerticalAlignment="Center">
+                                <Button Content="+" ToolTip="Target symbols: larger" Command="{Binding IncreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
+                                <Button Content="&#x2212;" ToolTip="Target symbols: smaller" Command="{Binding DecreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
+                            </StackPanel>
+                        </StackPanel>
                         <Border Style="{StaticResource MfdSideTickStyle}" />
                         <Button Content="LBL" ToolTip="Labels: change how much is shown next to each target" Command="{Binding ToggleLabelsCommand}" Style="{StaticResource MfdSideButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
@@ -316,9 +324,7 @@
                     <!-- What the map shows. -->
                     <StackPanel Grid.Row="1" Grid.Column="2" VerticalAlignment="Center">
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="MAP" ToolTip="Show or hide the map" Command="{Binding ToggleMapCommand}" IsChecked="{Binding Settings.ShowMapLayer, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="AREA" ToolTip="Controlled airspace on the map" Command="{Binding ToggleControlledAirspaceCommand}" IsChecked="{Binding Settings.ShowControlledAirspaceLayer, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                        <ToggleButton Content="{Binding MapButtonText}" ToolTip="Map: switch between the standard map and the tactical map with controlled airspace" Command="{Binding SwitchMapCommand}" IsChecked="{Binding Settings.ShowMapLayer, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
                         <ToggleButton Content="LARA" ToolTip="Reserved military airspace from V-LARA" Command="{Binding ToggleAirspaceCommand}" IsChecked="{Binding Settings.ShowAirspaceBoundaries, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
@@ -505,9 +511,9 @@
                                             <TextBlock Text="MSFS uses bundled SimConnect. X-Plane 12 uses its local Web API (default http://localhost:8086/). Xplane Legacy requires XPUIPC in the simulator's Resources/plugins folder." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="SCOPE AND MAP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
-                                            <TextBlock Text="RNG + / RNG - change range. The four rings mark 25%, 50%, 75% and 100% of that range. N/HDG switches north-up and heading-up. MAP toggles the map." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="The buttons on the left are for range and traffic, the ones on the right choose what the map shows, the ones at the top change how it looks, and the ones at the bottom open windows. The MAP arrows change the brightness of the map and the LBL arrows the background of the labels. DCLR reduces clutter. TRAIL toggles target trails. TGT + / TGT - resize target symbols." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="LARA shows reserved military airspace: active reservations are filled in yellow, and upcoming ones have a dashed yellow outline and a start time. AREA switches the map to the controlled-airspace style. ATC colors the areas and airports that have open VATSIM ATC in blue, and opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. PIN keeps the window above other windows. FULL toggles fullscreen; Esc exits fullscreen." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
+                                            <TextBlock Text="RNG + and &#x2212; change range. The four rings mark 25%, 50%, 75% and 100% of that range. N/HDG switches north-up and heading-up. MAP switches between the standard map (STD) and the tactical map with controlled airspace (TAC). To hide the map, dim it with MAP &#x2212; at the top." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
+                                            <TextBlock Text="The buttons on the left are for range and traffic, the ones on the right choose what the map shows, the ones at the top change how it looks, and the ones at the bottom open windows. At the top, MAP + and &#x2212; change the brightness of the map, and LBL + and &#x2212; the background of the labels. DCLR reduces clutter. TRAIL toggles target trails. TGT + and &#x2212; resize target symbols." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
+                                            <TextBlock Text="LARA shows reserved military airspace: active reservations are filled in yellow, and upcoming ones have a dashed yellow outline and a start time. ATC colors the areas and airports that have open VATSIM ATC in blue, and opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. PIN keeps the window above other windows. FULL toggles fullscreen; Esc exits fullscreen." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="TRAFFIC AND LABELS" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Click a target to cycle its affiliation. Right-click a target or label to correct its callsign or to give it a name of your own. A name such as HAWK 1-4 means that the flight is known, but not which member the aircraft is. Drag a label to move it. Middle-click a target or label to hide or show its label. LBL cycles label detail." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />

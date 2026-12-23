@@ -161,6 +161,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         DecreaseTargetSymbolScaleCommand = CreateUiCommand(nameof(DecreaseTargetSymbolScaleCommand), () => AdjustTargetSymbolScale(-0.1));
         ToggleDeclutterCommand = CreateUiCommand(nameof(ToggleDeclutterCommand), ToggleDeclutter);
         ToggleMapCommand = CreateUiCommand(nameof(ToggleMapCommand), ToggleMap);
+        SwitchMapCommand = CreateUiCommand(nameof(SwitchMapCommand), SwitchMap);
         ToggleAirspaceCommand = CreateUiCommand(nameof(ToggleAirspaceCommand), ToggleAirspace);
         ToggleControlledAirspaceCommand = CreateUiCommand(nameof(ToggleControlledAirspaceCommand), ToggleControlledAirspace);
         ToggleAtcSectorsCommand = CreateUiCommand(nameof(ToggleAtcSectorsCommand), ToggleAtcSectors);
@@ -1016,6 +1017,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand DecreaseTargetSymbolScaleCommand { get; }
     public RelayCommand ToggleDeclutterCommand { get; }
     public RelayCommand ToggleMapCommand { get; }
+    public RelayCommand SwitchMapCommand { get; }
     public RelayCommand ToggleAirspaceCommand { get; }
     public RelayCommand ToggleControlledAirspaceCommand { get; }
     public RelayCommand ToggleAtcSectorsCommand { get; }
@@ -1271,7 +1273,19 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private void ToggleMap()
     {
         Settings.ShowMapLayer = !Settings.ShowMapLayer;
+        Raise(nameof(MapButtonText));
         Raise(nameof(Settings));
+    }
+
+    public string MapButtonText => !Settings.ShowMapLayer ? "MAP OFF" : Settings.ShowControlledAirspaceLayer ? "MAP TAC" : "MAP STD";
+
+    // The MAP button. A map hidden with the hotkey comes back first, so that a press always shows something.
+    private void SwitchMap()
+    {
+        if (Settings.ShowMapLayer)
+            ToggleControlledAirspace();
+        else
+            ToggleMap();
     }
 
     private void ToggleAirspace()
@@ -1347,6 +1361,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private void ToggleControlledAirspace()
     {
         Settings.ShowControlledAirspaceLayer = !Settings.ShowControlledAirspaceLayer;
+        Raise(nameof(MapButtonText));
         Raise(nameof(Settings));
     }
 

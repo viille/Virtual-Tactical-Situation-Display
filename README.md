@@ -51,23 +51,23 @@ Press `?` in the display for the in-app guide to setup, scope controls, traffic 
 The tablet has the same buttons in the same places, without `TAC`, `WEB`, `SET`, and `PIN`, which belong to the computer.
 
 **Left: range and traffic**
-- `RNG +` / `RNG -`: see farther or closer
-- `TGT +` / `TGT -`: larger or smaller target symbols
+- `RNG` + and −: see farther or closer
+- `TGT` + and −: larger or smaller target symbols
 - `LBL`: change how much is shown next to each target
 - `TRAIL`: show or hide trails
 - `DCLR`: show only the nearest traffic
 - `INT`: select or clear an intercept target
 
 **Right: what the map shows**
-- `MAP`: the map itself
-- `AREA`: controlled airspace
+- `MAP`: switch between the standard map (`STD`) and the tactical map with controlled airspace (`TAC`)
 - `LARA`: reserved military airspace from V-LARA. Active reservations are filled in yellow, and upcoming ones have a dashed yellow outline
 - `ATC`: open VATSIM ATC and its frequencies
 - `BE`: bullseye
 
 **Top: how it looks**
 - `N/HDG`: north up or your heading up
-- `MAP` and `LBL` arrows: brightness of the map and background of the labels
+- `MAP` + and −: brightness of the map, down to hidden
+- `LBL` + and −: background of the labels
 
 **Bottom: windows**
 - `KNEE`: kneepad
@@ -148,7 +148,7 @@ In planned order:
 - [ ] practice mode with a simulated tanker or receiver, for training either role without another pilot
 - [ ] first-start guide in three steps: simulator, sign-in, and connection test
 - [ ] ready-for-flight list: simulator, VATSIM callsign, TacticalLink, AAR bridge, and tablet, each with a link to the fix
-- [ ] push numbers for the open ATC frequencies around the aircraft on TacticalLink, anywhere in the world, given out by the server so that everyone in the group has the same ones and a flight can call "push 4" instead of a frequency
+- [ ] push numbers for the open ATC frequencies around the aircraft on TacticalLink, anywhere in the world, given out by the server so that everyone in the group has the same ones and a flight can call "push 4" instead of a frequency; ATIS is listed without a number
 - [ ] basic mode with only the most important buttons
 
 ### 0.18: shared tactical picture
