@@ -1279,13 +1279,25 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     public string MapButtonText => !Settings.ShowMapLayer ? "MAP OFF" : Settings.ShowControlledAirspaceLayer ? "MAP TAC" : "MAP STD";
 
-    // The MAP button. A map hidden with the hotkey comes back first, so that a press always shows something.
+    // The MAP button goes around standard, tactical, and off.
     private void SwitchMap()
     {
-        if (Settings.ShowMapLayer)
-            ToggleControlledAirspace();
+        if (!Settings.ShowMapLayer)
+        {
+            Settings.ShowControlledAirspaceLayer = false;
+            Settings.ShowMapLayer = true;
+        }
+        else if (!Settings.ShowControlledAirspaceLayer)
+        {
+            Settings.ShowControlledAirspaceLayer = true;
+        }
         else
-            ToggleMap();
+        {
+            Settings.ShowMapLayer = false;
+        }
+
+        Raise(nameof(MapButtonText));
+        Raise(nameof(Settings));
     }
 
     private void ToggleAirspace()

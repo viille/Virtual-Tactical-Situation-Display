@@ -59,7 +59,7 @@ The tablet has the same buttons in the same places, without `TAC`, `WEB`, `SET`,
 - `INT`: select or clear an intercept target
 
 **Right: what the map shows**
-- `MAP`: switch between the standard map (`STD`) and the tactical map with controlled airspace (`TAC`)
+- `MAP`: standard map (`STD`), tactical map with controlled airspace (`TAC`), or no map (`OFF`)
 - `LARA`: reserved military airspace from V-LARA. Active reservations are filled in yellow, and upcoming ones have a dashed yellow outline
 - `ATC`: open VATSIM ATC and its frequencies
 - `BE`: bullseye
@@ -73,8 +73,12 @@ The tablet has the same buttons in the same places, without `TAC`, `WEB`, `SET`,
 - `KNEE`: kneepad
 - `TAC`: TacticalLink and refueling; Connect starts location sharing and Disconnect stops it
 - `WEB`: start or stop the tablet display
-- `SET`: settings
 - `PIN`: keep the window on top
+
+**Top right corner**
+- `SET`: settings
+- `FULL`: fullscreen
+- `?`: help
 
 Click a target to cycle its affiliation. Right click a target or label to correct its callsign or to give it a name of your own. A name such as `HAWK 1-4` means that the flight is known, but not which member the aircraft is. Drag a label to move it. Middle click a target or label to hide or show that label.
 

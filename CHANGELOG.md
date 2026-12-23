@@ -35,7 +35,7 @@
 - AAR server: DISCONNECT with a fuel portion under way enters `Disconnecting` and completes on both acknowledgements or after 5 s. Reaching the tanker reserve or a full receiver returns to `Contact` with `TRANSFER_STOPPED` and a reason, 10 kg before the limit.
 - Shorten airspace labels, always include the altitude block, and skip upcoming labels that would overlap (`AirspaceLabel`). Draw upcoming reservations in the reservation yellow, dashed and without fill.
 - Group the display buttons by purpose, in the same order on the desktop and the tablet. Raised ridges separate the buttons, as on the real bezel. `RNG` and `TGT` are rocker keys of the same size as the other side keys, and the `MAP` and `LBL` keys at the top use the same signs. `SET` moved from the bottom row to the window buttons.
-- Combine `MAP` and `AREA` into one button that switches the map style. The hotkeys still show and hide the map and switch the style.
+- Combine `MAP` and `AREA` into one button that goes around standard, tactical, and off. The hotkeys still show and hide the map and switch the style.
 - Show the full release notes in a scrolling update window (`UpdateDialog`) instead of the first 1500 characters in a message box.
 - Write times and ranges on the scope with `:` and `.` in every Windows language (`14:30Z`, `19.5`), as on the tablet. Keep the window buttons at the window edge when the ATC list is open.
 - Keep technical changes in this file and the published release notes in `docs/release-notes`. Releases fail without notes for the version.
