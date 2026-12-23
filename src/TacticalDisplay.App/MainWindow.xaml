@@ -87,6 +87,11 @@
             <Setter Property="BorderBrush" Value="#617480" />
             <Setter Property="BorderThickness" Value="1" />
         </Style>
+        <Style x:Key="MfdSideHalfButtonStyle" TargetType="Button" BasedOn="{StaticResource MfdHalfButtonStyle}">
+            <Setter Property="Width" Value="29" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Margin" Value="1,2" />
+        </Style>
         <Style x:Key="MfdWindowButtonStyle" TargetType="Button">
             <Setter Property="Width" Value="26" />
             <Setter Property="Height" Value="22" />
@@ -279,19 +284,19 @@
                     <!-- Range and traffic. -->
                     <StackPanel Grid.Row="1" Grid.Column="0" VerticalAlignment="Center">
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <TextBlock Text="RNG" Width="24" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
-                            <StackPanel VerticalAlignment="Center">
-                                <Button Content="+" ToolTip="Range: see farther" Command="{Binding IncreaseRangeCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
-                                <Button Content="&#x2212;" ToolTip="Range: see closer" Command="{Binding DecreaseRangeCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="RNG" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="&#x2212;" ToolTip="Range: see closer" Command="{Binding DecreaseRangeCommand}" Style="{StaticResource MfdSideHalfButtonStyle}" />
+                                <Button Content="+" ToolTip="Range: see farther" Command="{Binding IncreaseRangeCommand}" Style="{StaticResource MfdSideHalfButtonStyle}" />
                             </StackPanel>
                         </StackPanel>
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <TextBlock Text="TGT" Width="24" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
-                            <StackPanel VerticalAlignment="Center">
-                                <Button Content="+" ToolTip="Target symbols: larger" Command="{Binding IncreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
-                                <Button Content="&#x2212;" ToolTip="Target symbols: smaller" Command="{Binding DecreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="TGT" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="&#x2212;" ToolTip="Target symbols: smaller" Command="{Binding DecreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdSideHalfButtonStyle}" />
+                                <Button Content="+" ToolTip="Target symbols: larger" Command="{Binding IncreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdSideHalfButtonStyle}" />
                             </StackPanel>
                         </StackPanel>
                         <Border Style="{StaticResource MfdSideTickStyle}" />
