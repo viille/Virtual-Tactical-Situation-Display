@@ -45,6 +45,7 @@ public sealed class TacticalDisplaySettings
     public bool ShowAirspaceBoundaries { get; set; } = true;
     public bool ShowControlledAirspaceLayer { get; set; }
     public bool ShowAtcSectors { get; set; }
+    public bool AtcListCollapsed { get; set; }
     public bool ShowOnlyActiveAirspaceBoundaries { get; set; } = true;
     public bool ShowUpcomingAirspaceBookings { get; set; }
     public double AirspaceOpacity { get; set; } = 1.0;

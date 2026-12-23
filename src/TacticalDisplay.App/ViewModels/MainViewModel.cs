@@ -52,10 +52,12 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private IReadOnlyList<AtcSector> _openAtcSectors = [];
     private IReadOnlyList<AtcSector> _atcSectors = [];
     private (IReadOnlyList<AtcSector> Source, double LatitudeDeg, double LongitudeDeg, int RangeNm)? _atcLayout;
-    private string _ownAtcText = string.Empty;
+    private IReadOnlyList<AtcListGroup> _atcList = [];
+    private string _atcListNote = string.Empty;
     private string _atcText = "ATC: off";
     private DateTimeOffset _atcRequestedAt = DateTimeOffset.MinValue;
     private bool _atcLoading;
+    private bool _atcFailed;
     private readonly CancellationTokenSource _runCts = new();
     private TacticalPicture? _picture;
     private IReadOnlyList<AirspaceArea> _airspaces = [];
@@ -296,11 +298,32 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         private set => SetField(ref _atcSectors, value);
     }
 
-    /// <summary>The open positions whose sector the ownship is in, one on each line.</summary>
-    public string OwnAtcText
+    /// <summary>The open frequencies nearby, in the panel beside the scope.</summary>
+    public IReadOnlyList<AtcListGroup> AtcList
     {
-        get => _ownAtcText;
-        private set => SetField(ref _ownAtcText, value);
+        get => _atcList;
+        private set => SetField(ref _atcList, value);
+    }
+
+    /// <summary>Tells why the list is empty. Without it, a failed download would look like no open ATC.</summary>
+    public string AtcListNote
+    {
+        get => _atcListNote;
+        private set => SetField(ref _atcListNote, value);
+    }
+
+    public string UnicomText => VatsimAtcService.Unicom;
+    public bool ShowAtcPanel => Settings.ShowAtcSectors;
+    public bool AtcListExpanded
+    {
+        get => !Settings.AtcListCollapsed;
+        set
+        {
+            if (Settings.AtcListCollapsed == !value) return;
+            Settings.AtcListCollapsed = !value;
+            SaveSettings();
+            Raise(nameof(AtcListExpanded));
+        }
     }
 
     public string AtcToolTipText => $"Open VATSIM ATC positions and their frequencies\n{AtcText}";
@@ -1320,6 +1343,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private void ToggleAtcSectors()
     {
         Settings.ShowAtcSectors = !Settings.ShowAtcSectors;
+        Raise(nameof(ShowAtcPanel));
         Raise(nameof(Settings));
         UpdateAtcSectors();
     }
@@ -1333,7 +1357,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             _atcLayout = null;
             _atcRequestedAt = DateTimeOffset.MinValue;
             if (AtcSectors.Count > 0) AtcSectors = [];
-            OwnAtcText = string.Empty;
+            SetAtcList([]);
             AtcText = "ATC: off";
             return;
         }
@@ -1349,18 +1373,30 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             if (AtcSectors.Count > 0) AtcSectors = [];
             _atcLayout = null;
-            OwnAtcText = string.Empty;
+            SetAtcList([]);
+            AtcListNote = "Waiting for own position";
             return;
         }
 
-        OwnAtcText = string.Join("\n", AtcSectorLayout.FindPositionsAt(_openAtcSectors, ownship.LatitudeDeg, ownship.LongitudeDeg)
-            .Take(4).Select(position => position.Label).Append(VatsimAtcService.Unicom));
+        SetAtcList(AtcSectorLayout.List(_openAtcSectors, ownship.LatitudeDeg, ownship.LongitudeDeg, Settings.SelectedRangeNm));
+        AtcListNote = AtcList.Count > 0 ? string.Empty :
+            _atcFailed ? "VATSIM data unavailable" :
+            _atcLoading && _openAtcSectors.Count == 0 ? "Loading" : "No open ATC in range";
         // The cut sectors reach well past the scope, so a new cut is needed only after flying a part of the range.
         if (_atcLayout is { } layout && ReferenceEquals(layout.Source, _openAtcSectors) && layout.RangeNm == Settings.SelectedRangeNm &&
             GeoMath.DistanceNm(layout.LatitudeDeg, layout.LongitudeDeg, ownship.LatitudeDeg, ownship.LongitudeDeg) < layout.RangeNm * 0.1)
             return;
         _atcLayout = (_openAtcSectors, ownship.LatitudeDeg, ownship.LongitudeDeg, Settings.SelectedRangeNm);
         AtcSectors = AtcSectorLayout.Arrange(_openAtcSectors, ownship.LatitudeDeg, ownship.LongitudeDeg, Settings.SelectedRangeNm);
+    }
+
+    private void SetAtcList(IReadOnlyList<AtcListGroup> list)
+    {
+        // Replacing an equal list every two seconds would rebuild the panel for nothing.
+        if (Describe(list) != Describe(AtcList)) AtcList = list;
+
+        static string Describe(IReadOnlyList<AtcListGroup> groups) =>
+            string.Join("\n", groups.Select(group => $"{group.Title}|{string.Join("|", group.Positions.Select(position => position.Label))}"));
     }
 
     private async Task LoadAtcAsync()
@@ -1389,6 +1425,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
         if (!Settings.ShowAtcSectors) return;
         _openAtcSectors = overview.Sectors;
+        _atcFailed = failed;
         var placed = overview.Sectors.SelectMany(sector => sector.Positions).DistinctBy(position => position.Callsign).Count();
         AtcText = failed ? "ATC: unavailable, trying again" :
             $"ATC: {placed} open positions" + (overview.Unplaced.Count == 0 ? string.Empty :

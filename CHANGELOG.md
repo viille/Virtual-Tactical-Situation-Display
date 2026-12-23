@@ -3,7 +3,7 @@
 ## 0.16.4-rc.4 (Unreleased)
 - Explain every button on the main display with a tooltip, and start the help with the target symbols and colors.
 - Mark demo traffic clearly on the scope and tablet, and tell in plain words what to do when the simulator is not connected. The MSFS diagnostics open only when MSFS has been running for 90 seconds without a connection.
-- Add an ATC overlay on the scope and tablet with every open VATSIM position and its frequency: center sectors, approach, tower, ground, clearance delivery, and ATIS. It names the sector you are in and UNICOM, and is off by default.
+- Add an `ATC` button on the scope and tablet. It colors the sectors and airports that have open VATSIM ATC, and lists every open position nearby with its frequency, and UNICOM, in a panel that can be folded. Off by default.
 - Refuse to add fuel in MSFS when a tank is already full. Bridges up to 1.1.9 write such a tank as empty. The bridge source is fixed as 1.1.10, but the embedded package must still be rebuilt with the MSFS SDK.
 - Do not count engine fuel burn as transferred AAR fuel, and always report fuel that was added when a transfer is cancelled during verification.
 - Keep the agreed AAR flow rate when a fuel write takes longer than a second, compensate for clock differences between the aircraft, and tolerate one missed fuel reading.

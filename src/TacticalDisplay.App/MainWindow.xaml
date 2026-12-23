@@ -328,7 +328,6 @@
                                                            Settings="{Binding Settings}"
                                                            Airspaces="{Binding Airspaces}"
                                                            AtcSectors="{Binding AtcSectors}"
-                                                           OwnAtcText="{Binding OwnAtcText}"
                                                            InterceptTargetId="{Binding InterceptTargetId}"
                                                            InterceptSelectionArmed="{Binding InterceptSelectionArmed}"
                                                            TargetLabelBackgroundOpacity="{Binding Settings.MapLabelBackgroundOpacity}"
@@ -345,6 +344,64 @@
                                            FontSize="14"
                                            FontWeight="SemiBold"
                                            Foreground="#9AFAD7" />
+                            </Border>
+                            <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,8" Width="196" MaxHeight="380"
+                                    Background="#D0071015" BorderBrush="#4C7DA8" BorderThickness="1"
+                                    Visibility="{Binding ShowAtcPanel, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Top" IsChecked="{Binding AtcListExpanded, Mode=TwoWay}" Cursor="Hand"
+                                              ToolTip="Show or hide the frequency list">
+                                        <CheckBox.Template>
+                                            <ControlTemplate TargetType="CheckBox">
+                                                <DockPanel Background="#283843">
+                                                    <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Text="&#x25B8;" Margin="6,4" Foreground="#78BEFF" />
+                                                    <TextBlock Text="ATC" Margin="8,4" FontFamily="Consolas" FontWeight="Bold" Foreground="#78BEFF" />
+                                                </DockPanel>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsChecked" Value="True">
+                                                        <Setter TargetName="Arrow" Property="Text" Value="&#x25BE;" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </CheckBox.Template>
+                                    </CheckBox>
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                                  Visibility="{Binding AtcListExpanded, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <StackPanel Margin="8,4,6,6" TextElement.FontFamily="Consolas" TextElement.FontSize="12">
+                                            <TextBlock Text="{Binding UnicomText}" FontWeight="SemiBold" Foreground="#D9F2EC" />
+                                            <TextBlock Text="{Binding AtcListNote}" TextWrapping="Wrap" Foreground="#8EA5AD">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <Trigger Property="Text" Value="">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                            </Trigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <ItemsControl ItemsSource="{Binding AtcList}" Focusable="False">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Margin="0,6,0,0">
+                                                            <TextBlock Text="{Binding Title}" FontWeight="Bold" Foreground="#78BEFF" />
+                                                            <ItemsControl ItemsSource="{Binding Positions}" Focusable="False">
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate>
+                                                                        <DockPanel>
+                                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Frequency}" FontWeight="SemiBold" Foreground="#D9F2EC" />
+                                                                            <TextBlock Text="{Binding Callsign}" TextTrimming="CharacterEllipsis" Foreground="#B5CBD3" Margin="0,0,6,0" />
+                                                                        </DockPanel>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </DockPanel>
                             </Border>
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,14" IsHitTestVisible="False">
                                 <Border Background="#D0071015" BorderBrush="#F0C060" BorderThickness="1" Padding="12,5"
@@ -430,7 +487,7 @@
                                             <TextBlock Text="SCOPE AND MAP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="RNG + / RNG - change range. The four rings mark 25%, 50%, 75% and 100% of that range. N/HDG switches north-up and heading-up. MAP toggles the map." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="Top arrows change map opacity; bottom arrows change overlay and label-background opacity. DCLR reduces clutter. TRAIL toggles target trails. TGT + / TGT - resize target symbols." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="LARA shows active V-LARA boundaries. AREA switches the map to the controlled-airspace style. ATC shows every open VATSIM position with its frequency, from ATIS and clearance delivery to center; ranges over 80 NM show only which airport positions are open. The lower left corner names the sector you are in and UNICOM. PIN keeps the window above other windows. FULL toggles fullscreen; Esc exits fullscreen." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
+                                            <TextBlock Text="LARA shows active V-LARA boundaries. AREA switches the map to the controlled-airspace style. ATC colors the areas and airports that have open VATSIM ATC in blue, and opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. PIN keeps the window above other windows. FULL toggles fullscreen; Esc exits fullscreen." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="TRAFFIC AND LABELS" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Click a target to cycle its affiliation. Right-click a target or label to rename it. Drag a label to move it. Middle-click a target or label to hide or show its label. LBL cycles label detail." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
@@ -1352,7 +1409,7 @@
                                     <GroupBox Header="VATSIM ATC" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
                                         <StackPanel>
                                             <TextBlock Text="{Binding AtcText}" Foreground="#9AFAD7" TextWrapping="Wrap" />
-                                            <TextBlock Text="ATC on the display shows all open positions: center sectors with their boundaries, and other positions at their airport. A sector is drawn from the controller's callsign, so it can differ from the area the controller really covers. Altitude limits are not shown."
+                                            <TextBlock Text="ATC colors the sectors and airports with open ATC, and lists their frequencies beside the scope. A sector is drawn from the controller's callsign, so it can differ from the area the controller really covers. Altitude limits are not shown."
                                                        Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,4,0,0" />
                                             <TextBlock Text="Sector boundaries: VAT-Spy Data Project, CC BY-SA 4.0"
                                                        Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,4,0,0" />

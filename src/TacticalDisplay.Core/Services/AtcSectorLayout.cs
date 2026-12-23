@@ -2,14 +2,12 @@ using TacticalDisplay.Core.Models;
 
 namespace TacticalDisplay.Core.Services;
 
-/// <summary>Cuts sectors to the area around the ownship, so that large regions stay cheap to draw and get a label that is in view.</summary>
+/// <summary>Cuts sectors to the area around the ownship, so that large regions stay cheap to draw, and lists the frequencies nearby.</summary>
 public static class AtcSectorLayout
 {
     // Wider than the scope, so that the cut edges stay outside a wide window.
     private const double DrawnRanges = 4;
-    private const double LabelRanges = 0.75;
-    // Farther out, the airports are so close to each other that their frequencies would cover the traffic.
-    private const double AirportFrequencyRangeNm = 80;
+    private const int MaxListedAirports = 30;
 
     public static IReadOnlyList<AtcSector> Arrange(IReadOnlyList<AtcSector> sectors, double latitudeDeg, double longitudeDeg, double rangeNm)
     {
@@ -19,34 +17,40 @@ public static class AtcSectorLayout
         {
             if (sector.Polygons.Count == 0)
             {
-                if (sector.LabelPosition is { } position && frame.ToLocal(position) is var (x, y) && System.Math.Sqrt(x * x + y * y) <= rangeNm)
-                    arranged.Add(rangeNm > AirportFrequencyRangeNm ? sector with { Lines = [Summarize(sector)] } : sector);
+                if (sector.Location is { } location && frame.DistanceNm(location) <= rangeNm) arranged.Add(sector);
                 continue;
             }
 
-            var local = sector.Polygons.Select(polygon => frame.ToLocal(polygon.Exterior)).ToArray();
-            var polygons = local.Select(points => Clip(points, rangeNm * DrawnRanges))
+            var polygons = sector.Polygons.Select(polygon => Clip(frame.ToLocal(polygon.Exterior), rangeNm * DrawnRanges))
                 .Where(points => points.Count >= 3)
                 .Select(points => new AirspacePolygon(points.Select(frame.ToGeographic).ToArray()))
                 .ToArray();
-            if (polygons.Length == 0) continue;
-
-            // The middle of the visible part. A sector around the ownship is named separately, so its label must not cover the ownship.
-            var visible = local.Select(points => Clip(points, rangeNm * LabelRanges)).Where(points => points.Count >= 3)
-                .Select(points => (Points: points, Area: Area(points))).OrderByDescending(item => item.Area).FirstOrDefault();
-            AirspaceCoordinate? label = null;
-            if (visible.Points is not null && visible.Area > 0)
-            {
-                var center = Centroid(visible.Points);
-                if (System.Math.Sqrt(center.X * center.X + center.Y * center.Y) > rangeNm * 0.15) label = frame.ToGeographic(center);
-            }
-            arranged.Add(sector with { Polygons = polygons, LabelPosition = label });
+            if (polygons.Length > 0) arranged.Add(sector with { Polygons = polygons });
         }
         return arranged;
     }
 
-    private static string Summarize(AtcSector airport) =>
-        $"{airport.Id} {string.Join(' ', airport.Positions.Select(position => position.Station).Distinct())}";
+    /// <summary>The own sector first, then the airports in range from the nearest, then the other sectors in range.</summary>
+    public static IReadOnlyList<AtcListGroup> List(IReadOnlyList<AtcSector> sectors, double latitudeDeg, double longitudeDeg, double rangeNm)
+    {
+        var frame = new LocalFrame(latitudeDeg, longitudeDeg);
+        var own = FindPositionsAt(sectors, latitudeDeg, longitudeDeg);
+        var others = sectors.Where(sector => sector.Polygons.Any(polygon => Clip(frame.ToLocal(polygon.Exterior), rangeNm).Count >= 3))
+            .SelectMany(sector => sector.Positions)
+            .DistinctBy(position => position.Callsign)
+            .Except(own)
+            .ToArray();
+        var groups = new List<AtcListGroup>();
+        if (own.Count > 0) groups.Add(new("YOUR SECTOR", own));
+        groups.AddRange(sectors.Where(sector => sector.Polygons.Count == 0 && sector.Location is not null)
+            .Select(sector => (Sector: sector, Distance: frame.DistanceNm(sector.Location!)))
+            .Where(item => item.Distance <= rangeNm)
+            .OrderBy(item => item.Distance)
+            .Take(MaxListedAirports)
+            .Select(item => new AtcListGroup($"{item.Sector.Id} {item.Distance:0} NM", item.Sector.Positions)));
+        if (others.Length > 0) groups.Add(new("OTHER SECTORS", others));
+        return groups;
+    }
 
     /// <summary>Positions whose sector the ownship is in. Altitude limits are not part of the data.</summary>
     public static IReadOnlyList<AtcPosition> FindPositionsAt(IReadOnlyList<AtcSector> sectors, double latitudeDeg, double longitudeDeg)
@@ -95,28 +99,6 @@ public static class AtcSectorLayout
         return result;
     }
 
-    private static double Area(IReadOnlyList<(double X, double Y)> points) => System.Math.Abs(SignedArea(points));
-
-    private static double SignedArea(IReadOnlyList<(double X, double Y)> points)
-    {
-        double sum = 0;
-        for (int i = 0, j = points.Count - 1; i < points.Count; j = i++) sum += points[j].X * points[i].Y - points[i].X * points[j].Y;
-        return sum / 2;
-    }
-
-    private static (double X, double Y) Centroid(IReadOnlyList<(double X, double Y)> points)
-    {
-        double x = 0, y = 0;
-        for (int i = 0, j = points.Count - 1; i < points.Count; j = i++)
-        {
-            var cross = points[j].X * points[i].Y - points[i].X * points[j].Y;
-            x += (points[j].X + points[i].X) * cross;
-            y += (points[j].Y + points[i].Y) * cross;
-        }
-        var scale = 6 * SignedArea(points);
-        return (x / scale, y / scale);
-    }
-
     /// <summary>Flat coordinates in nautical miles around the ownship. Converting back uses the same scale, so points do not move.</summary>
     private readonly record struct LocalFrame(double LatitudeDeg, double LongitudeDeg)
     {
@@ -124,6 +106,12 @@ public static class AtcSectorLayout
 
         public (double X, double Y) ToLocal(AirspaceCoordinate point) =>
             (WrapLongitude(point.LongitudeDeg - LongitudeDeg) * LongitudeScale, (point.LatitudeDeg - LatitudeDeg) * 60);
+
+        public double DistanceNm(AirspaceCoordinate point)
+        {
+            var (x, y) = ToLocal(point);
+            return System.Math.Sqrt(x * x + y * y);
+        }
 
         /// <summary>Follows the ring from point to point, so that one crossing the 180th meridian stays in one piece.</summary>
         public IReadOnlyList<(double X, double Y)> ToLocal(IReadOnlyList<AirspaceCoordinate> ring)

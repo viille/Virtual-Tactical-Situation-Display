@@ -64,14 +64,16 @@ public sealed class TacticalScopeControl : FrameworkElement
         typeof(TacticalScopeControl),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
-    public static readonly DependencyProperty OwnAtcTextProperty = DependencyProperty.Register(
-        nameof(OwnAtcText),
-        typeof(string),
-        typeof(TacticalScopeControl),
-        new FrameworkPropertyMetadata(string.Empty, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    private static readonly Color AtcColor = Color.FromRgb(120, 190, 255);
+    private static readonly Brush AtcSectorBrush = CreateFrozenBrush(Color.FromArgb(26, 120, 190, 255));
+    private static readonly Brush AtcAirportBrush = CreateFrozenBrush(Color.FromRgb(120, 190, 255));
     private static readonly Pen AtcSectorPen = CreateFrozenPen(Color.FromArgb(170, 120, 190, 255), 1.1);
+
+    private static Brush CreateFrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
 
     private static Pen CreateFrozenPen(Color color, double thickness)
     {
@@ -130,12 +132,6 @@ public sealed class TacticalScopeControl : FrameworkElement
     {
         get => (IReadOnlyList<AtcSector>?)GetValue(AtcSectorsProperty);
         set => SetValue(AtcSectorsProperty, value);
-    }
-
-    public string? OwnAtcText
-    {
-        get => (string?)GetValue(OwnAtcTextProperty);
-        set => SetValue(OwnAtcTextProperty, value);
     }
 
     public string? InterceptTargetId
@@ -449,30 +445,15 @@ public sealed class TacticalScopeControl : FrameworkElement
                 foreach (var polygon in sector.Polygons)
                 {
                     var projected = ProjectAirspacePolygon(polygon, center, radius, ownshipHeadingDeg);
-                    if (projected.Count >= 3 && IntersectsViewport(projected)) dc.DrawGeometry(null, AtcSectorPen, BuildAirspaceGeometry(projected));
+                    if (projected.Count >= 3 && IntersectsViewport(projected)) dc.DrawGeometry(AtcSectorBrush, AtcSectorPen, BuildAirspaceGeometry(projected));
                 }
 
-                if (sector.LabelPosition is not { } position) continue;
+                if (sector.Location is not { } position) continue;
                 var point = ScopeProjection.ProjectGeographicToScope(center.X, center.Y, radius, Picture.Ownship.LatitudeDeg, Picture.Ownship.LongitudeDeg,
                     position.LatitudeDeg, position.LongitudeDeg, Settings.SelectedRangeNm, ownshipHeadingDeg,
                     Settings.OrientationMode == ScopeOrientationMode.HeadingUp, clampToRange: false);
-                var y = point.y;
-                if (sector.Polygons.Count == 0)
-                {
-                    dc.DrawEllipse(null, AtcSectorPen, new Point(point.x, point.y), 4, 4);
-                    y += 13;
-                }
-                foreach (var line in sector.Lines)
-                {
-                    DrawCenteredHaloText(dc, line, point.x, y, AtcColor, 11, FontWeights.SemiBold);
-                    y += 14;
-                }
+                dc.DrawEllipse(AtcAirportBrush, null, new Point(point.x, point.y), 4.5, 4.5);
             }
-
-            if (string.IsNullOrEmpty(OwnAtcText)) return;
-            var lines = OwnAtcText.Split('\n');
-            for (var i = 0; i < lines.Length; i++)
-                DrawBackedText(dc, lines[i], 12, RenderSize.Height - 12 - 18 * (lines.Length - i), AtcColor, 13, FontWeights.SemiBold, 1);
         }
         finally
         {

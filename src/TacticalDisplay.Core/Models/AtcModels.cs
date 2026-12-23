@@ -12,11 +12,10 @@ public sealed record AtcSector(
     string Id,
     IReadOnlyList<AtcPosition> Positions,
     IReadOnlyList<AirspacePolygon> Polygons,
-    AirspaceCoordinate? LabelPosition)
-{
-    /// <summary>The text on the scope, one item per line.</summary>
-    public IReadOnlyList<string> Lines { get; init; } = Positions.Select(position => position.Label).ToArray();
-}
+    AirspaceCoordinate? Location);
+
+/// <summary>One heading of the frequency list with its positions.</summary>
+public sealed record AtcListGroup(string Title, IReadOnlyList<AtcPosition> Positions);
 
 /// <param name="Unplaced">Open positions whose location is not known.</param>
 public sealed record AtcOverview(IReadOnlyList<AtcSector> Sectors, IReadOnlyList<AtcPosition> Unplaced);

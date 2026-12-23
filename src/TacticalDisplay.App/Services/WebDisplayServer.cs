@@ -569,7 +569,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
             DemoBanner = _viewModel.IsDemo ? _viewModel.DemoBannerText : "",
             ShowAtcSectors = settings.ShowAtcSectors,
             AtcSectors = _viewModel.AtcSectors,
-            OwnAtc = _viewModel.OwnAtcText
+            AtcList = _viewModel.AtcList,
+            AtcListNote = _viewModel.AtcListNote,
+            Unicom = _viewModel.UnicomText
         }, airspaceRequest, imagePath);
     }
 
@@ -918,7 +920,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
         public bool ShowAtcSectors { get; init; }
         public IReadOnlyList<AtcSector>? AtcSectors { get; init; } = [];
         public string AtcVersion { get; init; } = "";
-        public string OwnAtc { get; init; } = "";
+        public IReadOnlyList<AtcListGroup> AtcList { get; init; } = [];
+        public string AtcListNote { get; init; } = "";
+        public string Unicom { get; init; } = "";
 
         public static WebSnapshot Unavailable(string status) =>
             new(
@@ -1156,6 +1160,34 @@ public sealed class WebDisplayServer : IAsyncDisposable
       touch-action: none;
       background: transparent;
     }
+    .atc-panel {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      z-index: 4;
+      width: 196px;
+      max-width: 45%;
+      max-height: min(380px, calc(100% - 16px));
+      overflow-y: auto;
+      border: 1px solid #4c7da8;
+      background: rgba(7,16,21,0.82);
+      color: #b5cbd3;
+      font-size: 12px;
+    }
+    .atc-panel summary {
+      position: sticky;
+      top: 0;
+      padding: 8px;
+      background: #283843;
+      color: #78beff;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #atcList { padding: 4px 8px 8px; }
+    .atc-unicom, .atc-row span:last-child { color: #d9f2ec; font-weight: 600; }
+    .atc-note { color: #8ea5ad; }
+    .atc-title { margin-top: 6px; color: #78beff; font-weight: 700; }
+    .atc-row { display: flex; justify-content: space-between; gap: 6px; }
     .kneepad {
       position: absolute;
       inset: 0;
@@ -1363,6 +1395,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     <div class="display-surface">
       <div id="map"></div>
       <canvas id="scope"></canvas>
+      <details id="atcPanel" class="atc-panel" open hidden><summary>ATC</summary><div id="atcList"></div></details>
       <div id="kneepad" class="kneepad">
         <div class="kneepad-header">
           <span id="kneepadPageLabel">Page 1/1</span>
@@ -1525,6 +1558,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       setToggle(fields.laraBtn, snapshot.showAirspaceBoundaries, 'LARA');
       setToggle(fields.areaBtn, snapshot.showControlledAirspaceLayer, 'AREA');
       setToggle(fields.atcBtn, snapshot.showAtcSectors, 'ATC');
+      updateAtcList();
       setToggle(fields.kneepadBtn, snapshot.kneepad?.show, 'KNEE');
       updateKneepad();
       updateMap();
@@ -1970,44 +2004,47 @@ public sealed class WebDisplayServer : IAsyncDisposable
       ctx.strokeStyle = 'rgba(120,190,255,0.67)';
       ctx.lineWidth = 1.1;
       for (const sector of snapshot.atcSectors || []) {
+        ctx.fillStyle = 'rgba(120,190,255,0.1)';
         for (const polygon of sector.polygons || []) {
           const points = projectAirspacePolygon(polygon, center, radius);
           if (points.length < 3 || !intersectsViewport(points)) continue;
           ctx.beginPath();
           points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
           ctx.closePath();
+          ctx.fill();
           ctx.stroke();
         }
-        if (!sector.labelPosition) continue;
-        const point = projectGeo(sector.labelPosition.latitudeDeg, sector.labelPosition.longitudeDeg, center, radius, false);
-        let y = point.y;
-        if (!sector.polygons?.length) {
-          ctx.beginPath();
-          ctx.arc(point.x, point.y, 4, 0, Math.PI * 2);
-          ctx.stroke();
-          y += 13;
-        }
-        for (const line of sector.lines || []) {
-          drawAtcText(line, point.x, y, 11, 'center');
-          y += 14;
-        }
+        if (!sector.location) continue;
+        const point = projectGeo(sector.location.latitudeDeg, sector.location.longitudeDeg, center, radius, false);
+        ctx.fillStyle = 'rgb(120,190,255)';
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
       }
-      const lines = snapshot.ownAtc ? snapshot.ownAtc.split('\n') : [];
-      lines.forEach((line, i) => drawAtcText(line, 12, canvas.clientHeight - 12 - 18 * (lines.length - i - 0.5), 13, 'left'));
       ctx.restore();
     }
 
-    function drawAtcText(text, x, y, size, align) {
-      ctx.save();
-      ctx.font = `600 ${size}px Consolas, monospace`;
-      ctx.textAlign = align;
-      ctx.textBaseline = 'middle';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(0,8,10,0.92)';
-      ctx.strokeText(text, x, y);
-      ctx.fillStyle = 'rgb(120,190,255)';
-      ctx.fillText(text, x, y);
-      ctx.restore();
+    let atcListKey = '';
+    function updateAtcList() {
+      const panel = document.getElementById('atcPanel');
+      panel.hidden = !snapshot.showAtcSectors;
+      const key = JSON.stringify([snapshot.unicom, snapshot.atcListNote, snapshot.atcList]);
+      if (key === atcListKey) return;
+      atcListKey = key;
+      const list = document.getElementById('atcList');
+      const row = (className, ...texts) => {
+        const element = document.createElement('div');
+        element.className = className;
+        for (const text of texts) element.appendChild(document.createElement('span')).textContent = text;
+        list.appendChild(element);
+      };
+      list.replaceChildren();
+      row('atc-unicom', snapshot.unicom || '');
+      if (snapshot.atcListNote) row('atc-note', snapshot.atcListNote);
+      for (const group of snapshot.atcList || []) {
+        row('atc-title', group.title);
+        for (const position of group.positions) row('atc-row', position.callsign, position.frequency);
+      }
     }
 
     function projectAirspacePolygon(polygon, center, radius) {
