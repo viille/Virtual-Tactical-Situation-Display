@@ -116,7 +116,7 @@ The goal is one tool for vFiAF and other groups that fly together. VTSD works al
 ### 0.16.4: reliability
 
 - [x] show open VATSIM sectors and their frequencies on the scope and tablet
-- [ ] ship MSFS AAR Bridge 1.1.10, which no longer empties full tanks when fuel is added
+- [x] ship MSFS AAR Bridge 1.1.10, which no longer empties full tanks when fuel is added
 - [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway
 - [ ] test updates, recovery after crashes, the tablet, and long flights on Windows
 

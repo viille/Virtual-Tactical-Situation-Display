@@ -40,6 +40,18 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The section for this version in CHANGELOG.md, written for users.
+      - name: Read Release Notes
+        shell: pwsh
+        run: |
+          $version = "${{ needs.resolve-version.outputs.version }}"
+          $changelog = Get-Content CHANGELOG.md -Raw
+          $section = [regex]::Match($changelog, "(?ms)^## $([regex]::Escape($version))(?=\s)[^\n]*\n(.*?)(?=^## |\z)")
+          if (-not $section.Success -or [string]::IsNullOrWhiteSpace($section.Groups[1].Value)) {
+            throw "CHANGELOG.md has no section for $version. Write what changed for the users, then create the tag again."
+          }
+          $section.Groups[1].Value.Trim() | Set-Content -LiteralPath "$env:RUNNER_TEMP/release-notes.md" -Encoding utf8
+
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v5
         with:
@@ -118,8 +130,11 @@ jobs:
         run: |
           $tag = "${{ github.ref_name }}"
           $repo = "${{ github.repository }}"
-          gh release view $tag --repo $repo *> $null
+          $notes = "$env:RUNNER_TEMP/release-notes.md"
+          $body = gh release view $tag --repo $repo --json body --jq .body 2> $null
           if ($LASTEXITCODE -eq 0) {
+            # Keep notes that someone wrote by hand.
+            if ([string]::IsNullOrWhiteSpace($body)) { gh release edit $tag --repo $repo --notes-file $notes }
             gh release upload $tag `
               out/app/TacticalDisplay.App.exe `
               out/app/TacticalDisplay.App.exe.sha256 `
@@ -132,7 +147,7 @@ jobs:
               'out/app/TacticalDisplay.App.exe.sha256',
               '--repo', $repo,
               '--title', "VTSD $tag",
-              '--generate-notes'
+              '--notes-file', $notes
             )
             if ($tag -match '-') { $createArgs += '--prerelease' }
             gh @createArgs

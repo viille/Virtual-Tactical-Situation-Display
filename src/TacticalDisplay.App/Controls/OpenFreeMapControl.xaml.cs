@@ -507,7 +507,8 @@ public partial class OpenFreeMapControl : UserControl
             let currentToken = '';
             let currentStyle = '';
             const steadyMapUpdateIntervalMs = 500;
-            const bearingUpdateThresholdDeg = 0.15;
+            const bearingUpdateThresholdDeg = 0.04;
+            const zoomUpdateThreshold = 0.003;
             let lastAppliedBearingDeg = null;
             let lastMapUpdateAt = -Infinity;
             let pendingState = null;
@@ -590,6 +591,21 @@ public partial class OpenFreeMapControl : UserControl
               window.chrome?.webview?.postMessage('map-state-applied:' + (lastAppliedBearingDeg ?? ''));
             };
 
+            // VTSD sends the next state only after this. Waiting for the frame keeps updates from piling up
+            // on a slow graphics card. The timer is for a hidden window, which draws no frames.
+            const acknowledgeAfterFrame = () => {
+              let done = false;
+              const finish = () => {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                cancelAnimationFrame(frame);
+                acknowledgeMapState();
+              };
+              const timer = setTimeout(finish, 250);
+              const frame = requestAnimationFrame(finish);
+            };
+
             const bearingDelta = (a, b) => Math.abs((((a - b) % 360 + 540) % 360) - 180);
 
             const applyLatestMapState = () => {
@@ -613,7 +629,7 @@ public partial class OpenFreeMapControl : UserControl
                 const zoom = calculateZoom(state);
                 if (lastAppliedBearingDeg !== null &&
                     bearingDelta(state.bearingDeg, lastAppliedBearingDeg) < bearingUpdateThresholdDeg &&
-                    Math.abs(zoom - map.getZoom()) < 0.003 &&
+                    Math.abs(zoom - map.getZoom()) < zoomUpdateThreshold &&
                     map.project(center).dist(map.project(map.getCenter())) < 1) {
                   return;
                 }
@@ -626,25 +642,25 @@ public partial class OpenFreeMapControl : UserControl
                 });
                 lastAppliedBearingDeg = map.getBearing();
               } finally {
-                acknowledgeMapState();
+                acknowledgeAfterFrame();
               }
             };
 
             window.updateTacticalMap = state => {
-              // Coalesce high-frequency render updates. WebView2/Mapbox keeps native
-              // render resources alive while jumpTo calls are queued, so an update
-              // for every scope frame can grow the process for the whole session.
-              pendingState = state;
-              if (updateTimer === null) {
-                const delta = lastAppliedBearingDeg === null
-                  ? 0
-                  : bearingDelta(state.bearingDeg, lastAppliedBearingDeg);
-                const interval = delta >= bearingUpdateThresholdDeg
-                  ? 1000 / state.turnRefreshRateHz
-                  : steadyMapUpdateIntervalMs;
-                const delay = Math.max(0, interval - (performance.now() - lastMapUpdateAt));
-                updateTimer = setTimeout(applyLatestMapState, delay);
+              // Mapbox keeps native render resources alive while jumpTo calls are queued, so there is never
+              // more than one update waiting, and straight flight is updated only twice a second.
+              const isTurning = lastAppliedBearingDeg === null || !map ||
+                bearingDelta(state.bearingDeg, lastAppliedBearingDeg) >= bearingUpdateThresholdDeg ||
+                Math.abs(calculateZoom(state) - map.getZoom()) >= zoomUpdateThreshold;
+              const interval = isTurning ? 1000 / state.turnRefreshRateHz : steadyMapUpdateIntervalMs;
+              const delay = interval - (performance.now() - lastMapUpdateAt);
+              if (!isTurning && delay > 0) {
+                // Nothing to draw yet. Ask for the next state, so that the start of a turn is seen at once.
+                acknowledgeMapState();
+                return;
               }
+              pendingState = state;
+              if (updateTimer === null) updateTimer = setTimeout(applyLatestMapState, Math.max(0, delay));
             };
 
             if (window.chrome?.webview) {

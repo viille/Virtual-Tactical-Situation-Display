@@ -1,0 +1,28 @@
+# Release checklist
+
+Tests and CI do not cover these. Go through them on Windows with a release candidate before the final release.
+
+## Before the tag
+- `CHANGELOG.md` has a section for the version. It is written for the people who fly with VTSD and becomes the release notes. A final release needs its own section that sums up its release candidates.
+- The TacticalLink server is updated separately if `src/TacticalLink.Server` or `src/TacticalLink.Contracts` has changed.
+
+## App
+- An update succeeds, and a broken executable is rolled back.
+- The beta setting is remembered after a restart. Turning it off in a candidate build offers the final version, and going back works.
+- Changing a setting while `display.json` is locked shows a warning and does not close the app.
+- The app closes cleanly while the simulator is running.
+- The demo marking, connection guidance, tooltips, and help look right. Starting MSFS after VTSD opens no diagnostics dialog.
+- Hotkeys work, also after several minutes and while the app is busy.
+- Debug logging does not slow the simulator, and turns itself off after 30 minutes.
+
+## Map and tablet
+- The map and compass rose turn smoothly together in slow and fast turns. The memory of the WebView2 processes stays level during a long flight.
+- The map and a kneepad web page return after their WebView2 browser processes are ended.
+- A tablet pairs with the code and keeps working after VTSD restarts.
+- `ATC` colors open sectors and airports, and its panel lists the frequencies, scrolls, and folds.
+
+## Traffic and refueling
+- MSFS traffic shows, and formation members get the right callsigns. The debug log has the `atcId` of aircraft drawn by other programs.
+- With an older bridge installed, the notice shows and UPDATE BRIDGE installs the new one.
+- Two aircraft can refuel in MSFS with the engines running and with one tank full. Connection loss and breakaway stop the transfer.
+- The selected tanker, receiver, and request stay selected while the refueling panel updates.

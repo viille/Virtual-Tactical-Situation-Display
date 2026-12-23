@@ -1520,7 +1520,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
         } else if (next.kneepad) {
           next.kneepad.missionInformation = knownMission.text;
         }
+        const shownHeading = snapshot?.ownship?.headingDeg;
         snapshot = next;
+        startTurn(shownHeading);
         lastOkAt = Date.now();
       } catch (error) {
         fields.message.textContent = 'Connection lost';
@@ -1534,6 +1536,35 @@ public sealed class WebDisplayServer : IAsyncDisposable
       } finally {
         draw();
       }
+    }
+
+    // The display gets two headings a second. A turn is drawn evenly between them, and only then more often.
+    const turnMilliseconds = 550;
+    const turnFrameMilliseconds = 40;
+    let turn = null;
+    let turnTimer = null;
+
+    function startTurn(fromDeg) {
+      turn = null;
+      const toDeg = snapshot.ownship?.headingDeg;
+      if (fromDeg == null || toDeg == null) return;
+      const delta = ((toDeg - fromDeg) % 360 + 540) % 360 - 180;
+      if (Math.abs(delta) < 0.1 || Math.abs(delta) > 45) return;
+      turn = { ownship: snapshot.ownship, fromDeg, delta, startedAt: performance.now() };
+      snapshot.ownship.headingDeg = fromDeg;
+      if (turnTimer === null) turnTimer = setTimeout(drawTurn, turnFrameMilliseconds);
+    }
+
+    function drawTurn() {
+      requestAnimationFrame(() => {
+        turnTimer = null;
+        if (!turn) return;
+        const progress = Math.min(1, (performance.now() - turn.startedAt) / turnMilliseconds);
+        turn.ownship.headingDeg = normalize(turn.fromDeg + turn.delta * progress);
+        if (progress >= 1) turn = null;
+        else turnTimer = setTimeout(drawTurn, turnFrameMilliseconds);
+        draw();
+      });
     }
 
     function updateText() {

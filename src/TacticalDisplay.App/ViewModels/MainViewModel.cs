@@ -45,6 +45,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private readonly DispatcherTimer _tacticalTelemetryTimer;
     private OwnshipState? _latestOwnship;
     private readonly DispatcherTimer _renderTimer;
+    private readonly HeadingSmoother _headingSmoother = new();
     private readonly DispatcherTimer _airspaceTimer;
     private static readonly TimeSpan AtcRefreshInterval = TimeSpan.FromSeconds(60);
     private readonly VatsimAtcService _atcService = new();
@@ -201,7 +202,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         AirspaceRegionOptions = new ObservableCollection<AirspaceRegionOptionViewModel>(
             CreateAirspaceRegionOptions());
 
-        _renderTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000.0 / Settings.RenderRateFps) };
+        // At a lower priority, frames come unevenly and a turn looks jerky.
+        _renderTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(1000.0 / Settings.RenderRateFps) };
         _renderTimer.Tick += (_, _) =>
         {
             RefreshPicture();
@@ -2490,7 +2492,15 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
         var basePicture = _repository.BuildPicture(Settings);
         var mappedTargets = basePicture.Targets.Select(ApplyManualOverride).ToList();
-        Picture = basePicture with { Targets = mappedTargets };
+        var ownship = basePicture.Ownship;
+        Picture = basePicture with
+        {
+            Targets = mappedTargets,
+            Ownship = ownship with
+            {
+                HeadingDeg = _headingSmoother.GetHeading(ownship.HeadingDeg, ownship.Timestamp, ownship.SessionGeneration, DateTimeOffset.UtcNow)
+            }
+        };
         Raise(nameof(HeaderText));
         UpdateRefreshRate();
     }

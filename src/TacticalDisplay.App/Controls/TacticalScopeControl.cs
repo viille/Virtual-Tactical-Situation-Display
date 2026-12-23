@@ -255,6 +255,17 @@ public sealed class TacticalScopeControl : FrameworkElement
 
     private double GetCompassRadius() => Math.Max(12, Math.Min(RenderSize.Width, RenderSize.Height) / 2.0 - 8);
 
+    private static readonly Pen CompassHaloPen = CreateFrozenPen(Color.FromArgb(220, 0, 7, 10), 3.4);
+    private static readonly Pen CompassMinorPen = CreateFrozenPen(Color.FromArgb(155, 170, 205, 210), 1.1);
+    private static readonly Pen CompassMajorPen = CreateFrozenPen(Color.FromArgb(210, 215, 245, 240), 1.7);
+    private static readonly Pen CompassRingHaloPen = CreateFrozenPen(Color.FromArgb(180, 0, 7, 10), 3.2);
+    private static readonly Pen CompassRingPen = CreateFrozenPen(Color.FromArgb(140, 170, 205, 210), 1.0);
+    private static readonly Pen CardinalHaloPen = CreateFrozenPen(Color.FromArgb(245, 0, 7, 10), 3.2);
+    private static readonly Brush CardinalBrush = CreateFrozenBrush(Color.FromRgb(236, 250, 246));
+    private Drawing? _compassRose;
+    private double _compassRoseRadius;
+    private Drawing[]? _cardinals;
+
     private void DrawFrameCompass(DrawingContext dc, Point center, double ownshipHeadingDeg)
     {
         if (Settings is null || RenderSize.Width <= 24 || RenderSize.Height <= 24)
@@ -262,51 +273,63 @@ public sealed class TacticalScopeControl : FrameworkElement
             return;
         }
 
-        var directionVariationDeg = DisplayDirectionVariationDeg;
         var headingOffset = Settings.OrientationMode == ScopeOrientationMode.HeadingUp ? ownshipHeadingDeg : 0;
+        var rotation = DisplayDirectionVariationDeg - headingOffset;
         var compassRadius = GetCompassRadius();
-        var haloPen = new Pen(new SolidColorBrush(Color.FromArgb(220, 0, 7, 10)), 3.4);
-        var minorPen = new Pen(new SolidColorBrush(Color.FromArgb(155, 170, 205, 210)), 1.1);
-        var majorPen = new Pen(new SolidColorBrush(Color.FromArgb(210, 215, 245, 240)), 1.7);
-        var ringHaloPen = new Pen(new SolidColorBrush(Color.FromArgb(180, 0, 7, 10)), 3.2);
-        var ringPen = new Pen(new SolidColorBrush(Color.FromArgb(140, 170, 205, 210)), 1.0);
-
-        dc.DrawEllipse(null, ringHaloPen, center, compassRadius, compassRadius);
-        dc.DrawEllipse(null, ringPen, center, compassRadius, compassRadius);
-
-        for (var bearing = 0; bearing < 360; bearing += 10)
+        // Only the angle changes from frame to frame, so the shapes are made once and turned.
+        if (_compassRose is null || _compassRoseRadius != compassRadius)
         {
-            var trueBearing = GeoMath.NormalizeDegrees(bearing + directionVariationDeg);
-            var displayBearing = GeoMath.NormalizeDegrees(trueBearing - headingOffset);
-            var edge = PointOnCircle(center, compassRadius, displayBearing);
-            var length = bearing % 30 == 0 ? 12.0 : 7.0;
-            var inner = PointOnCircle(center, compassRadius - length, displayBearing);
-            var pen = bearing % 30 == 0 ? majorPen : minorPen;
-            dc.DrawLine(haloPen, edge, inner);
-            dc.DrawLine(pen, edge, inner);
+            _compassRose = CreateCompassRose(compassRadius);
+            _compassRoseRadius = compassRadius;
         }
 
-        DrawCompassCardinal(dc, "N", GeoMath.NormalizeDegrees(0 + directionVariationDeg), headingOffset, center, compassRadius);
-        DrawCompassCardinal(dc, "E", GeoMath.NormalizeDegrees(90 + directionVariationDeg), headingOffset, center, compassRadius);
-        DrawCompassCardinal(dc, "S", GeoMath.NormalizeDegrees(180 + directionVariationDeg), headingOffset, center, compassRadius);
-        DrawCompassCardinal(dc, "W", GeoMath.NormalizeDegrees(270 + directionVariationDeg), headingOffset, center, compassRadius);
+        _cardinals ??= [CreateCardinal("N"), CreateCardinal("E"), CreateCardinal("S"), CreateCardinal("W")];
+        dc.PushTransform(new TranslateTransform(center.X, center.Y));
+        dc.PushTransform(new RotateTransform(rotation));
+        dc.DrawDrawing(_compassRose);
+        dc.Pop();
+        for (var i = 0; i < _cardinals.Length; i++)
+        {
+            var point = PointOnCircle(new Point(), compassRadius - 27, i * 90 + rotation);
+            dc.PushTransform(new TranslateTransform(point.X, point.Y));
+            dc.DrawDrawing(_cardinals[i]);
+            dc.Pop();
+        }
+
+        dc.Pop();
     }
 
-    private void DrawCompassCardinal(
-        DrawingContext dc,
-        string label,
-        double bearing,
-        double headingOffset,
-        Point center,
-        double compassRadius)
+    private static Drawing CreateCompassRose(double radius)
     {
-        var displayBearing = GeoMath.NormalizeDegrees(bearing - headingOffset);
-        var point = PointOnCircle(center, compassRadius - 27, displayBearing);
+        var rose = new DrawingGroup();
+        using (var dc = rose.Open())
+        {
+            dc.DrawEllipse(null, CompassRingHaloPen, new Point(), radius, radius);
+            dc.DrawEllipse(null, CompassRingPen, new Point(), radius, radius);
+            for (var bearing = 0; bearing < 360; bearing += 10)
+            {
+                var isMajor = bearing % 30 == 0;
+                var edge = PointOnCircle(new Point(), radius, bearing);
+                var inner = PointOnCircle(new Point(), radius - (isMajor ? 12.0 : 7.0), bearing);
+                dc.DrawLine(CompassHaloPen, edge, inner);
+                dc.DrawLine(isMajor ? CompassMajorPen : CompassMinorPen, edge, inner);
+            }
+        }
+
+        rose.Freeze();
+        return rose;
+    }
+
+    /// <summary>The letter centered on the origin, drawn as a shape so that it can stand between two pixels without jumping.</summary>
+    private Drawing CreateCardinal(string label)
+    {
         var formatted = CreateFormattedText(label, Color.FromRgb(236, 250, 246), 18, FontWeights.Bold);
-        var origin = new Point(point.X - formatted.Width / 2.0, point.Y - formatted.Height / 2.0);
-        var geometry = formatted.BuildGeometry(origin);
-        dc.DrawGeometry(null, new Pen(new SolidColorBrush(Color.FromArgb(245, 0, 7, 10)), 3.2), geometry);
-        dc.DrawText(formatted, origin);
+        var geometry = formatted.BuildGeometry(new Point(-formatted.Width / 2.0, -formatted.Height / 2.0));
+        var cardinal = new DrawingGroup();
+        cardinal.Children.Add(new GeometryDrawing(null, CardinalHaloPen, geometry));
+        cardinal.Children.Add(new GeometryDrawing(CardinalBrush, null, geometry));
+        cardinal.Freeze();
+        return cardinal;
     }
 
     private static Point PointOnCircle(Point center, double radius, double bearingDeg)
