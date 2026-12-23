@@ -8,6 +8,7 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - The TacticalLink server is updated separately if `src/TacticalLink.Server` or `src/TacticalLink.Contracts` has changed.
 
 ## App
+- The update window shows the release notes to the end, and Later leaves VTSD running.
 - An update succeeds, and a broken executable is rolled back.
 - The beta setting is remembered after a restart. Turning it off in a candidate build offers the final version, and going back works.
 - Changing a setting while `display.json` is locked shows a warning and does not close the app.

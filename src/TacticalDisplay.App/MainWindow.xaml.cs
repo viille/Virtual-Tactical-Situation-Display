@@ -198,22 +198,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private bool ConfirmUpdate(UpdateCheckResult result)
-    {
-        var message =
-            $"A new version is available.\n\n" +
-            $"Current: v{result.CurrentVersion}\n" +
-            $"Latest: {result.LatestTag}\n\n";
-
-        var releaseNotes = TrimReleaseNotes(result.ReleaseNotes);
-        if (!string.IsNullOrWhiteSpace(releaseNotes))
-        {
-            message += $"Changelog:\n{releaseNotes}\n\n";
-        }
-
-        message += "Download and install it now?";
-        return MessageBox.Show(this, message, "Update Available", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes;
-    }
+    private bool ConfirmUpdate(UpdateCheckResult result) => new UpdateDialog(result) { Owner = this, Topmost = Topmost }.ShowDialog() == true;
 
     private bool ConfirmDowngrade(UpdateCheckResult result) =>
         MessageBox.Show(
@@ -1344,20 +1329,6 @@ public partial class MainWindow : Window
         {
             DataSourceDebugLog.Debug("Cloud", "Cloud close telemetry timed out; shutdown continues");
         }
-    }
-
-    private static string? TrimReleaseNotes(string? notes)
-    {
-        if (string.IsNullOrWhiteSpace(notes))
-        {
-            return null;
-        }
-
-        var normalized = notes.Trim();
-        const int maxLength = 1500;
-        return normalized.Length <= maxLength
-            ? normalized
-            : $"{normalized[..maxLength].Trim()}...";
     }
 
     private const uint MonitorDefaultToNearest = 2;

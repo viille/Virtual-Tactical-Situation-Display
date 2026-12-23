@@ -35,6 +35,7 @@
 - AAR server: DISCONNECT with a fuel portion under way enters `Disconnecting` and completes on both acknowledgements or after 5 s. Reaching the tanker reserve or a full receiver returns to `Contact` with `TRANSFER_STOPPED` and a reason, 10 kg before the limit.
 - Shorten airspace labels, always include the altitude block, and skip upcoming labels that would overlap (`AirspaceLabel`). Draw upcoming reservations in the reservation yellow, dashed and without fill.
 - Group the display buttons by purpose, in the same order on the desktop and the tablet.
+- Show the full release notes in a scrolling update window (`UpdateDialog`) instead of the first 1500 characters in a message box.
 - Keep technical changes in this file and the published release notes in `docs/release-notes`. Releases fail without notes for the version.
 
 ## 0.16.4-rc.3 - 2026-12-22
