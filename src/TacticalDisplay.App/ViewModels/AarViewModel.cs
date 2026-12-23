@@ -529,6 +529,10 @@ public sealed class AarViewModel : ViewModelBase
                 : state.LastError ?? "AAR command failed",
             "OPERATION_SUSPENDED" => "AAR stopped; reconnect and reconcile before continuing",
             "OPERATION_FAILED" => "AAR operation failed",
+            "TRANSFER_STOPPED" when state.LastReason == "TANKER_RESERVE_REACHED" => "Transfer ended: the tanker has no more fuel to give above its reserve",
+            "TRANSFER_STOPPED" when state.LastReason == "RECEIVER_FULL" => "Transfer ended: the receiver is full",
+            "OPERATION_STATE" when active?.Phase == AarOperationPhase.Disconnecting => "Disconnecting: the last fuel is being counted",
+            "OPERATION_COMPLETE" => "Refueling complete",
             { } kind => kind.Replace('_', ' '),
             _ => AarStatusText
         };

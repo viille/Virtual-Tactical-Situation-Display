@@ -243,7 +243,8 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
             TransferMode = transferMode,
             LastEventKind = message.Kind,
             LastError = lastError,
-            MaxAllowedKg = maxAllowedKg
+            MaxAllowedKg = maxAllowedKg,
+            LastReason = StringValue(payload, "reason", out var reason) ? reason : null
         };
     }
 

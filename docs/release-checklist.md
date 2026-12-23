@@ -27,4 +27,6 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - A tight formation that VTSD cannot tell apart shows the name of the flight.
 - With an older bridge installed, the notice shows and UPDATE BRIDGE installs the new one.
 - Two aircraft can refuel in MSFS with the engines running and with one tank full. Connection loss and breakaway stop the transfer.
+- DISCONNECT during a transfer ends the refueling normally within a few seconds, without RECONCILE.
+- The transfer ends without an error when the tanker reaches its reserve and when the receiver is full.
 - The selected tanker, receiver, and request stay selected while the refueling panel updates.

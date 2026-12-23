@@ -125,7 +125,7 @@ The goal is one tool for vFiAF and other groups that fly together. VTSD works al
 In planned order:
 
 - [ ] open a briefing PDF in the kneepad, on the desktop and the tablet
-- [ ] smoother refueling for both crews: disconnecting during a transfer, reaching the tanker's fuel reserve, and a full receiver all end the refueling normally instead of stopping it with an error; `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling
+- [ ] smoother refueling for both crews: `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling
 - [ ] tanker view on the scope and tablet: the receiver's position and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAKAWAY` always in the same place
 - [ ] receiver guidance on the scope and tablet: distance, lateral and vertical offset, closure rate, and contact state
 - [ ] rendezvous help for both: heading and time to the selected tanker, and for the tanker the distance and arrival time of each receiver

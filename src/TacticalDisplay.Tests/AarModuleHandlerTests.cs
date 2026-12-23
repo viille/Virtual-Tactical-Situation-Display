@@ -491,7 +491,6 @@ public sealed class AarModuleHandlerTests
     }
 
     [Theory]
-    [InlineData("DISCONNECT", "Suspended", "OPERATION_SUSPENDED")]
     [InlineData("STOP_TRANSFER", "Contact", "TRANSFER_STOPPED")]
     [InlineData("HOLD", "Astern", "HOLD")]
     [InlineData("BREAKAWAY", "Breakaway", "BREAKAWAY")]
@@ -532,8 +531,7 @@ public sealed class AarModuleHandlerTests
             var targetKg = proposalPayload.GetProperty("targetCumulativeKg").GetDouble();
             var deltaKg = proposalPayload.GetProperty("deltaKg").GetDouble();
             SendResult safety;
-            var commandPeer = safetyCommand == "DISCONNECT" ? "receiver" : "tanker";
-            safety = await rig.Send(commandPeer, safetyCommand, new { }, operationId: operationId);
+            safety = await rig.Send("tanker", safetyCommand, new { }, operationId: operationId);
             Assert.Equal(expectedKind, safety.LastKind);
             Assert.Equal(expectedState, rig.OperationState(operationId));
             var operation = rig.OperationForTests(operationId);
@@ -962,6 +960,101 @@ public sealed class AarModuleHandlerTests
         Assert.Equal("Contact", fixture.Rig.OperationState(fixture.OperationId));
         Assert.DoesNotContain(fixture.Rig.HandlerEvents, item => item.Kind == "OPERATION_SUSPENDED" &&
             JsonSerializer.SerializeToElement(item.Payload).TryGetProperty("reason", out var reason) && reason.GetString() == "TRANSFER_SETTLEMENT_TIMEOUT");
+    }
+
+    [Theory]
+    [InlineData("tanker")]
+    [InlineData("receiver")]
+    public async Task DisconnectDuringTransferCompletesWhenBothAircraftHaveCountedTheLastFuel(string commandedBy)
+    {
+        var fixture = await CreatePendingTransferAsync();
+        var disconnect = await fixture.Rig.Send(commandedBy, "DISCONNECT", new { }, operationId: fixture.OperationId);
+
+        Assert.Equal("Disconnecting", fixture.Rig.OperationState(fixture.OperationId));
+        // A newer revision would make the clients abandon the write that is still running, and they refuse different content with the same one.
+        Assert.All(disconnect.Events, item => Assert.Null(item.Revision));
+        Assert.Equal(["receiver", "tanker"], disconnect.Events.Where(item => item.Kind == "OPERATION_STATE").Select(item => item.Recipient).Distinct().Order());
+        Assert.Equal("TRANSFER_ACK_ACCEPTED", (await AcknowledgeCancelledTransferAsync(fixture, "tanker")).LastKind);
+        Assert.Equal("Disconnecting", fixture.Rig.OperationState(fixture.OperationId));
+        var last = await AcknowledgeCancelledTransferAsync(fixture, "receiver");
+
+        Assert.Equal("Complete", fixture.Rig.OperationState(fixture.OperationId));
+        Assert.Equal(fixture.TargetKg, fixture.Rig.OperationForTests(fixture.OperationId)!.Value.TransferredKg, 3);
+        Assert.Equal(2, last.Events.Count(item => item.Kind == "OPERATION_COMPLETE"));
+        Assert.Contains(last.Events, item => item.Kind == "GO_ECHELON_RIGHT" && item.Recipient == "receiver");
+        Assert.DoesNotContain(fixture.Rig.HandlerEvents, item => item.Kind is "OPERATION_SUSPENDED" or "OPERATION_FAILED");
+    }
+
+    [Fact]
+    public async Task DisconnectDuringTransferCompletesEvenWhenOneAircraftNeverAnswers()
+    {
+        var fixture = await CreatePendingTransferAsync();
+        await fixture.Rig.Send("tanker", "DISCONNECT", new { }, operationId: fixture.OperationId);
+        fixture.Clock.Advance(TimeSpan.FromSeconds(6));
+        fixture.Rig.Handler.ProcessLifecycleTick();
+        Assert.Equal("Complete", fixture.Rig.OperationState(fixture.OperationId));
+
+        fixture.Clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal("TRANSFER_SETTLEMENT_RECORDED", (await AcknowledgeCancelledTransferAsync(fixture, "tanker")).LastKind);
+        Assert.Equal("TRANSFER_SETTLEMENT_ACCEPTED", (await AcknowledgeCancelledTransferAsync(fixture, "receiver")).LastKind);
+        Assert.Equal("Complete", fixture.Rig.OperationState(fixture.OperationId));
+        Assert.Equal(fixture.TargetKg, fixture.Rig.OperationForTests(fixture.OperationId)!.Value.TransferredKg, 3);
+    }
+
+    [Fact]
+    public async Task ConnectionLossAfterDisconnectStillCompletesTheRefueling()
+    {
+        var fixture = await CreatePendingTransferAsync();
+        await fixture.Rig.Send("tanker", "DISCONNECT", new { }, operationId: fixture.OperationId);
+        fixture.Rig.Handler.OnParticipantDisconnected("user-receiver", "receiver", false);
+        fixture.Clock.Advance(TimeSpan.FromSeconds(13));
+        fixture.Rig.Handler.ProcessLifecycleTick();
+
+        Assert.Equal("Complete", fixture.Rig.OperationState(fixture.OperationId));
+    }
+
+    [Fact]
+    public async Task BreakawayWorksWhileADisconnectIsFinishing()
+    {
+        var fixture = await CreatePendingTransferAsync();
+        await fixture.Rig.Send("tanker", "DISCONNECT", new { }, operationId: fixture.OperationId);
+        Assert.Equal("BREAKAWAY", (await fixture.Rig.Send("receiver", "BREAKAWAY", new { }, operationId: fixture.OperationId)).LastKind);
+        Assert.Equal("Breakaway", fixture.Rig.OperationState(fixture.OperationId));
+    }
+
+    [Theory]
+    [InlineData(205, 100, "TANKER_RESERVE_REACHED")]
+    [InlineData(20_000, 9_995, "RECEIVER_FULL")]
+    public async Task ReachingAFuelLimitEndsTheFlowButKeepsTheContact(double tankerFuelKg, double receiverFuelKg, string reason)
+    {
+        var fixture = await CreateLongRunningTransferAsync();
+        await AcknowledgeSequentialProposalsAsync(fixture, 1);
+        fixture.Clock.Advance(TimeSpan.FromSeconds(1));
+        await fixture.Rig.RefreshLongRunningTransferInputsAsync(tankerFuelKg, receiverFuelKg);
+        fixture.Rig.Handler.ProcessLifecycleTick();
+
+        Assert.Equal("Contact", fixture.Rig.OperationState(fixture.OperationId));
+        Assert.False(fixture.Rig.OperationForTests(fixture.OperationId)!.Value.FuelOnAuthorized);
+        foreach (var participant in new[] { "tanker", "receiver" })
+        {
+            var stopped = fixture.Rig.HandlerEvents.Last(item => item.Kind == "TRANSFER_STOPPED" && item.ParticipantId == participant);
+            Assert.Equal(reason, JsonSerializer.SerializeToElement(stopped.Payload).GetProperty("reason").GetString());
+        }
+        Assert.DoesNotContain(fixture.Rig.HandlerEvents, item => item.Kind is "OPERATION_SUSPENDED" or "OPERATION_FAILED");
+        Assert.Equal("OPERATION_COMPLETE", (await fixture.Rig.Send("tanker", "DISCONNECT", new { }, operationId: fixture.OperationId)).LastKind);
+    }
+
+    [Fact]
+    public async Task TransferNeverTakesFuelBelowTheTankerReserve()
+    {
+        var fixture = await CreateLongRunningTransferAsync();
+        await AcknowledgeSequentialProposalsAsync(fixture, 1);
+        fixture.Clock.Advance(TimeSpan.FromSeconds(1));
+        await fixture.Rig.RefreshLongRunningTransferInputsAsync(230, 100);
+        fixture.Rig.Handler.ProcessLifecycleTick();
+
+        var proposal = fixture.Rig.HandlerEvents.Last(item => item.Kind == "TRANSFER_PROPOSAL");
+        Assert.True(JsonSerializer.SerializeToElement(proposal.Payload).GetProperty("deltaKg").GetDouble() <= 20.001);
     }
 
     [Fact]

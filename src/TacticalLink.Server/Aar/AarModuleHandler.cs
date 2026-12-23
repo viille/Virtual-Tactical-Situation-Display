@@ -444,7 +444,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
 
         if (operation.PendingTransfer is null)
             return StaleTransferAck(peer, operation);
-        if (operation.State != "Refueling")
+        if (operation.State is not ("Refueling" or "Disconnecting"))
             throw new InvalidOperationException("There is no pending transfer proposal to acknowledge.");
         var pending = operation.PendingTransfer;
         if (proposalId != pending.Id || proposalRevision != pending.Revision)
@@ -456,7 +456,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             throw new InvalidOperationException("Transfer acknowledgement did not match the outstanding proposal.");
         }
         RecordAppliedWatermark(peer.ParticipantId, operation.Id, applied);
-        if (applied + 0.05 < pending.TargetCumulativeKg)
+        if (applied + 0.05 < pending.TargetCumulativeKg && operation.State != "Disconnecting")
         {
             Suspend(operation, "PARTIAL_FUEL_APPLICATION", TimeSpan.FromSeconds(5));
             throw new InvalidOperationException("Partial simulator fuel application paused the operation for reconciliation.");
@@ -465,6 +465,14 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         else pending.ReceiverAppliedKg = applied;
         if (pending.TankerAppliedKg is { } tankerApplied && pending.ReceiverAppliedKg is { } receiverApplied)
         {
+            if (operation.State == "Disconnecting")
+            {
+                operation.TransferredKg = Math.Min(operation.PlannedKg, Math.Max(operation.TransferredKg, Math.Min(tankerApplied, receiverApplied)));
+                operation.PendingTransfer = null;
+                CompleteDisconnect(context, operation);
+                return Result("TRANSFER_ACK_ACCEPTED", operation.Id, operation.Revision,
+                    peer.ParticipantId == operation.TankerId ? OperationView(operation) : ReceiverOperationView(operation));
+            }
             if (Math.Abs(tankerApplied - receiverApplied) > 0.05 || tankerApplied + 0.05 < operation.TransferredKg)
             {
                 Suspend(operation, "TRANSFER_ACK_DISAGREEMENT", TimeSpan.FromSeconds(5));
@@ -472,6 +480,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             }
             operation.TransferredKg = Math.Min(operation.PlannedKg, Math.Min(tankerApplied, receiverApplied));
             operation.PendingTransfer = null;
+            operation.LastConfirmedDeltaKg = pending.DeltaKg;
             operation.LastTransferProposalAt = _clock.GetUtcNow();
             operation.Revision++;
             Publish(operation.TankerId, "TRANSFER_CONFIRMED", operation.Id, operation.Revision, OperationView(operation));
@@ -592,17 +601,22 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         }
         var otherTankerCommitments = _operations.Values.Where(candidate => candidate.TankerId == operation.TankerId && candidate.Id != operation.Id && !IsTerminal(candidate.State))
             .Sum(candidate => Math.Max(0, candidate.PlannedKg - candidate.TransferredKg));
-        var tankerHeadroom = tanker.CurrentFuelKg.Value - tanker.ProtectedReserveKg - otherTankerCommitments;
-        var receiverHeadroom = receiver.FuelCapacityKg.Value - receiver.CurrentFuelKg.Value;
+        var tankerHeadroom = tanker.CurrentFuelKg.Value - tanker.ProtectedReserveKg - otherTankerCommitments - UnreportedKg(tanker);
+        var receiverHeadroom = receiver.FuelCapacityKg.Value - receiver.CurrentFuelKg.Value - UnreportedKg(receiver);
         var remaining = operation.PlannedKg - operation.TransferredKg;
-        if (tankerHeadroom <= 0.01 || receiverHeadroom <= 0.01 || remaining <= 0.01)
+        if (remaining <= 0.01)
         {
-            if (remaining <= 0.01)
-            {
-                StopAtPlannedAmount(operation);
-                return;
-            }
-            Suspend(operation, tankerHeadroom <= 0.01 ? "TANKER_RESERVE_BOUNDARY" : "RECEIVER_CAPACITY_BOUNDARY", TimeSpan.FromSeconds(5));
+            StopAtPlannedAmount(operation);
+            return;
+        }
+        if (tankerHeadroom <= FuelLimitMarginKg)
+        {
+            StopAtFuelLimit(operation, "TANKER_RESERVE_REACHED");
+            return;
+        }
+        if (receiverHeadroom <= FuelLimitMarginKg && receiverHeadroom < remaining - 0.01)
+        {
+            StopAtFuelLimit(operation, "RECEIVER_FULL");
             return;
         }
         // A verified write takes longer than a second in some simulators, so each proposal covers the time since the previous one.
@@ -610,7 +624,8 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             ? Math.Clamp((now - previousProposal).TotalSeconds, 1, MaximumProposalSeconds)
             : 1;
         operation.PreviousProposalCreatedAt = now;
-        var amount = Math.Min(operation.EffectiveFlowKgPerSecond * cycleSeconds, Math.Min(remaining, Math.Min(tankerHeadroom, receiverHeadroom)));
+        var amount = Math.Min(operation.EffectiveFlowKgPerSecond * cycleSeconds,
+            Math.Min(remaining, Math.Min(tankerHeadroom - FuelLimitMarginKg, receiverHeadroom)));
         if (amount <= 0) return;
         var proposal = new AarTransferProposal(Guid.NewGuid().ToString("N"), amount, operation.TransferredKg + amount, now, operation.Revision + 1);
         operation.PendingTransfer = proposal;
@@ -619,6 +634,9 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         Publish(operation.TankerId, "TRANSFER_PROPOSAL", operation.Id, operation.Revision, tankerPayload);
         Publish(operation.ReceiverId, "TRANSFER_PROPOSAL", operation.Id, operation.Revision,
             new { operationId = operation.Id, status = "TRANSFER_IN_PROGRESS", proposalId = proposal.Id, participantRole = "Receiver", deltaKg = amount, targetCumulativeKg = proposal.TargetCumulativeKg, operationRevision = operation.Revision });
+
+        // A fuel report from before the last confirmed portion does not include that portion yet.
+        double UnreportedKg(ParticipantState state) => state.FuelUpdatedAt < operation.LastTransferProposalAt ? operation.LastConfirmedDeltaKg : 0;
     }
 
     private AarPose? At(Queue<AarPose> poses, DateTimeOffset timestamp)
@@ -637,6 +655,16 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         }
 
         return null;
+    }
+
+    /// <summary>Ends the flow but keeps the contact: a reached fuel limit is a normal end of a transfer.</summary>
+    private void StopAtFuelLimit(AarOperation operation, string reason)
+    {
+        operation.FuelOnAuthorized = false;
+        operation.State = "Contact";
+        operation.Revision++;
+        Publish(operation.TankerId, "TRANSFER_STOPPED", operation.Id, operation.Revision, new { operation = OperationView(operation), reason });
+        Publish(operation.ReceiverId, "TRANSFER_STOPPED", operation.Id, operation.Revision, new { operation = ReceiverOperationView(operation), reason });
     }
 
     private void StopAtPlannedAmount(AarOperation operation)
@@ -1066,11 +1094,15 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
                 throw new InvalidOperationException("The active operation cannot disconnect from its current state.");
             if (operation.PendingTransfer is not null)
             {
-                // Stop flow immediately, then reconcile the adapter watermark before finalizing
-                // disconnect because a local write may already have completed.
+                // No new fuel is proposed. The portion that both simulators are writing now is allowed to finish, so that
+                // both aircraft count the same fuel; its acknowledgements complete the disconnect. These events carry no
+                // revision because a newer one would make the clients abandon the write.
+                operation.FuelOnAuthorized = false;
+                operation.ClearanceValid = false;
                 operation.State = "Disconnecting";
-                Suspend(operation, "DISCONNECT_DURING_UNCONFIRMED_TRANSFER", TimeSpan.FromSeconds(5));
-                return Result("OPERATION_SUSPENDED", operation.Id, operation.Revision,
+                Notify(context, operation.TankerId, "OPERATION_STATE", operation.Id, null, OperationView(operation));
+                Notify(context, operation.ReceiverId, "OPERATION_STATE", operation.Id, null, ReceiverOperationView(operation));
+                return Result("OPERATION_STATE", operation.Id, null,
                     peer.ParticipantId == operation.TankerId ? OperationView(operation) : ReceiverOperationView(operation), operation.RequestId);
             }
             operation.FuelOnAuthorized = false;
@@ -1079,31 +1111,35 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             operation.Revision++;
             Notify(context, operation.TankerId, "OPERATION_STATE", operation.Id, operation.Revision, OperationView(operation));
             Notify(context, operation.ReceiverId, "OPERATION_STATE", operation.Id, operation.Revision, ReceiverOperationView(operation));
-            target = "Complete";
         }
-        if (target == "Breakaway") PreserveCancelledTransfer(operation, "Breakaway");
-        operation.State = target;
-        operation.Revision++;
-        if (target is "Breakaway" or "Complete") operation.ClearanceValid = false;
-        if (target is "Breakaway" or "Complete") operation.FuelOnAuthorized = false;
-        if (target is "Breakaway" or "Complete")
-        {
-            operation.Slot = "Terminal";
-            operation.TerminalAt = _clock.GetUtcNow();
-            _requests[operation.RequestId].Status = target;
-            _requests[operation.RequestId].TerminalAt = operation.TerminalAt;
-            PromoteCommittedNext(context, operation.TankerId);
-        }
-        Notify(context, operation.TankerId, eventKind, operation.Id, operation.Revision, OperationView(operation));
-        Notify(context, operation.ReceiverId, eventKind, operation.Id, operation.Revision, ReceiverOperationView(operation));
-        if (target == "Complete")
-        {
-            operation.Revision++;
-            Notify(context, operation.ReceiverId, "GO_ECHELON_RIGHT", operation.Id, operation.Revision, new { operationId = operation.Id, status = "GO_ECHELON_RIGHT" });
-        }
+        EndOperation(context, operation, target, eventKind, promoteCommittedNext: true);
         return Result(eventKind, operation.Id, operation.Revision,
             peer.ParticipantId == operation.TankerId ? OperationView(operation) : ReceiverOperationView(operation), operation.RequestId);
     }
+
+    private void EndOperation(ModuleCommandContext? context, AarOperation operation, string target, string eventKind, bool promoteCommittedNext)
+    {
+        // A late acknowledgement may still settle the fuel amount after the end.
+        PreserveCancelledTransfer(operation, target);
+        operation.State = target;
+        operation.Revision++;
+        operation.ClearanceValid = false;
+        operation.FuelOnAuthorized = false;
+        operation.ReconnectDeadline = null;
+        operation.Slot = "Terminal";
+        operation.TerminalAt = _clock.GetUtcNow();
+        _requests[operation.RequestId].Status = target;
+        _requests[operation.RequestId].TerminalAt = operation.TerminalAt;
+        if (promoteCommittedNext) PromoteCommittedNext(context, operation.TankerId);
+        Notify(context, operation.TankerId, eventKind, operation.Id, operation.Revision, OperationView(operation));
+        Notify(context, operation.ReceiverId, eventKind, operation.Id, operation.Revision, ReceiverOperationView(operation));
+        if (target != "Complete") return;
+        operation.Revision++;
+        Notify(context, operation.ReceiverId, "GO_ECHELON_RIGHT", operation.Id, operation.Revision, new { operationId = operation.Id, status = "GO_ECHELON_RIGHT" });
+    }
+
+    private void CompleteDisconnect(ModuleCommandContext? context, AarOperation operation, bool promoteCommittedNext = true) =>
+        EndOperation(context, operation, "Complete", "OPERATION_COMPLETE", promoteCommittedNext);
 
     private CommandResponse Reconcile(ModuleCommandContext context, AarPeerSnapshot peer)
     {
@@ -1331,6 +1367,8 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             operation.FuelOnAuthorized = false;
             return;
         }
+        // The end of the reconnect time completes an operation that the crews had already ended.
+        if (operation.State == "Suspended" && operation.SuspendedFromState == "Disconnecting" && operation.ReconnectDeadline is not null) return;
         operation.SuspendedFromState = settlement.SafeState;
         operation.State = "Suspended";
         operation.ClearanceValid = false;
@@ -1369,8 +1407,16 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             var now = _clock.GetUtcNow();
             foreach (var operation in _operations.Values.Where(item => item.CancelledTransfer is { TimedOut: false } settlement && settlement.Deadline <= now).ToArray())
                 ExpireCancelledTransferSettlement(operation, operation.CancelledTransfer!);
+            foreach (var operation in _operations.Values.Where(item => item.State == "Disconnecting" && item.PendingTransfer is { } pending &&
+                         now - pending.CreatedAt > DisconnectAckTimeout).ToArray())
+                CompleteDisconnect(null, operation);
             foreach (var operation in _operations.Values.Where(item => item.State == "Suspended" && item.ReconnectDeadline <= now).ToArray())
-                FailOperation(operation, "RECONNECT_GRACE_EXPIRED", promoteCommittedNext: operation.Slot == "Active" && !operation.TankerReconnectRequired);
+            {
+                var promote = operation.Slot == "Active" && !operation.TankerReconnectRequired;
+                // The crews had already ended this refueling, so losing the connection does not make it a failure.
+                if (operation.SuspendedFromState == "Disconnecting") CompleteDisconnect(null, operation, promote);
+                else FailOperation(operation, "RECONNECT_GRACE_EXPIRED", promoteCommittedNext: promote);
+            }
             foreach (var operation in _operations.Values.Where(item => item.State is "Contact" or "Refueling").ToArray())
             {
                 var tanker = GetParticipant(operation.TankerId);
@@ -1456,6 +1502,9 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
 
     public const double DefaultAarLimitKgPerSecond = 10;
     private const double MaximumProposalSeconds = 4;
+    private static readonly TimeSpan DisconnectAckTimeout = TimeSpan.FromSeconds(5);
+    // The engines burn fuel between a fuel report and the next write, so the flow ends slightly before a limit.
+    private const double FuelLimitMarginKg = 10;
     public static double ResolveV016AarFlow(AarAircraftProfile tanker, AarAircraftProfile receiver)
     {
         var tankerLimit = tanker.TankerSystems
@@ -1868,6 +1917,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         public DateTimeOffset? ContactEstablishedAt { get; set; }
         public DateTimeOffset? ReleaseSince { get; set; }
         public DateTimeOffset LastTransferProposalAt { get; set; } = DateTimeOffset.MinValue;
+        public double LastConfirmedDeltaKg { get; set; }
         /// <summary>When the previous proposal of the running transfer was made; null when the transfer has just started.</summary>
         public DateTimeOffset? PreviousProposalCreatedAt { get; set; }
         public AarTransferProposal? PendingTransfer { get; set; }

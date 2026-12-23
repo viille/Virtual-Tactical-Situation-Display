@@ -20,6 +20,8 @@
 
 ### Fixed
 - Refueling in MSFS could empty a tank that was already full.
+- Disconnecting while fuel was flowing stopped the refueling with an error. It now counts the last fuel and ends normally. This and the next fix start working when the TacticalLink server has been updated.
+- Refueling failed when the tanker reached its fuel reserve or the receiver was full. The flow now ends and the aircraft stay in contact.
 - Refueling stopped too early or showed the wrong amount when the engines were running.
 - The selected tanker, receiver, and request disappeared while the refueling panel was open.
 - Old traffic stayed on the display when the simulator stopped sending data. VTSD now shows NO NEW SIMULATOR DATA, and the traffic fades out.
