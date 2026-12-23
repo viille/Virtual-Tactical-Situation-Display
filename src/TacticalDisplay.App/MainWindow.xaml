@@ -295,6 +295,8 @@
                         <Border Style="{StaticResource MfdSideTickStyle}" />
                         <ToggleButton Content="AREA" Command="{Binding ToggleControlledAirspaceCommand}" IsChecked="{Binding Settings.ShowControlledAirspaceLayer, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
+                        <ToggleButton Content="ATC" Command="{Binding ToggleAtcSectorsCommand}" IsChecked="{Binding Settings.ShowAtcSectors, Mode=OneWay}" ToolTip="{Binding AtcText}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                        <Border Style="{StaticResource MfdSideTickStyle}" />
                         <Button Content="LBL" Command="{Binding ToggleLabelsCommand}" Style="{StaticResource MfdSideButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
                         <Button Content="TGT +" Command="{Binding IncreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdSideButtonStyle}" />
@@ -320,6 +322,8 @@
                                                            Picture="{Binding Picture}"
                                                            Settings="{Binding Settings}"
                                                            Airspaces="{Binding Airspaces}"
+                                                           AtcSectors="{Binding AtcSectors}"
+                                                           OwnAtcText="{Binding OwnAtcText}"
                                                            InterceptTargetId="{Binding InterceptTargetId}"
                                                            InterceptSelectionArmed="{Binding InterceptSelectionArmed}"
                                                            TargetLabelBackgroundOpacity="{Binding Settings.MapLabelBackgroundOpacity}"
@@ -366,7 +370,7 @@
                                             <TextBlock Text="SCOPE AND MAP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="RNG + / RNG - change range. The four rings mark 25%, 50%, 75% and 100% of that range. N/HDG switches north-up and heading-up. MAP toggles the map." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="Top arrows change map opacity; bottom arrows change overlay and label-background opacity. DCLR reduces clutter. TRAIL toggles target trails. TGT + / TGT - resize target symbols." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="LARA shows active V-LARA boundaries. AREA switches the map to the controlled-airspace style. PIN keeps the window above other windows. FULL toggles fullscreen; Esc exits fullscreen." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
+                                            <TextBlock Text="LARA shows active V-LARA boundaries. AREA switches the map to the controlled-airspace style. ATC shows open VATSIM center sectors and approach positions with their frequencies; the sector you are in is named in the lower left corner. PIN keeps the window above other windows. FULL toggles fullscreen; Esc exits fullscreen." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="TRAFFIC AND LABELS" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Click a target to cycle its affiliation. Right-click a target or label to rename it. Drag a label to move it. Middle-click a target or label to hide or show its label. LBL cycles label detail." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
@@ -1282,6 +1286,16 @@
                                             <TextBox Text="{Binding MinTrackedAltitudeFtText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                      ToolTip="Targets below this altitude are hidden"
                                                      Margin="4,4,4,0" />
+                                        </StackPanel>
+                                    </GroupBox>
+
+                                    <GroupBox Header="VATSIM ATC" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding AtcText}" Foreground="#9AFAD7" />
+                                            <TextBlock Text="ATC on the display shows open center sectors and approach positions. A sector is drawn from the controller's callsign, so it can differ from the area the controller really covers. Altitude limits are not shown."
+                                                       Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                            <TextBlock Text="Sector boundaries: VAT-Spy Data Project, CC BY-SA 4.0"
+                                                       Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,4,0,0" />
                                         </StackPanel>
                                     </GroupBox>
 

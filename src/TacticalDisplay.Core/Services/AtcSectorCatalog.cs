@@ -1,0 +1,145 @@
+using System.Globalization;
+using System.Text.Json;
+using TacticalDisplay.Core.Models;
+
+namespace TacticalDisplay.Core.Services;
+
+/// <summary>Finds the area of a VATSIM controller from its callsign, using the files of the VAT-Spy Data Project.</summary>
+public sealed class AtcSectorCatalog
+{
+    private readonly Dictionary<string, AirspaceCoordinate> _airports = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _boundaryIdsByPrefix = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _boundaryIdsByIcao = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string[]> _upperRegions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<AirspacePolygon>> _boundaries = new(StringComparer.OrdinalIgnoreCase);
+
+    private AtcSectorCatalog() { }
+
+    /// <exception cref="InvalidDataException">The files do not contain any sectors.</exception>
+    public static AtcSectorCatalog Parse(string vatSpyData, JsonElement boundaries)
+    {
+        var catalog = new AtcSectorCatalog();
+        catalog.ReadBoundaries(boundaries);
+        catalog.ReadVatSpyData(vatSpyData);
+        if (catalog._boundaries.Count == 0 || catalog._boundaryIdsByIcao.Count == 0)
+            throw new InvalidDataException("The VAT-Spy data does not contain any sectors.");
+        return catalog;
+    }
+
+    /// <summary>Groups the positions by area. Positions whose area is unknown are left out.</summary>
+    public IReadOnlyList<AtcSector> Resolve(IEnumerable<AtcPosition> positions)
+    {
+        var sectors = new Dictionary<string, List<AtcPosition>>(StringComparer.OrdinalIgnoreCase);
+        var approaches = new Dictionary<string, List<AtcPosition>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var position in positions.OrderBy(position => position.Callsign, StringComparer.Ordinal))
+        {
+            var parts = position.Callsign.Split('_', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length < 2) continue;
+            switch (parts[^1].ToUpperInvariant())
+            {
+                case "CTR" or "FSS":
+                    foreach (var id in FindBoundaryIds(parts[..^1])) Add(sectors, id, position);
+                    break;
+                case "APP" or "DEP" when _airports.ContainsKey(parts[0]):
+                    Add(approaches, parts[0], position);
+                    break;
+            }
+        }
+
+        return sectors.Select(pair => new AtcSector(pair.Key, pair.Value, _boundaries[pair.Key], null))
+            .Concat(approaches.Select(pair => new AtcSector(pair.Key, pair.Value, [], _airports[pair.Key])))
+            .OrderBy(sector => sector.Id, StringComparer.Ordinal)
+            .ToArray();
+
+        static void Add(Dictionary<string, List<AtcPosition>> target, string id, AtcPosition position)
+        {
+            if (!target.TryGetValue(id, out var list)) target[id] = list = [];
+            list.Add(position);
+        }
+    }
+
+    /// <summary>The longest known prefix wins: EFIN_C_CTR is sector C, and an unknown EFIN_X_CTR is the whole region.</summary>
+    private IReadOnlyList<string> FindBoundaryIds(string[] parts)
+    {
+        for (var length = parts.Length; length > 0; length--)
+        {
+            var prefix = string.Join('_', parts[..length]);
+            if ((_boundaryIdsByPrefix.TryGetValue(prefix, out var id) || _boundaryIdsByIcao.TryGetValue(prefix, out id)) &&
+                _boundaries.ContainsKey(id))
+                return [id];
+            if (_upperRegions.TryGetValue(prefix, out var members))
+                return members.Select(member => _boundaryIdsByIcao.GetValueOrDefault(member, member))
+                    .Where(_boundaries.ContainsKey).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+        return [];
+    }
+
+    private void ReadVatSpyData(string text)
+    {
+        var section = string.Empty;
+        foreach (var rawLine in text.Split('\n'))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0 || line[0] == ';') continue;
+            if (line[0] == '[')
+            {
+                section = line.Trim('[', ']').ToUpperInvariant();
+                continue;
+            }
+
+            var fields = line.Split('|', StringSplitOptions.TrimEntries);
+            switch (section)
+            {
+                // ICAO|Name|Latitude|Longitude|IATA/LID|FIR|IsPseudo
+                case "AIRPORTS" when fields.Length >= 5 &&
+                    TryReadCoordinate(fields[2], 90, out var latitude) && TryReadCoordinate(fields[3], 180, out var longitude):
+                    var coordinate = new AirspaceCoordinate(latitude, longitude);
+                    _airports.TryAdd(fields[0], coordinate);
+                    if (fields[4].Length > 0) _airports.TryAdd(fields[4], coordinate);
+                    break;
+                // ICAO|Name|Callsign prefix|Boundary
+                case "FIRS" when fields.Length >= 4 && fields[3].Length > 0:
+                    _boundaryIdsByIcao.TryAdd(fields[0], fields[3]);
+                    if (fields[2].Length > 0) _boundaryIdsByPrefix.TryAdd(fields[2], fields[3]);
+                    break;
+                // Code|Name|FIR,FIR
+                case "UIRS" when fields.Length >= 3:
+                    _upperRegions.TryAdd(fields[0], fields[2].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+                    break;
+            }
+        }
+    }
+
+    private void ReadBoundaries(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("features", out var features) || features.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("The sector boundaries are not a GeoJSON feature collection.");
+        foreach (var feature in features.EnumerateArray())
+        {
+            if (!feature.TryGetProperty("properties", out var properties) || properties.ValueKind != JsonValueKind.Object ||
+                !properties.TryGetProperty("id", out var idNode) || idNode.GetString() is not { Length: > 0 } id ||
+                !feature.TryGetProperty("geometry", out var geometry) || geometry.ValueKind != JsonValueKind.Object ||
+                !geometry.TryGetProperty("coordinates", out var coordinates))
+                continue;
+            var polygons = geometry.GetProperty("type").GetString() switch
+            {
+                "Polygon" => [coordinates],
+                "MultiPolygon" => coordinates.EnumerateArray().ToArray(),
+                _ => Array.Empty<JsonElement>()
+            };
+            if (!_boundaries.TryGetValue(id, out var list)) _boundaries[id] = list = [];
+            foreach (var polygon in polygons)
+            {
+                if (polygon.GetArrayLength() == 0) continue;
+                var exterior = polygon[0].EnumerateArray()
+                    .Where(point => point.GetArrayLength() >= 2)
+                    .Select(point => new AirspaceCoordinate(point[1].GetDouble(), point[0].GetDouble()))
+                    .ToArray();
+                if (exterior.Length >= 3) list.Add(new AirspacePolygon(exterior));
+            }
+        }
+    }
+
+    private static bool TryReadCoordinate(string text, double limit, out double value) =>
+        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && System.Math.Abs(value) <= limit;
+}

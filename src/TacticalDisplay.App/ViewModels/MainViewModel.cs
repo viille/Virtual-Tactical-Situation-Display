@@ -46,6 +46,16 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private OwnshipState? _latestOwnship;
     private readonly DispatcherTimer _renderTimer;
     private readonly DispatcherTimer _airspaceTimer;
+    private static readonly TimeSpan AtcRefreshInterval = TimeSpan.FromSeconds(60);
+    private readonly VatsimAtcService _atcService = new();
+    private readonly DispatcherTimer _atcTimer;
+    private IReadOnlyList<AtcSector> _openAtcSectors = [];
+    private IReadOnlyList<AtcSector> _atcSectors = [];
+    private (IReadOnlyList<AtcSector> Source, double LatitudeDeg, double LongitudeDeg, int RangeNm)? _atcLayout;
+    private string _ownAtcText = string.Empty;
+    private string _atcText = "ATC: off";
+    private DateTimeOffset _atcRequestedAt = DateTimeOffset.MinValue;
+    private bool _atcLoading;
     private readonly CancellationTokenSource _runCts = new();
     private TacticalPicture? _picture;
     private IReadOnlyList<AirspaceArea> _airspaces = [];
@@ -138,6 +148,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         ToggleMapCommand = CreateUiCommand(nameof(ToggleMapCommand), ToggleMap);
         ToggleAirspaceCommand = CreateUiCommand(nameof(ToggleAirspaceCommand), ToggleAirspace);
         ToggleControlledAirspaceCommand = CreateUiCommand(nameof(ToggleControlledAirspaceCommand), ToggleControlledAirspace);
+        ToggleAtcSectorsCommand = CreateUiCommand(nameof(ToggleAtcSectorsCommand), ToggleAtcSectors);
         ToggleLabelsCommand = CreateUiCommand(nameof(ToggleLabelsCommand), ToggleLabels);
         ToggleTrailsCommand = CreateUiCommand(nameof(ToggleTrailsCommand), ToggleTrails);
         ToggleBullseyeCommand = CreateUiCommand(nameof(ToggleBullseyeCommand), ToggleBullseye);
@@ -194,6 +205,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _airspaceTimer.Tick += (_, _) => _ = LoadAirspacesAsync();
         _airspaceTimer.Start();
         _ = LoadAirspacesAsync();
+        _atcTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _atcTimer.Tick += (_, _) => UpdateAtcSectors();
+        _atcTimer.Start();
+        UpdateAtcSectors();
         InitializeBullseyeText();
         XPlane12ApiBaseUrlText = Settings.XPlane12ApiBaseUrl;
         MinTrackedAltitudeFtText = Settings.MinTrackedAltitudeFt.ToString("0.##", CultureInfo.InvariantCulture);
@@ -249,6 +264,26 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         get => _webDisplayText;
         private set => SetField(ref _webDisplayText, value);
+    }
+
+    /// <summary>Open VATSIM sectors near the ownship, cut to the area around the scope.</summary>
+    public IReadOnlyList<AtcSector> AtcSectors
+    {
+        get => _atcSectors;
+        private set => SetField(ref _atcSectors, value);
+    }
+
+    /// <summary>The open positions whose sector the ownship is in, one on each line.</summary>
+    public string OwnAtcText
+    {
+        get => _ownAtcText;
+        private set => SetField(ref _ownAtcText, value);
+    }
+
+    public string AtcText
+    {
+        get => _atcText;
+        private set => SetField(ref _atcText, value);
     }
 
     public string AirspaceText
@@ -922,6 +957,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand ToggleMapCommand { get; }
     public RelayCommand ToggleAirspaceCommand { get; }
     public RelayCommand ToggleControlledAirspaceCommand { get; }
+    public RelayCommand ToggleAtcSectorsCommand { get; }
     public RelayCommand ToggleLabelsCommand { get; }
     public RelayCommand ToggleTrailsCommand { get; }
     public RelayCommand ToggleBullseyeCommand { get; }
@@ -992,6 +1028,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             _renderTimer.Stop();
             _tacticalTelemetryTimer.Stop();
             _airspaceTimer.Stop();
+            _atcTimer.Stop();
             _runCts.Cancel();
             Aar.Dispose();
             _aarFuelTransferCoordinator.Dispose();
@@ -1004,6 +1041,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         finally
         {
             _airspaceDataService.Dispose();
+            _atcService.Dispose();
             _runCts.Dispose();
         }
     }
@@ -1045,6 +1083,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 return true;
             case "area":
                 ToggleControlledAirspaceCommand.Execute(null);
+                return true;
+            case "atc":
+                ToggleAtcSectorsCommand.Execute(null);
                 return true;
             case "pin":
                 ToggleAlwaysOnTopCommand.Execute(null);
@@ -1245,6 +1286,82 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         Settings.ShowControlledAirspaceLayer = !Settings.ShowControlledAirspaceLayer;
         Raise(nameof(Settings));
+    }
+
+    private void ToggleAtcSectors()
+    {
+        Settings.ShowAtcSectors = !Settings.ShowAtcSectors;
+        Raise(nameof(Settings));
+        UpdateAtcSectors();
+    }
+
+    private void UpdateAtcSectors()
+    {
+        if (!Settings.ShowAtcSectors)
+        {
+            // Nothing is downloaded while the overlay is hidden, so do not bring back old frequencies later.
+            _openAtcSectors = [];
+            _atcLayout = null;
+            _atcRequestedAt = DateTimeOffset.MinValue;
+            if (AtcSectors.Count > 0) AtcSectors = [];
+            OwnAtcText = string.Empty;
+            AtcText = "ATC: off";
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (!_atcLoading && now - _atcRequestedAt >= AtcRefreshInterval)
+        {
+            _atcRequestedAt = now;
+            _ = LoadAtcAsync();
+        }
+
+        if (Picture?.Ownship is not { } ownship)
+        {
+            if (AtcSectors.Count > 0) AtcSectors = [];
+            _atcLayout = null;
+            OwnAtcText = string.Empty;
+            return;
+        }
+
+        OwnAtcText = string.Join("\n", AtcSectorLayout.FindPositionsAt(_openAtcSectors, ownship.LatitudeDeg, ownship.LongitudeDeg)
+            .Take(4).Select(position => position.Label));
+        // The cut sectors reach well past the scope, so a new cut is needed only after flying a part of the range.
+        if (_atcLayout is { } layout && ReferenceEquals(layout.Source, _openAtcSectors) && layout.RangeNm == Settings.SelectedRangeNm &&
+            GeoMath.DistanceNm(layout.LatitudeDeg, layout.LongitudeDeg, ownship.LatitudeDeg, ownship.LongitudeDeg) < layout.RangeNm * 0.1)
+            return;
+        _atcLayout = (_openAtcSectors, ownship.LatitudeDeg, ownship.LongitudeDeg, Settings.SelectedRangeNm);
+        AtcSectors = AtcSectorLayout.Arrange(_openAtcSectors, ownship.LatitudeDeg, ownship.LongitudeDeg, Settings.SelectedRangeNm);
+    }
+
+    private async Task LoadAtcAsync()
+    {
+        _atcLoading = true;
+        if (_openAtcSectors.Count == 0) AtcText = "ATC: loading";
+        var failed = false;
+        IReadOnlyList<AtcSector> sectors = [];
+        try
+        {
+            sectors = await Task.Run(() => _atcService.LoadAsync(Settings.VatsimDataFeedUrl, _runCts.Token), _runCts.Token);
+        }
+        catch (OperationCanceledException) when (_runCts.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            failed = true;
+            DataSourceDebugLog.Info("ATC", $"ATC load failed | {ex.Message}");
+        }
+        finally
+        {
+            _atcLoading = false;
+        }
+
+        if (!Settings.ShowAtcSectors) return;
+        _openAtcSectors = sectors;
+        AtcText = failed ? "ATC: unavailable, trying again" : $"ATC: {sectors.SelectMany(sector => sector.Positions).DistinctBy(position => position.Callsign).Count()} open positions on VATSIM";
+        UpdateAtcSectors();
     }
 
     private void ToggleLabels()

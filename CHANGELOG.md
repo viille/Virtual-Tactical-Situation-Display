@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.16.4-rc.4 (Unreleased)
+- Add an ATC overlay on the scope and tablet with open VATSIM center sectors, approach positions, and their frequencies. It names the sector you are in and is off by default.
 - Refuse to add fuel in MSFS when a tank is already full. Bridges up to 1.1.9 write such a tank as empty. The bridge source is fixed as 1.1.10, but the embedded package must still be rebuilt with the MSFS SDK.
 - Do not count engine fuel burn as transferred AAR fuel, and always report fuel that was added when a transfer is cancelled during verification.
 - Keep the agreed AAR flow rate when a fuel write takes longer than a second, compensate for clock differences between the aircraft, and tolerate one missed fuel reading.

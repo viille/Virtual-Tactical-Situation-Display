@@ -44,6 +44,7 @@ public sealed class TacticalDisplaySettings
     public double TargetSymbolScale { get; set; } = 1.0;
     public bool ShowAirspaceBoundaries { get; set; } = true;
     public bool ShowControlledAirspaceLayer { get; set; }
+    public bool ShowAtcSectors { get; set; }
     public bool ShowOnlyActiveAirspaceBoundaries { get; set; } = true;
     public bool ShowUpcomingAirspaceBookings { get; set; }
     public double AirspaceOpacity { get; set; } = 1.0;
@@ -102,6 +103,7 @@ public static class HotkeyDefaults
         new("labels", "Cycle labels", string.Empty, "B"),
         new("airspace", "Toggle LARA airspace", string.Empty, string.Empty),
         new("area", "Toggle controlled airspace", string.Empty, string.Empty),
+        new("atc", "Toggle open VATSIM sectors", string.Empty, string.Empty),
         new("pin", "Pin window on top", "Ctrl+T", string.Empty),
         new("fullscreen", "Toggle fullscreen", "Ctrl+Shift+F", string.Empty),
         new("settings", "Show or hide settings", "Ctrl+H", "Start"),

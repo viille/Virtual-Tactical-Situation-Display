@@ -56,6 +56,7 @@ Press `?` in the display for the in-app guide to setup, scope controls, traffic 
 - `BE`: show or hide bullseye
 - `LARA`: show or hide active V-LARA airspace
 - `AREA`: show or hide controlled airspace map style
+- `ATC`: show or hide open VATSIM center sectors and approach positions with their frequencies
 - `INT`: select or clear an intercept target
 - `LBL`: cycle label detail
 - `KNEE`: show or hide kneepad
@@ -67,6 +68,12 @@ Press `?` in the display for the in-app guide to setup, scope controls, traffic 
 Click a target to cycle its affiliation. Right click a target or label to rename it. Drag a label to move it. Middle click a target or label to hide or show that label.
 
 TacticalLink is opt-in. VTSD Cloud sign-in alone does not connect or share location. TacticalLink uses the active VATSIM callsign to identify a connected simulator participant and sends direct simulator telemetry only to nearby TacticalLink peers. It is a simulator feature and is not a public tracking service.
+
+## VATSIM ATC
+
+`ATC` shows the center sectors and approach positions that are open on VATSIM, and names the sector you are in. Sectors are found from the controller's callsign, so the drawn area can differ from the one the controller really covers. Altitude limits are not shown, and some approach positions, mainly in the United States, have no known location.
+
+Sector boundaries come from the [VAT-Spy Data Project](https://github.com/vatsimnetwork/vatspy-data-project), licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 ## Tablet Display
 
@@ -104,12 +111,11 @@ Debug logs are written to `%APPDATA%\VirtualTacticalSituationDisplay\logs\debug.
 
 ## Roadmap
 
-This is the current plan. It has no fixed dates, and the order can change. Finished changes are listed in the [changelog](CHANGELOG.md).
+The goal is one tool for a group that flies together, from planning through the flight to the debrief. This is the current plan. It has no fixed dates, and the order can change. Finished changes are listed in the [changelog](CHANGELOG.md).
 
 ### 0.16.4: reliability
 
-This version adds no large features. What remains before the final release:
-
+- [x] show open VATSIM sectors and their frequencies on the scope and tablet
 - [ ] ship MSFS AAR Bridge 1.1.10, which no longer empties full tanks when fuel is added
 - [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway
 - [ ] test updates, recovery after crashes, the tablet, and long flights on Windows
@@ -122,7 +128,22 @@ In planned order:
 - [ ] rendezvous help: heading and time to the selected tanker
 - [ ] sounds for contact, disconnect, breakaway, and completed transfer
 - [ ] separate contact areas for boom and drogue refueling, by aircraft type
+- [ ] bingo fuel: when to leave for the selected airport or tanker
 - [ ] practice mode with a simulated tanker, for training without another pilot
+
+### 0.18: shared tactical picture
+
+- [ ] groups that are joined with a code, so that shared data stays inside the group
+- [ ] shared target classifications, bullseye, marked points, and intercept assignments
+- [ ] flight overview: distance, altitude, fuel, and state of every member
+- [ ] grouping of close targets into one symbol with count and altitude
+- [ ] picture call: the situation as one line to read on the radio or hear as speech
+
+### 0.19: from plan to debrief
+
+- [ ] routes and mission points that are shared with the group
+- [ ] flight recording and replay on the map with a timeline
+- [ ] controller view without an own aircraft
 
 ### Under the hood
 
@@ -136,6 +157,14 @@ These are not planned for a specific version:
 
 - refueling several receivers from one tanker at the same time
 - hose physics and manual boom control
+- CAP and refueling tracks, and speed for a time on target
+- alerts for target distance and reserved airspace
+- wind and METAR for the selected airport
+- settings profiles by aircraft role, and a first-start guide
+- a different range on the tablet than on the desktop
+- Stream Deck support
+- Finnish user interface
+- an open interface for add-ons
 
 Ideas and bug reports are welcome in [GitHub issues](https://github.com/viille/Virtual-Tactical-Situation-Display/issues).
 
