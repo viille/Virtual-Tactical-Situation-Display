@@ -194,6 +194,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
+                    <!-- How the map looks. The tablet page in WebDisplayServer has its buttons in the same places. -->
                     <StackPanel Grid.Row="0"
                                 Grid.Column="1"
                                 Orientation="Horizontal"
@@ -201,12 +202,17 @@
                                 VerticalAlignment="Center">
                         <Button Content="N/HDG" ToolTip="Turn the display: north up or your heading up" Command="{Binding ToggleOrientationCommand}" Style="{StaticResource MfdButtonStyle}" />
                         <Border Style="{StaticResource MfdTickStyle}" />
-                        <StackPanel VerticalAlignment="Center" Margin="10,0">
+                        <TextBlock Text="MAP" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
+                        <StackPanel VerticalAlignment="Center" Margin="4,0">
                             <Button Content="&#x2191;" ToolTip="Map: brighter" Command="{Binding IncreaseMapOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
                             <Button Content="&#x2193;" ToolTip="Map: dimmer" Command="{Binding DecreaseMapOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
                         </StackPanel>
                         <Border Style="{StaticResource MfdTickStyle}" />
-                        <ToggleButton Content="MAP" ToolTip="Show or hide the map" Command="{Binding ToggleMapCommand}" IsChecked="{Binding Settings.ShowMapLayer, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
+                        <TextBlock Text="LBL" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
+                        <StackPanel VerticalAlignment="Center" Margin="4,0">
+                            <Button Content="&#x2191;" ToolTip="Label background: stronger" Command="{Binding IncreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
+                            <Button Content="&#x2193;" ToolTip="Label background: fainter" Command="{Binding DecreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
+                        </StackPanel>
                     </StackPanel>
                     <StackPanel Grid.Row="0"
                                 Grid.Column="0"
@@ -246,34 +252,30 @@
                                 WindowChrome.IsHitTestVisibleInChrome="True"
                                 Style="{StaticResource MfdWindowButtonStyle}" />
                     </StackPanel>
+                    <!-- Windows and tools. -->
                     <StackPanel Grid.Row="2"
                                 Grid.Column="1"
                                 Orientation="Horizontal"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Top">
+                        <ToggleButton Content="KNEE" ToolTip="Kneepad: briefing text, images, and web pages" Command="{Binding ToggleKneepadCommand}" IsChecked="{Binding ShowKneepad, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
+                        <ToggleButton Content="TAC" ToolTip="TacticalLink and refueling: share your position with other VTSD pilots" Command="{Binding ToggleTacticalLinkMenuCommand}" IsChecked="{Binding ShowTacticalLinkMenu, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
                         <ToggleButton Content="WEB" ToolTip="Tablet display: start or stop. The address is at the bottom of the window" IsChecked="{Binding WebServerEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource MfdToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdTickStyle}" />
-                        <ToggleButton Content="KNEE" ToolTip="Kneepad: briefing text, images, and web pages" Command="{Binding ToggleKneepadCommand}" IsChecked="{Binding ShowKneepad, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
-                        <Border Style="{StaticResource MfdTickStyle}" />
-                        <StackPanel VerticalAlignment="Center" Margin="10,0">
-                            <Button Content="&#x2191;" ToolTip="Label background: stronger" Command="{Binding IncreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
-                            <Button Content="&#x2193;" ToolTip="Label background: fainter" Command="{Binding DecreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
-                        </StackPanel>
-                        <Border Style="{StaticResource MfdTickStyle}" />
                         <ToggleButton Content="SET" ToolTip="Settings" Command="{Binding ToggleSettingsCommand}" IsChecked="{Binding ShowSettings, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
-                        <Border Style="{StaticResource MfdTickStyle}" />
-                        <ToggleButton Content="TAC" ToolTip="TacticalLink and refueling: share your position with other VTSD pilots" Command="{Binding ToggleTacticalLinkMenuCommand}" IsChecked="{Binding ShowTacticalLinkMenu, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
+                        <ToggleButton Content="PIN" ToolTip="Pin: keep the window on top of other windows" Command="{Binding ToggleAlwaysOnTopCommand}" IsChecked="{Binding IsAlwaysOnTop, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
                     </StackPanel>
+                    <!-- Range and traffic. -->
                     <StackPanel Grid.Row="1" Grid.Column="0" VerticalAlignment="Center">
                         <Button Content="RNG +" ToolTip="Range: see farther" Command="{Binding IncreaseRangeCommand}" Style="{StaticResource MfdSideButtonStyle}" />
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
                         <Button Content="RNG -" ToolTip="Range: see closer" Command="{Binding DecreaseRangeCommand}" Style="{StaticResource MfdSideButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="DCLR" ToolTip="Declutter: show only the nearest traffic" Command="{Binding ToggleDeclutterCommand}" IsChecked="{Binding Settings.Declutter, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                        <Button Content="TGT +" ToolTip="Target symbols: larger" Command="{Binding IncreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdSideButtonStyle}" />
+                        <Button Content="TGT -" ToolTip="Target symbols: smaller" Command="{Binding DecreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdSideButtonStyle}" />
+                        <Button Content="LBL" ToolTip="Labels: change how much is shown next to each target" Command="{Binding ToggleLabelsCommand}" Style="{StaticResource MfdSideButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
                         <ToggleButton Content="TRAIL" ToolTip="Trails: show where the traffic has been" Command="{Binding ToggleTrailsCommand}" IsChecked="{Binding Settings.TrailsEnabled, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="BE" ToolTip="Bullseye: set or clear the reference point" Command="{Binding ToggleBullseyeCommand}" IsChecked="{Binding BullseyeButtonActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                        <ToggleButton Content="DCLR" ToolTip="Declutter: show only the nearest traffic" Command="{Binding ToggleDeclutterCommand}" IsChecked="{Binding Settings.Declutter, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
                         <ToggleButton ToolTip="Intercept: press this, then click a target to get a heading to it" Command="{Binding ToggleInterceptCommand}" IsChecked="{Binding InterceptModeActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}">
                             <TextBlock Text="{Binding InterceptToggleText}">
@@ -294,20 +296,15 @@
                         </ToggleButton>
                     </StackPanel>
 
+                    <!-- What the map shows. -->
                     <StackPanel Grid.Row="1" Grid.Column="2" VerticalAlignment="Center">
-                        <ToggleButton Content="PIN" ToolTip="Pin: keep the window on top of other windows" Command="{Binding ToggleAlwaysOnTopCommand}" IsChecked="{Binding IsAlwaysOnTop, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="LARA" ToolTip="Reserved military airspace from V-LARA" Command="{Binding ToggleAirspaceCommand}" IsChecked="{Binding Settings.ShowAirspaceBoundaries, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
+                        <ToggleButton Content="MAP" ToolTip="Show or hide the map" Command="{Binding ToggleMapCommand}" IsChecked="{Binding Settings.ShowMapLayer, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <ToggleButton Content="AREA" ToolTip="Controlled airspace on the map" Command="{Binding ToggleControlledAirspaceCommand}" IsChecked="{Binding Settings.ShowControlledAirspaceLayer, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
+                        <ToggleButton Content="LARA" ToolTip="Reserved military airspace from V-LARA" Command="{Binding ToggleAirspaceCommand}" IsChecked="{Binding Settings.ShowAirspaceBoundaries, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <ToggleButton Content="ATC" Command="{Binding ToggleAtcSectorsCommand}" IsChecked="{Binding Settings.ShowAtcSectors, Mode=OneWay}" ToolTip="{Binding AtcToolTipText}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <Button Content="LBL" ToolTip="Labels: change how much is shown next to each target" Command="{Binding ToggleLabelsCommand}" Style="{StaticResource MfdSideButtonStyle}" />
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <Button Content="TGT +" ToolTip="Target symbols: larger" Command="{Binding IncreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdSideButtonStyle}" />
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <Button Content="TGT -" ToolTip="Target symbols: smaller" Command="{Binding DecreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdSideButtonStyle}" />
+                        <ToggleButton Content="BE" ToolTip="Bullseye: set or clear the reference point" Command="{Binding ToggleBullseyeCommand}" IsChecked="{Binding BullseyeButtonActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                     </StackPanel>
 
                     <Border Grid.Row="1" Grid.Column="3" VerticalAlignment="Top" Margin="8,0,0,0"
@@ -488,7 +485,7 @@
 
                                             <TextBlock Text="SCOPE AND MAP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="RNG + / RNG - change range. The four rings mark 25%, 50%, 75% and 100% of that range. N/HDG switches north-up and heading-up. MAP toggles the map." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="Top arrows change map opacity; bottom arrows change overlay and label-background opacity. DCLR reduces clutter. TRAIL toggles target trails. TGT + / TGT - resize target symbols." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
+                                            <TextBlock Text="The buttons on the left are for range and traffic, the ones on the right choose what the map shows, the ones at the top change how it looks, and the ones at the bottom open windows. The MAP arrows change the brightness of the map and the LBL arrows the background of the labels. DCLR reduces clutter. TRAIL toggles target trails. TGT + / TGT - resize target symbols." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="LARA shows active V-LARA boundaries. AREA switches the map to the controlled-airspace style. ATC colors the areas and airports that have open VATSIM ATC in blue, and opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. PIN keeps the window above other windows. FULL toggles fullscreen; Esc exits fullscreen." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="TRAFFIC AND LABELS" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />

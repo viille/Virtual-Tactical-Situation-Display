@@ -3,7 +3,8 @@
 Tests and CI do not cover these. Go through them on Windows with a release candidate before the final release.
 
 ## Before the tag
-- `CHANGELOG.md` has a section for the version. It is written for the people who fly with VTSD and becomes the release notes. A final release needs its own section that sums up its release candidates.
+- `docs/release-notes/<version>.md` tells users what changes for them; it becomes the release text. A final release needs its own file that sums up its release candidates.
+- `CHANGELOG.md` has a section for the version with the technical changes.
 - The TacticalLink server is updated separately if `src/TacticalLink.Server` or `src/TacticalLink.Contracts` has changed.
 
 ## App
@@ -20,7 +21,8 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - The map and a kneepad web page return after their WebView2 browser processes are ended.
 - A tablet pairs with the code and keeps working after VTSD restarts.
 - `ATC` colors open sectors and airports. Its list is beside the map, never on it, and scrolls and folds; the map gets narrower and wider with it.
-- Reserved airspace shows its altitude block, and upcoming bookings also the start time.
+- Reserved airspace shows its altitude block. Active reservations are filled yellow; upcoming ones have a dashed yellow outline and the start time.
+- The buttons are in the same places on the desktop and the tablet, and all fit when the window is at its smallest.
 
 ## Traffic and refueling
 - MSFS traffic shows, and formation members get the right callsigns. The debug log has the `atcId` and `model` of aircraft drawn by other programs.

@@ -86,6 +86,7 @@ jobs:
             throw "release.yml on this branch cannot be started by this workflow. Update the branch from main."
           }
           ./src/MSFS.AarBridge/Test-BridgePackage.ps1
+          ./.github/scripts/Test-ReleaseNotes.ps1 -Version "${{ steps.version.outputs.version }}"
 
       - name: Create And Push Tag
         shell: pwsh

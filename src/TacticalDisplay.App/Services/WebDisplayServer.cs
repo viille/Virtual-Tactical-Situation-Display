@@ -1247,11 +1247,12 @@ public sealed class WebDisplayServer : IAsyncDisposable
       letter-spacing: 0;
       touch-action: manipulation;
     }
+    .arrow-label { color: #8ea5ad; font-size: 11px; font-weight: 600; }
     .arrow-stack {
       display: flex;
       flex-direction: column;
       justify-content: center;
-      margin: 0 10px;
+      margin: 0 4px;
     }
     .arrow-stack button {
       width: 22px;
@@ -1284,13 +1285,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
       border: 1px solid #6f8792;
       background: #27414b;
     }
-    .slot {
-      height: 34px;
-      min-width: 44px;
-      margin: 5px;
-      border: 1px solid #566976;
-      background: #263742;
-    }
     button.active {
       border-color: #9afad7;
       border-width: 2px;
@@ -1309,6 +1303,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
     .mapboxgl-control-container {
       font-family: Consolas, monospace;
       font-size: 10px;
+    }
+    @media (max-height: 620px) {
+      .left-controls button, .right-controls button { height: 32px; min-height: 32px; margin: 2px 3px; }
+      .side-tick { margin: 2px auto; }
     }
     @media (max-width: 720px) {
       body { padding: 2px; }
@@ -1338,41 +1336,42 @@ public sealed class WebDisplayServer : IAsyncDisposable
     <div class="top-controls">
       <button type="button" data-command="orientation" id="orientationBtn">N/HDG</button>
       <div class="tick"></div>
+      <span class="arrow-label">MAP</span>
       <div class="arrow-stack">
         <button type="button" data-command="map-opacity-up">&#x2191;</button>
         <button type="button" data-command="map-opacity-down">&#x2193;</button>
       </div>
       <div class="tick"></div>
-      <button type="button" data-command="map" id="mapBtn">MAP</button>
+      <span class="arrow-label">LBL</span>
+      <div class="arrow-stack">
+        <button type="button" data-command="map-overlay-opacity-up">&#x2191;</button>
+        <button type="button" data-command="map-overlay-opacity-down">&#x2193;</button>
+      </div>
     </div>
     <div class="fullscreen-controls">
       <button type="button" id="fullscreenBtn">FULL</button>
     </div>
     <div class="left-controls">
       <button type="button" data-command="range-up">RNG +</button>
-      <div class="side-tick"></div>
       <button type="button" data-command="range-down">RNG -</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="declutter" id="declutterBtn">DCLR</button>
+      <button type="button" data-command="target-up">TGT +</button>
+      <button type="button" data-command="target-down">TGT -</button>
+      <button type="button" data-command="labels" id="labelsBtn">LBL</button>
       <div class="side-tick"></div>
       <button type="button" data-command="trails" id="trailsBtn">TRAIL</button>
-      <div class="side-tick"></div>
-      <button type="button" data-command="bullseye" id="bullseyeBtn">BE</button>
+      <button type="button" data-command="declutter" id="declutterBtn">DCLR</button>
       <div class="side-tick"></div>
       <button type="button" data-command="intercept" id="interceptBtn">INT</button>
     </div>
     <div class="right-controls">
-      <button type="button" data-command="lara" id="laraBtn">LARA</button>
-      <div class="side-tick"></div>
+      <button type="button" data-command="map" id="mapBtn">MAP</button>
       <button type="button" data-command="area" id="areaBtn">AREA</button>
       <div class="side-tick"></div>
+      <button type="button" data-command="lara" id="laraBtn">LARA</button>
       <button type="button" data-command="atc" id="atcBtn">ATC</button>
       <div class="side-tick"></div>
-      <div class="slot"></div>
-      <div class="side-tick"></div>
-      <button type="button" data-command="target-up">TGT +</button>
-      <div class="side-tick"></div>
-      <button type="button" data-command="target-down">TGT -</button>
+      <button type="button" data-command="bullseye" id="bullseyeBtn">BE</button>
     </div>
     <details id="atcPanel" class="atc-panel" open hidden><summary>ATC</summary><div id="atcList"></div></details>
     <div class="display-surface">
@@ -1394,14 +1393,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     </div>
     <div class="bottom">
       <div class="bottom-controls">
-        <button type="button" data-command="labels" id="labelsBtn">LBL</button>
-        <div class="tick"></div>
         <button type="button" data-command="kneepad" id="kneepadBtn">KNEE</button>
-        <div class="tick"></div>
-        <div class="arrow-stack">
-          <button type="button" data-command="map-overlay-opacity-up">&#x2191;</button>
-          <button type="button" data-command="map-overlay-opacity-down">&#x2193;</button>
-        </div>
       </div>
       <div class="status">
         <span id="range" class="muted">RANGE -- NM</span>
@@ -1974,7 +1966,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
               label: `rgba(255,120,120,${opacity})`
             }
           : airspace.isUpcoming
-            ? { stroke: `rgba(130,190,175,${0.58 * opacity})`, fill: 'transparent', width: 1, label: `rgba(145,200,185,${0.8 * opacity})` }
+            ? { stroke: `rgba(247,200,115,${0.74 * opacity})`, fill: 'transparent', width: 1, label: `rgba(247,200,115,${0.84 * opacity})` }
           : airspace.isActive
             ? {
                 stroke: `rgba(247,200,115,${0.82 * opacity})`,

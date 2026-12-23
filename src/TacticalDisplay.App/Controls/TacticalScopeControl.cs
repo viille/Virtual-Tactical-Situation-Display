@@ -440,7 +440,7 @@ public sealed class TacticalScopeControl : FrameworkElement
                     {
                         if (isUpcoming)
                         {
-                            var upcomingPen = new Pen(new SolidColorBrush(WithScaledAlpha(130, 120, 190, 170, opacity)), 1.0) { DashStyle = DashStyles.Dash };
+                            var upcomingPen = new Pen(new SolidColorBrush(WithScaledAlpha(190, 247, 200, 115, opacity)), 1.0) { DashStyle = DashStyles.Dash };
                             dc.DrawGeometry(Brushes.Transparent, upcomingPen, geometry);
                         }
                         else dc.DrawGeometry(isActive ? activeFill : inactiveFill, isActive ? pen : inactivePen, geometry);
@@ -610,7 +610,7 @@ public sealed class TacticalScopeControl : FrameworkElement
             ? WithScaledAlpha(255, 255, 120, 120, opacity)
             : WithScaledAlpha(255, 247, 200, 115, opacity);
         var upcoming = airspace.IsUpcoming && airspace.ReservationStartUtc > DateTimeOffset.UtcNow;
-        var color = upcoming ? WithScaledAlpha(180, 130, 190, 175, opacity) : labelColor;
+        var color = upcoming ? WithScaledAlpha(215, 247, 200, 115, opacity) : labelColor;
         IEnumerable<string> titles = upcoming ? AirspaceLabel.UpcomingTitles(airspace) : [airspace.Name];
         if (upcoming && AirspaceLabel.SmallestExtentNm(airspace) * radius / Settings.SelectedRangeNm < AirspaceLabel.EndTimeMinimumPixels && airspace.ReservationEndUtc.HasValue)
             titles = titles.Skip(1);

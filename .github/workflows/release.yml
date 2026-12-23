@@ -40,17 +40,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The section for this version in CHANGELOG.md, written for users.
+      # Written for users. CHANGELOG.md has the technical changes.
       - name: Read Release Notes
         shell: pwsh
         run: |
-          $version = "${{ needs.resolve-version.outputs.version }}"
-          $changelog = Get-Content CHANGELOG.md -Raw
-          $section = [regex]::Match($changelog, "(?ms)^## $([regex]::Escape($version))(?=\s)[^\n]*\n(.*?)(?=^## |\z)")
-          if (-not $section.Success -or [string]::IsNullOrWhiteSpace($section.Groups[1].Value)) {
-            throw "CHANGELOG.md has no section for $version. Write what changed for the users, then create the tag again."
-          }
-          $section.Groups[1].Value.Trim() | Set-Content -LiteralPath "$env:RUNNER_TEMP/release-notes.md" -Encoding utf8
+          ./.github/scripts/Test-ReleaseNotes.ps1 -Version "${{ needs.resolve-version.outputs.version }}"
+          Copy-Item "docs/release-notes/${{ needs.resolve-version.outputs.version }}.md" "$env:RUNNER_TEMP/release-notes.md"
 
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v5

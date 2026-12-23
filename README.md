@@ -48,21 +48,32 @@ Cloud can sync authorized collections, redeem share codes, cache content for off
 
 Press `?` in the display for the in-app guide to setup, scope controls, traffic labels, TacticalLink and AAR, kneepad, tablet display, and settings.
 
-- `RNG +` / `RNG -`: change range
-- `N/HDG`: switch north-up / heading-up
-- `MAP`: show or hide the map
-- `DCLR`: reduce clutter
+The tablet has the same buttons in the same places, without `TAC`, `WEB`, `SET`, and `PIN`, which belong to the computer.
+
+**Left: range and traffic**
+- `RNG +` / `RNG -`: see farther or closer
+- `TGT +` / `TGT -`: larger or smaller target symbols
+- `LBL`: change how much is shown next to each target
 - `TRAIL`: show or hide trails
-- `BE`: show or hide bullseye
-- `LARA`: show or hide active V-LARA airspace
-- `AREA`: show or hide controlled airspace map style
-- `ATC`: show or hide open VATSIM center sectors and approach positions with their frequencies
+- `DCLR`: show only the nearest traffic
 - `INT`: select or clear an intercept target
-- `LBL`: cycle label detail
-- `KNEE`: show or hide kneepad
-- `WEB`: show or hide tablet web display
-- `TAC`: open TacticalLink; Connect starts location sharing and Disconnect stops it
-- `SET`: show or hide settings
+
+**Right: what the map shows**
+- `MAP`: the map itself
+- `AREA`: controlled airspace
+- `LARA`: reserved military airspace from V-LARA. Active reservations are filled in yellow, and upcoming ones have a dashed yellow outline
+- `ATC`: open VATSIM ATC and its frequencies
+- `BE`: bullseye
+
+**Top: how it looks**
+- `N/HDG`: north up or your heading up
+- `MAP` and `LBL` arrows: brightness of the map and background of the labels
+
+**Bottom: windows**
+- `KNEE`: kneepad
+- `TAC`: TacticalLink and refueling; Connect starts location sharing and Disconnect stops it
+- `WEB`: start or stop the tablet display
+- `SET`: settings
 - `PIN`: keep the window on top
 
 Click a target to cycle its affiliation. Right click a target or label to correct its callsign or to give it a name of your own. A name such as `HAWK 1-4` means that the flight is known, but not which member the aircraft is. Drag a label to move it. Middle click a target or label to hide or show that label.
@@ -133,6 +144,7 @@ In planned order:
 - [ ] sounds for a new request, contact, disconnect, breakaway, and completed transfer
 - [ ] separate contact areas for boom and drogue refueling, by aircraft type
 - [ ] bingo fuel: when to leave for the selected airport or tanker
+- [ ] your own colors for active reservations, upcoming reservations, and open ATC, with a button that brings the defaults back; red stays the same for everyone
 - [ ] practice mode with a simulated tanker or receiver, for training either role without another pilot
 - [ ] first-start guide in three steps: simulator, sign-in, and connection test
 - [ ] ready-for-flight list: simulator, VATSIM callsign, TacticalLink, AAR bridge, and tablet, each with a link to the fix

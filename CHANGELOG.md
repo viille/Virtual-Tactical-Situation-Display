@@ -1,57 +1,59 @@
 # Changelog
 
-<!-- Written for the people who fly with VTSD. The section of a version is published as its release notes. -->
+<!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
 ## 0.16.4-rc.4 - 2026-12-24
-
-### New
-- **Air traffic control:** the new `ATC` button colors the areas and airports that have open VATSIM ATC, and lists their frequencies and UNICOM in a column of its own, so that the list never covers the map. Click the list header to fold it.
-- **Easier start:** every button on the main display explains itself when you point at it, the help starts with the target symbols and colors, and VTSD tells in plain words what to do when the simulator is not connected. Demo traffic is clearly marked.
-- **Trail length:** set the trails behind targets from 10 seconds to 10 minutes in the Display settings.
-- **AAR Bridge 1.1.10 for MSFS:** VTSD now tells you when your installed bridge is out of date, and the refueling panel has a button that updates it.
-- **Correct a callsign:** right-click a target and choose the right callsign from the pilots nearby. It stays until the aircraft leaves your simulator.
-- **Shared callsigns:** when one TacticalLink member knows which aircraft is which, members nearby can get the same callsigns. This starts working when the TacticalLink server has been updated.
-
-### Better
-- **Smooth turning:** the map and the compass rose turn evenly instead of in steps, also on the tablet.
-- **Callsigns:** aircraft flying in formation get the right callsigns much more often, because VTSD follows how the formation joins up, changes shape, and splits. In MSFS it also compares aircraft types. If it still cannot tell the aircraft apart, it shows the flight, such as `HAWK 1-4`, instead of a wrong callsign.
-- **Reserved airspace:** the text on the map is shorter, such as `EFD123 14:30Z` for an upcoming booking, and always has the altitude block, such as `FL095-FL245`. The end time appears when you zoom in. The texts of upcoming bookings no longer cover other airspace texts.
-- **Less load:** finding callsigns uses far less processor time, and debug logging works in the background and turns itself off after 30 minutes.
-- **Tablet:** the bullseye and declutter now work, web pages in the kneepad no longer reload by themselves, and the traffic picture works even if the map cannot start.
-
-### Fixed
-- Refueling in MSFS could empty a tank that was already full.
-- Disconnecting while fuel was flowing stopped the refueling with an error. It now counts the last fuel and ends normally. This and the next fix start working when the TacticalLink server has been updated.
-- Refueling failed when the tanker reached its fuel reserve or the receiver was full. The flow now ends and the aircraft stay in contact.
-- Refueling stopped too early or showed the wrong amount when the engines were running.
-- The selected tanker, receiver, and request disappeared while the refueling panel was open.
-- Old traffic stayed on the display when the simulator stopped sending data. VTSD now shows NO NEW SIMULATOR DATA, and the traffic fades out.
-- The callsign of a pilot who had left VATSIM stayed on the target.
-- Hotkeys could stop working during a long flight, and the kneepad browser did not come back after a crash.
-- VTSD Cloud stayed offline if the network was down when VTSD started.
-- Closure and intercepts were wrong at high altitude on the older X-Plane connection.
-
-### Good to know
-- **Update the AAR Bridge** if you refuel in MSFS: press UPDATE BRIDGE in the refueling panel, and then restart MSFS. With an older bridge, VTSD does not add fuel while a tank is full.
-- **Tablets ask for a code once.** You find it in the Online settings.
-- `ATC` is off until you turn it on. The colored area is an estimate and can differ from the one the controller really covers.
+- Explain every button on the main display with a tooltip, and start the help with the target symbols and colors.
+- Mark demo traffic clearly on the scope and tablet, and tell in plain words what to do when the simulator is not connected. The MSFS diagnostics open only when MSFS has been running for 90 seconds without a connection.
+- Add an `ATC` button on the scope and tablet. It colors the sectors and airports that have open VATSIM ATC, and lists every open position nearby with its frequency, and UNICOM, in a foldable column outside the map. Off by default.
+- Refuse to add fuel in MSFS when a tank is already full. Bridges up to 1.1.9 write such a tank as empty. The embedded bridge is 1.1.10, which fixes it.
+- Do not count engine fuel burn as transferred AAR fuel, and always report fuel that was added when a transfer is cancelled during verification.
+- Keep the agreed AAR flow rate when a fuel write takes longer than a second, compensate for clock differences between the aircraft, and tolerate one missed fuel reading.
+- Keep the selected tanker, receiver, and request while the AAR panel updates. Let the receiver choose Dry Hookup before requesting, accept requests in the mode they were made in, and show failed commands.
+- Require a pairing code for the tablet display on other devices. Tablets keep working after VTSD restarts.
+- Show NO NEW SIMULATOR DATA and age the traffic when the simulator stops sending data.
+- Add a trail length setting from 10 seconds to 10 minutes, also used on the tablet. It replaces the earlier limit of 90 updates.
+- Tablet: draw the bullseye, follow declutter, keep web pages in the kneepad from reloading, keep error messages visible, and work without WebGL or internet access. Send airspace and kneepad text only when they change.
+- Retry VTSD Cloud in the background after a failed start, and continue signing in through short network outages.
+- Keep global hotkeys working when Windows removes the keyboard hook, and recover the kneepad browser after a crash.
+- Use ground speed instead of indicated airspeed for ownship on the older X-Plane connection. Show no intercept for a moving target without a known heading.
+- Tell the aircraft of a formation apart by comparing its shape with VATSIM over several updates. Aircraft too close to tell apart get no callsign instead of a guess.
+- Use the ID that the simulator has for an MSFS aircraft as its callsign when a pilot with that callsign is online nearby.
+- Give an aircraft the callsign of a pilot more than 5 NM from it only after both have flown the same way for 45 seconds, and take back a callsign when the two fly apart.
+- Match callsigns once a second and when VATSIM data changes, instead of at every update.
+- Write the debug log in the background once a second, combine repeated lines, and turn debug logging off after 30 minutes.
+- Release a VATSIM callsign when its pilot has been offline for three minutes, and retry a failed VATSIM download sooner.
+- Create debug reports even when a log cannot be read, and delete unfinished packages.
+- Run the tests before publishing a release. The TacticalLink server refuses to start without a valid JWT public key, and its container has a health check.
+- Show when the installed MSFS AAR Bridge is older than the one in VTSD, in the footer, the AAR panel, and the settings. The AAR panel has an update button.
+- Fail CI and releases when the embedded MSFS AAR Bridge was not built from the current source.
+- Start the release build from the Create Release Tag workflow.
+- Interpolate ownship heading for the map and compass (`HeadingSmoother`), about 0.15 s behind the samples. Draw the compass rose once and rotate it, and send the next camera update only after the previous one is drawn.
+- Match callsigns with trajectory evidence over about ten minutes (`CallsignTrajectoryEvidence`) and with the MSFS aircraft type. The assignment search is bounded. Show the flight, such as `HAWK 1-4`, when its members cannot be told apart.
+- Correct a callsign by hand from the target's context menu.
+- Add the TacticalLink callsign module, which shares confirmed and corrected callsigns within 150 NM.
+- AAR server: DISCONNECT with a fuel portion under way enters `Disconnecting` and completes on both acknowledgements or after 5 s. Reaching the tanker reserve or a full receiver returns to `Contact` with `TRANSFER_STOPPED` and a reason, 10 kg before the limit.
+- Shorten airspace labels, always include the altitude block, and skip upcoming labels that would overlap (`AirspaceLabel`). Draw upcoming reservations in the reservation yellow, dashed and without fill.
+- Group the display buttons by purpose, in the same order on the desktop and the tablet.
+- Keep technical changes in this file and the published release notes in `docs/release-notes`. Releases fail without notes for the version.
 
 ## 0.16.4-rc.3 - 2026-12-22
-
-### New
-- **Beta versions:** choose under Support whether VTSD offers beta versions. If you turn them off while using one, VTSD offers the latest final version.
-- **Full version number** in the window title and settings.
-
-### Better
-- **TacticalLink** recovers faster from connection problems, and others see at once when you disconnect. If you run VTSD twice on one account, the newest one stays connected and the other tells why it was disconnected.
-- **Airspace bookings** stay visible for up to three hours when the booking service is down, and show their age. The tablet also shows upcoming bookings.
-- **Recovery:** VTSD restarts after a crash, and the map comes back if its browser stops.
-- **Updates:** the previous version comes back if the new one does not start.
-
-### Fixed
-- VTSD could use a lot of processor time when the connection to MSFS failed.
-- VTSD closed when it could not save the settings, and one invalid setting reset all of them.
-- VTSD could hang when closing.
+- Wait between SimConnect sessions that fail or end, instead of reopening them without a pause, and keep at most ten archived debug logs.
+- Keep TacticalLink server loops running after a failed pass, and return HTTP 503 with the loop names from `/healthz` when one stalls.
+- Reset the TacticalLink reconnect delay after a stable connection, stop reconnecting when the setting is turned off, and limit how long a connection attempt can take.
+- Detect silent TacticalLink connections with pings, announce disconnects before closing, and remove clients that drop during setup.
+- Stop two VTSD instances on one account from disconnecting each other in turn. The newest one keeps the link and the other shows why it ended.
+- Keep V-LARA bookings through feed outages for up to three hours and show their age. Never store an invalid airspace download.
+- Show upcoming bookings on the tablet when only active airspace is shown, and count active bookings correctly in the status text.
+- Add a Receive beta versions setting under Support. It offers release candidates as well as final releases, and is on by default only in release candidate builds.
+- Offer the latest final version when beta versions are turned off in a release candidate build. Going back to an older version is confirmed first and keeps a copy of the settings.
+- Show the full version, including the release candidate number, in the window title and settings.
+- Let the Create Release Tag workflow create numbered release candidates, and stop it from failing when the newest tag is a prerelease.
+- Keep running when settings cannot be saved, show it in the footer, and retry. Restart the app after a crash, at most three times in ten minutes.
+- Reset only invalid settings values, restore the last working settings file when the current one is corrupt, and wait for short file locks.
+- Recreate the map when its browser process ends.
+- Restore the previous version when an update does not start, and close a hung app reliably before updating.
+- Limit every shutdown step in time and end the process after 20 seconds at the latest.
 
 ## 0.16.4-rc.2 (Unreleased)
 - Add an optional three-hour V-LARA booking overlay with upcoming reservation labels in desktop and tablet displays.
