@@ -160,6 +160,7 @@ In planned order:
 - [ ] groups that are joined with a code, so that shared data stays inside the group
 - [ ] shared target classifications, bullseye, marked points, and intercept assignments
 - [ ] flight overview: distance, altitude, fuel, and state of every member
+- [ ] training area monitor: pick your reserved V-LARA area to see the time and distance to its edge and the time left on the reservation, with a warning before you leave it sideways or vertically
 - [ ] grouping of close targets into one symbol with count and altitude
 - [ ] picture call: the situation as one line to read on the radio or hear as speech
 
@@ -183,7 +184,7 @@ These are not planned for a specific version:
 - refueling several receivers from one tanker at the same time
 - hose physics and manual boom control
 - CAP and refueling tracks, and speed for a time on target
-- alerts for target distance and reserved airspace
+- alerts for target distance
 - wind and METAR for the selected airport
 - settings profiles by aircraft role
 - a different range on the tablet than on the desktop
