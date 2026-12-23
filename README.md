@@ -102,6 +102,43 @@ If the map says `Map unavailable`, install or repair Microsoft Edge WebView2 Run
 
 Debug logs are written to `%APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log` when Debug is enabled in settings.
 
+## Roadmap
+
+This is the current plan. It has no fixed dates, and the order can change. Finished changes are listed in the [changelog](CHANGELOG.md).
+
+### 0.16.4: reliability
+
+This version adds no large features. What remains before the final release:
+
+- [ ] ship MSFS AAR Bridge 1.1.10, which no longer empties full tanks when fuel is added
+- [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway
+- [ ] test updates, recovery after crashes, the tablet, and long flights on Windows
+
+### 0.17: air-to-air refueling
+
+In planned order:
+
+- [ ] receiver guidance on the scope and tablet: distance, lateral and vertical offset, closure rate, and contact state
+- [ ] rendezvous help: heading and time to the selected tanker
+- [ ] sounds for contact, disconnect, breakaway, and completed transfer
+- [ ] separate contact areas for boom and drogue refueling, by aircraft type
+- [ ] practice mode with a simulated tanker, for training without another pilot
+
+### Under the hood
+
+- [ ] record simulator data from real flights and replay it in automated tests
+- [ ] move the tablet page into its own files and test it in a browser on every change
+- [ ] alert the maintainers when the TacticalLink server stops responding
+
+### Later
+
+These are not planned for a specific version:
+
+- refueling several receivers from one tanker at the same time
+- hose physics and manual boom control
+
+Ideas and bug reports are welcome in [GitHub issues](https://github.com/viille/Virtual-Tactical-Situation-Display/issues).
+
 ## License
 
 This project is licensed under the terms in `LICENSE`.
