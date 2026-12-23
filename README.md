@@ -132,14 +132,15 @@ The goal is one tool for vFiAF and other groups that fly together. VTSD works al
 
 - [x] show open VATSIM sectors and their frequencies on the scope and tablet
 - [x] ship MSFS AAR Bridge 1.1.10, which no longer empties full tanks when fuel is added
-- [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway
-- [ ] test updates, recovery after crashes, the tablet, and long flights on Windows
+- [x] test updates and recovery after crashes on Windows
+- [ ] test a long flight and the tablet with a live simulator
 
 ### 0.17: air-to-air refueling, briefings, and an easier start
 
 In planned order:
 
 - [ ] open a briefing PDF in the kneepad, on the desktop and the tablet
+- [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway; until then it is marked as experimental
 - [ ] smoother refueling for both crews: `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling
 - [ ] tanker view on the scope and tablet: the receiver's position and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAKAWAY` always in the same place
 - [ ] receiver guidance on the scope and tablet: distance, lateral and vertical offset, closure rate, and contact state

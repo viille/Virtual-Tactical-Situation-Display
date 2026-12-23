@@ -1,3 +1,5 @@
+using System.Reflection.PortableExecutable;
+
 namespace TacticalDisplay.Updater;
 
 internal enum StartupResult { Started, StillRunning, Exited }
@@ -41,6 +43,23 @@ internal sealed class UpdateInstallation
     }
 
     public void Commit() => TryDelete(_backupPath);
+
+    /// <summary>
+    /// False for a damaged or cut-off file. Windows answers such a file with an error window that blocks the updater until
+    /// someone closes it, so it must be found before the file is started.
+    /// </summary>
+    public static bool IsCompleteProgram(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var reader = new PEReader(stream);
+            var headers = reader.PEHeaders;
+            return headers.PEHeader is not null && !headers.IsDll && headers.CoffHeader.Machine == Machine.Amd64 &&
+                headers.SectionHeaders.All(section => (long)section.PointerToRawData + section.SizeOfRawData <= stream.Length);
+        }
+        catch (Exception ex) when (ex is BadImageFormatException or IOException or UnauthorizedAccessException) { return false; }
+    }
 
     /// <summary>Restores the previous executable; false when it could not be done and the new one is still in place.</summary>
     public bool RollBack()

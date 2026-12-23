@@ -582,6 +582,7 @@
 
                                             <TextBlock Text="TACTICAL LINK AND AAR" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Open TAC for TacticalLink. Sign in to VTSD Cloud, then choose CONNECT TO TACTICAL LINK to share simulator position with nearby connected VTSD users. Cloud sign-in alone does not share position; DISCONNECT stops sharing." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
+                                            <TextBlock Text="Air refueling (AAR) is experimental. It is being rebuilt for 0.17 and has not been tested with two aircraft in a live simulator." TextWrapping="Wrap" Foreground="#F0C060" Margin="0,0,0,4" />
                                             <TextBlock Text="JOIN AS TANKER makes your aircraft available to receivers when its registry profile allows it. A receiver selects an available tanker, enters an amount or chooses FULL, then requests refuel. Tankers manage requests in the queue and control the operation from the AAR controls. Availability depends on the aircraft profile and connection." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="Live fuel transfer in MSFS 2024 also requires the AAR Bridge installed in the Community2024 folder and an aircraft fuel system the bridge can read and write. Use INSTALL / UPDATE, then restart MSFS to load an updated WASM module. Dry Hookup remains available without live fuel support." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
@@ -1176,6 +1177,9 @@
                                 </Style>
                             </Button.Style>
                         </Button>
+                        <TextBlock Text="AIR REFUELING - EXPERIMENTAL" Foreground="#F0C060" FontWeight="Bold" Margin="0,6,0,2" />
+                        <TextBlock Text="Being rebuilt for 0.17 and not yet tested with two aircraft in a live simulator. Watch your fuel, and do not rely on it during a mission."
+                                   TextWrapping="Wrap" Foreground="#D9F2EC" FontSize="11" Margin="0,0,0,4" />
                         <Button Content="JOIN AS TANKER" Command="{Binding Path=Aar.ToggleTankerAvailabilityCommand}"
                                 IsEnabled="{Binding Path=Aar.CanToggleTankerMode}"
                                 ToolTip="{Binding Path=Aar.TankerJoinStatusText}" Margin="0,0,0,2">

@@ -1,3 +1,6 @@
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using TacticalDisplay.App.Services;
 using TacticalDisplay.Core.Models;
 using TacticalDisplay.Core.Services;
@@ -95,6 +98,30 @@ public sealed class ReliabilityPolicyTests
         Assert.Equal("old", File.ReadAllText(target));
         Assert.Equal(["app.exe"], Directory.GetFiles(Path.GetDirectoryName(target)!).Select(Path.GetFileName));
         Assert.False(File.Exists(previous));
+    }
+
+    [Fact]
+    public void DamagedUpdateIsFoundBeforeItIsStarted()
+    {
+        var (_, source, _) = CreateInstallation();
+        Assert.False(UpdateInstallation.IsCompleteProgram(source));
+        Assert.False(UpdateInstallation.IsCompleteProgram(source + ".missing"));
+
+        File.WriteAllBytes(source, CreateProgram(Machine.Amd64));
+        Assert.True(UpdateInstallation.IsCompleteProgram(source));
+        File.WriteAllBytes(source, CreateProgram(Machine.Amd64)[..^64]);
+        Assert.False(UpdateInstallation.IsCompleteProgram(source));
+        File.WriteAllBytes(source, CreateProgram(Machine.I386));
+        Assert.False(UpdateInstallation.IsCompleteProgram(source));
+    }
+
+    private static byte[] CreateProgram(Machine machine)
+    {
+        var metadata = new MetadataBuilder();
+        metadata.AddModule(0, metadata.GetOrAddString("app"), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
+        var program = new BlobBuilder();
+        new ManagedPEBuilder(new PEHeaderBuilder(machine, imageCharacteristics: Characteristics.ExecutableImage), new MetadataRootBuilder(metadata), new BlobBuilder()).Serialize(program);
+        return program.ToArray();
     }
 
     [Fact]

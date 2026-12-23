@@ -55,6 +55,15 @@ try
         return 6;
     }
 
+    if (!UpdateInstallation.IsCompleteProgram(sourceExePath))
+    {
+        statusWindow.SetStatus("Update file is damaged. Keeping this version.");
+        TryDelete(sourceExePath);
+        PumpingWait(TimeSpan.FromMilliseconds(2500));
+        StartUpdatedApp(targetExePath);
+        return 8;
+    }
+
     var installation = new UpdateInstallation(targetExePath);
     var installed = false;
     for (var attempt = 0; attempt < maxAttempts && !installed; attempt++)

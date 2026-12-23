@@ -2,6 +2,10 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## 0.16.4 - 2026-12-24
+- Mark air refueling (AAR) as experimental in the TacticalLink panel and the help. Its live test with two aircraft moves to 0.17.
+- Updater: check that the new file is a complete x64 program before replacing the installed one (`UpdateInstallation.IsCompleteProgram`). Windows answered a damaged file with an error window, and the previous version came back only after someone closed it.
+
 ## 0.16.4-rc.4 - 2026-12-24
 - Explain every button on the main display with a tooltip, and start the help with the target symbols and colors.
 - Mark demo traffic clearly on the scope and tablet, and tell in plain words what to do when the simulator is not connected. The MSFS diagnostics open only when MSFS has been running for 90 seconds without a connection.
