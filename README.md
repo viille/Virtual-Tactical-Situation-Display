@@ -125,12 +125,15 @@ The goal is one tool for vFiAF and other groups that fly together. VTSD works al
 In planned order:
 
 - [ ] open a briefing PDF in the kneepad, on the desktop and the tablet
+- [ ] smoother refueling for both crews: disconnecting during a transfer, reaching the tanker's fuel reserve, and a full receiver all end the refueling normally instead of stopping it with an error; `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling
+- [ ] tanker view on the scope and tablet: the receiver's position and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAKAWAY` always in the same place
 - [ ] receiver guidance on the scope and tablet: distance, lateral and vertical offset, closure rate, and contact state
-- [ ] rendezvous help: heading and time to the selected tanker
-- [ ] sounds for contact, disconnect, breakaway, and completed transfer
+- [ ] rendezvous help for both: heading and time to the selected tanker, and for the tanker the distance and arrival time of each receiver
+- [ ] tanker track on the map, shared with the receivers, with altitude, speed, and time to the next turn
+- [ ] sounds for a new request, contact, disconnect, breakaway, and completed transfer
 - [ ] separate contact areas for boom and drogue refueling, by aircraft type
 - [ ] bingo fuel: when to leave for the selected airport or tanker
-- [ ] practice mode with a simulated tanker, for training without another pilot
+- [ ] practice mode with a simulated tanker or receiver, for training either role without another pilot
 - [ ] first-start guide in three steps: simulator, sign-in, and connection test
 - [ ] ready-for-flight list: simulator, VATSIM callsign, TacticalLink, AAR bridge, and tablet, each with a link to the fix
 - [ ] push numbers for the open ATC frequencies around the aircraft on TacticalLink, anywhere in the world, given out by the server so that everyone in the group has the same ones and a flight can call "push 4" instead of a frequency
