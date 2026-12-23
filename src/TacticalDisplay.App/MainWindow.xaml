@@ -40,6 +40,7 @@
             <Setter Property="BorderThickness" Value="1" />
         </Style>
         <Style x:Key="MfdSideButtonStyle" TargetType="Button" BasedOn="{StaticResource MfdButtonStyle}">
+            <Setter Property="Margin" Value="4,2" />
             <Setter Property="Width" Value="60" />
         </Style>
         <Style x:Key="MfdSlotStyle" TargetType="Border">
@@ -159,6 +160,7 @@
             </Setter>
         </Style>
         <Style x:Key="MfdSideToggleButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource MfdToggleButtonStyle}">
+            <Setter Property="Margin" Value="4,2" />
             <Setter Property="Width" Value="60" />
         </Style>
     </Window.Resources>
