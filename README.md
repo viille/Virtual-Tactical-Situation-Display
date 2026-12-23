@@ -2,7 +2,7 @@
 
 # Virtual Tactical Situation Display
 
-Virtual Tactical Situation Display (VTSD) is a Windows app that shows a simple tactical air picture around your own simulator aircraft.
+Virtual Tactical Situation Display (VTSD) is a Windows app that shows a simple tactical air picture around your own simulator aircraft. It is the official tactical display of vFiAF, and anyone can use it.
 
 **Simulator use only. Not for real-world aviation, air traffic control, or operational decision-making.**
 
@@ -111,7 +111,7 @@ Debug logs are written to `%APPDATA%\VirtualTacticalSituationDisplay\logs\debug.
 
 ## Roadmap
 
-The goal is one tool for a group that flies together, from planning through the flight to the debrief. This is the current plan. It has no fixed dates, and the order can change. Finished changes are listed in the [changelog](CHANGELOG.md).
+The goal is one tool for vFiAF and other groups that fly together. VTSD works alongside the tools that are already in use: a planning dashboard that files flight plans to VATSIM, JoinFS for shared traffic, and Tacview for the debrief. This is the current plan. It has no fixed dates, and the order can change. Finished changes are listed in the [changelog](CHANGELOG.md).
 
 ### 0.16.4: reliability
 
@@ -141,8 +141,9 @@ In planned order:
 
 ### 0.19: from plan to debrief
 
-- [ ] routes and mission points that are shared with the group
-- [ ] flight recording and replay on the map with a timeline
+- [ ] read your own flight plan from VATSIM and draw its route on the scope and tablet
+- [ ] mission points and times that are shared with the group
+- [ ] save the flight as a Tacview file, with callsigns, target classifications, and refueling events
 - [ ] controller view without an own aircraft
 
 ### Under the hood
