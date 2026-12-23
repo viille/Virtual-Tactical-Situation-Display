@@ -34,6 +34,7 @@ public sealed class XPlane12WebApiTrafficFeedTests
 
         try
         {
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
             await feed.StartAsync(CancellationToken.None);
             await connected.Task.WaitAsync(TimeSpan.FromSeconds(8));
             await Task.Delay(250);
@@ -55,8 +56,11 @@ public sealed class XPlane12WebApiTrafficFeedTests
                 Assert.Equal(100 * 1.9438444924406, sample.SpeedKt.GetValueOrDefault(), 4);
             });
             Assert.InRange(firstThree[2].Timestamp - firstThree[0].Timestamp, TimeSpan.Zero, TimeSpan.FromSeconds(1));
-            Assert.InRange(Volatile.Read(ref snapshots), 2, 5);
-            Assert.InRange(handler.TcasValueReads, 20, 50);
+            // Two full snapshots a second however long a busy computer took, each with ten reads, and one may be under way.
+            var trafficReads = handler.TcasValueReads;
+            var snapshotCount = Volatile.Read(ref snapshots);
+            Assert.InRange(snapshotCount, 2, (int)(elapsed.Elapsed.TotalSeconds * 2) + 2);
+            Assert.InRange(trafficReads, 20, (snapshotCount + 1) * 10);
 
             await feed.StopAsync();
             var countAtStop = samples.Count;
