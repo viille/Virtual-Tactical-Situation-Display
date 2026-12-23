@@ -15,6 +15,9 @@
 - Release a VATSIM callsign when its pilot has been offline for three minutes, and retry a failed VATSIM download sooner.
 - Create debug reports even when a log cannot be read, and delete unfinished packages.
 - Run the tests before publishing a release. The TacticalLink server refuses to start without a valid JWT public key, and its container has a health check.
+- Show when the installed MSFS AAR Bridge is older than the one in VTSD, in the footer, the AAR panel, and the settings. The AAR panel has an update button.
+- Fail CI and releases when the embedded MSFS AAR Bridge was not built from the current source.
+- Start the release build from the Create Release Tag workflow.
 
 ## 0.16.4-rc.3 - 2026-12-22
 - Wait between SimConnect sessions that fail or end, instead of reopening them without a pause, and keep at most ten archived debug logs.

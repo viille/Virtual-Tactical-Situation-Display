@@ -141,8 +141,27 @@ public sealed class MsfsAarBridgeInstallerTests
         var installed = await new MsfsAarBridgeInstaller().InstallBundledAsync(
             typeof(MsfsAarBridgeInstaller).Assembly, community, CancellationToken.None);
 
-        Assert.Equal("1.1.9", installed.Version);
+        Assert.Equal(MsfsAarBridgeInstaller.ReadBundledVersion(typeof(MsfsAarBridgeInstaller).Assembly), installed.Version);
         Assert.True(File.Exists(Path.Combine(installed.PackageDirectory, "modules", "vtsd_aar_bridge.wasm")));
+    }
+
+    [Theory]
+    [InlineData("1.1.10", "1.1.9", null, "Update it to 1.1.10")]
+    [InlineData("1.1.10", "1.1.9", "1.1.9", "Update it to 1.1.10")]
+    [InlineData("1.1.10", null, "1.1.9", "Update it to 1.1.10")]
+    [InlineData("1.1.10", "1.1.10", "1.1.9", "Restart MSFS 2024 to use 1.1.10")]
+    [InlineData("1.1.10", "1.1.10", "1.1.10", null)]
+    [InlineData("1.1.10", "1.1.10", null, null)]
+    [InlineData("1.1.10", "1.2.0", "1.2.0", null)]
+    [InlineData("1.1.10", null, null, null)]
+    [InlineData(null, "1.1.9", "1.1.9", null)]
+    [InlineData("1.1.10", "local", null, null)]
+    public void UpdateNoticeAppearsOnlyForAnOlderBridge(string? bundled, string? installed, string? running, string? expected)
+    {
+        var notice = AarBridgeUpdateNotice.Describe(bundled, installed, running);
+
+        if (expected is null) Assert.Null(notice);
+        else Assert.Contains(expected, notice);
     }
 
     [Fact]

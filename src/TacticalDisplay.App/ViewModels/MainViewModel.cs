@@ -40,6 +40,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private string _msfsAarBridgeStatusText = "Checking MSFS 2024 package folder…";
     private readonly Msfs2024PackagePathResolver _msfsPackagePathResolver = new();
     private readonly MsfsAarBridgeInstaller _msfsAarBridgeInstaller = new();
+    private readonly string? _bundledAarBridgeVersion = MsfsAarBridgeInstaller.ReadBundledVersion(typeof(MainViewModel).Assembly);
+    private string _msfsAarBridgeNoticeText = string.Empty;
     private readonly DispatcherTimer _tacticalTelemetryTimer;
     private OwnshipState? _latestOwnship;
     private readonly DispatcherTimer _renderTimer;
@@ -645,6 +647,17 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             : (double?)null;
         return new TacticalLinkPeerDisplay(peer.ParticipantId, peer.Callsign, peer.AircraftType ?? "Aircraft", range is { } nm ? $"{nm:0} NM" : "--- NM", peer.StatusText);
     }).ToArray();
+    /// <summary>Asks the user to update an outdated bridge. Empty when there is nothing to do.</summary>
+    public string MsfsAarBridgeNoticeText
+    {
+        get => _msfsAarBridgeNoticeText;
+        private set
+        {
+            SetField(ref _msfsAarBridgeNoticeText, value);
+            Raise(nameof(HasMsfsAarBridgeNotice));
+        }
+    }
+    public bool HasMsfsAarBridgeNotice => MsfsAarBridgeNoticeText.Length > 0;
     public string MsfsAarBridgeStatusText { get => _msfsAarBridgeStatusText; private set => SetField(ref _msfsAarBridgeStatusText, value); }
     public bool IsTacticalLinkConnected => _tacticalLink.ConnectionState == TacticalLinkConnectionState.Connected;
 
@@ -2083,6 +2096,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         if (community is null)
         {
             MsfsAarBridgeStatusText = "MSFS 2024 Community2024 folder could not be located. Select it first.";
+            if (HasMsfsAarBridgeNotice) MsfsAarBridgeNoticeText = "The bridge cannot be updated before you select the Community2024 folder under Settings, Simulator.";
             return;
         }
         try
@@ -2090,12 +2104,14 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             var package = await _msfsAarBridgeInstaller.InstallBundledAsync(typeof(MainViewModel).Assembly, community, _runCts.Token);
             Settings.Msfs2024CommunityFolder = community;
             SaveSettings();
+            UpdateMsfsAarBridgeNotice(package.Version);
             MsfsAarBridgeStatusText = $"Bridge {package.Version} installed. Restart Microsoft Flight Simulator 2024 to load it.";
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {
             DataSourceDebugLog.Important("MSFS-AAR", $"Bridge installation failed | {ex.GetType().Name}: {ex.Message}");
             MsfsAarBridgeStatusText = $"Bridge installation failed: {ex.Message}";
+            if (HasMsfsAarBridgeNotice) MsfsAarBridgeNoticeText = MsfsAarBridgeStatusText;
         }
     }
 
@@ -2112,6 +2128,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             MsfsAarBridgeStatusText = _msfsAarBridgeInstaller.Uninstall(community)
                 ? "MSFS AAR Bridge removed. Restart Microsoft Flight Simulator 2024 if it is running."
                 : "MSFS AAR Bridge is not installed.";
+            MsfsAarBridgeNoticeText = string.Empty;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -2119,11 +2136,16 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
+    private void UpdateMsfsAarBridgeNotice(string? installedVersion) =>
+        MsfsAarBridgeNoticeText = AarBridgeUpdateNotice.Describe(_bundledAarBridgeVersion, installedVersion,
+            (_feed as IAarBridgeRuntimeStatusSource)?.BridgeVersion) ?? string.Empty;
+
     private void RefreshMsfsAarBridgeStatus()
     {
         var community = _msfsPackagePathResolver.ResolveCommunity2024(Settings.Msfs2024CommunityFolder);
         if (community is null)
         {
+            UpdateMsfsAarBridgeNotice(null);
             MsfsAarBridgeStatusText = "MSFS 2024 Community2024 folder not found. Select the folder to manage the bridge.";
             return;
         }
@@ -2131,6 +2153,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         var installation = _msfsAarBridgeInstaller.InspectInstallation(community);
         var installationState = installation.State;
         var installed = installation.Package;
+        UpdateMsfsAarBridgeNotice(installed?.Version);
         var bridgeStatus = _feed as IAarBridgeRuntimeStatusSource;
         var runtimeState = bridgeStatus?.BridgeRuntimeState;
         var installedVersion = installed?.Version;

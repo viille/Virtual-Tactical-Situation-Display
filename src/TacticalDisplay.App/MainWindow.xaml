@@ -881,6 +881,9 @@
                 <TextBlock Text="{Binding SimulatorFooterText}" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#9AFAD7" Margin="8,0" />
                 <TextBlock Text="{Binding WebDisplayText}" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#9AFAD7" Margin="8,0" />
                 <TextBlock Text="{Binding TacticalLinkStatusText}" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#9AFAD7" Margin="8,0" />
+                <TextBlock Text="AAR BRIDGE: ACTION NEEDED" ToolTip="{Binding MsfsAarBridgeNoticeText}"
+                           Visibility="{Binding HasMsfsAarBridgeNotice, Converter={StaticResource BooleanToVisibilityConverter}}"
+                           FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#F0C060" Margin="8,0" />
                 <TextBlock Text="{Binding AppVersionText}" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#8EA5AD" Margin="8,0" />
             </StackPanel>
         </Border>
@@ -982,6 +985,10 @@
                         </Button>
                         <TextBlock Text="{Binding Path=Aar.TankerJoinStatusText}" TextWrapping="Wrap"
                                    Foreground="#D9F2EC" FontSize="11" Margin="0,0,0,10" />
+                        <StackPanel Visibility="{Binding HasMsfsAarBridgeNotice, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,0,0,8">
+                            <TextBlock Text="{Binding MsfsAarBridgeNoticeText}" Foreground="#F0C060" TextWrapping="Wrap" Margin="0,0,0,4" />
+                            <Button Content="UPDATE BRIDGE" Command="{Binding InstallMsfsAarBridgeCommand}" HorizontalAlignment="Left" Padding="6,4" />
+                        </StackPanel>
                         <TextBlock Text="AAR STATUS" Foreground="#83F2D0" Margin="0,0,0,4" FontWeight="Bold">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
@@ -1395,6 +1402,8 @@
                                                 <Button Content="INSTALL / UPDATE" Command="{Binding InstallMsfsAarBridgeCommand}" Margin="0,0,6,0" Padding="6,4" />
                                                 <Button Content="UNINSTALL" Command="{Binding UninstallMsfsAarBridgeCommand}" Padding="6,4" />
                                             </WrapPanel>
+                                            <TextBlock Text="{Binding MsfsAarBridgeNoticeText}" Visibility="{Binding HasMsfsAarBridgeNotice, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                       Foreground="#F0C060" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0" />
                                             <TextBlock Text="{Binding MsfsAarBridgeStatusText}" Foreground="#D9F2EC" TextWrapping="Wrap" Margin="0,6,0,0" />
                                         </StackPanel>
                                     </GroupBox>

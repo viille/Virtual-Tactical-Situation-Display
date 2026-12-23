@@ -12,7 +12,7 @@ $env:MSFS2024_SDK = 'F:\MSFS2024SDK'
 src\MSFS.AarBridge\Build-MsfsAarBridge.ps1
 ```
 
-The script builds `vtsd_aar_bridge.wasm`, prepares a versioned package with a generated `layout.json`, and stages it under `src/TacticalDisplay.App/Resources/MSFS/vtsd-aar-bridge`. It also creates `vtsd-aar-bridge.zip`; the desktop project embeds this archive into the app assembly and single-file release executable. VTSD extracts it to a temporary directory, validates every listed file and hash, then installs it into `Community2024`. This avoids relying on single-file content extraction being next to the executable. A build without the SDK cannot produce the module; it must not be treated as an AAR fuel capable release.
+The script builds `vtsd_aar_bridge.wasm`, prepares a versioned package with a generated `layout.json`, and stages it under `src/TacticalDisplay.App/Resources/MSFS/vtsd-aar-bridge`. It also creates `vtsd-aar-bridge.zip`; the desktop project embeds this archive into the app assembly and single-file release executable. `Test-BridgePackage.ps1` fails CI and releases when the committed package was not built from the current source version. VTSD extracts the archive to a temporary directory, validates every listed file and hash, then installs it into `Community2024`. This avoids relying on single-file content extraction being next to the executable. A build without the SDK cannot produce the module; it must not be treated as an AAR fuel capable release.
 
 ## Build and SDK verification status
 

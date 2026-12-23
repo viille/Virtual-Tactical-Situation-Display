@@ -25,6 +25,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   create-tag:
@@ -77,6 +78,15 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=$tag" >> $env:GITHUB_OUTPUT
 
+      # A tag that cannot be released is hard to take back, so check first.
+      - name: Check That The Branch Can Be Released
+        shell: pwsh
+        run: |
+          if (-not (Select-String -Path .github/workflows/release.yml -Pattern '^\s+workflow_dispatch:' -Quiet)) {
+            throw "release.yml on this branch cannot be started by this workflow. Update the branch from main."
+          }
+          ./src/MSFS.AarBridge/Test-BridgePackage.ps1
+
       - name: Create And Push Tag
         shell: pwsh
         run: |
@@ -87,3 +97,15 @@ jobs:
 
           git tag $tag
           git push origin $tag
+          if ($LASTEXITCODE -ne 0) { throw "Pushing tag $tag failed." }
+
+      - name: Start Release Build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ steps.version.outputs.tag }}"
+          gh workflow run release.yml --repo "${{ github.repository }}" --ref $tag
+          if ($LASTEXITCODE -ne 0) {
+            throw "Tag $tag was created, but the release build did not start. Start 'Build And Release' by hand and select the tag."
+          }
