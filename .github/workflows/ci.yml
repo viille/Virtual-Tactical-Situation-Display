@@ -33,3 +33,8 @@ jobs:
 
       - name: Test
         run: dotnet test tactical-situation-display.sln --configuration Release --no-build
+
+      # Last, so that a bridge that still needs rebuilding does not hide the test results.
+      - name: Verify MSFS 2024 AAR Bridge Package
+        shell: pwsh
+        run: ./src/MSFS.AarBridge/Test-BridgePackage.ps1

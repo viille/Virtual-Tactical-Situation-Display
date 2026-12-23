@@ -8,7 +8,8 @@ namespace TacticalDisplay.App.Data;
 
 public static class TrafficFeedFactory
 {
-    public static ITrafficDataFeed Create(TacticalDisplaySettings settings, Func<IReadOnlyList<TacticalPeer>>? peerSource = null)
+    public static ITrafficDataFeed Create(TacticalDisplaySettings settings, Func<IReadOnlyList<TacticalPeer>>? peerSource = null,
+        ICallsignSharing? callsignSharing = null)
     {
         settings.DataSourceMode = DataSourceModes.Normalize(settings.DataSourceMode);
 
@@ -42,7 +43,7 @@ public static class TrafficFeedFactory
             {
                 var user = CloudBootstrapper.Provider.GetRequiredService<AuthService>().State.User;
                 return new VatsimOwnshipIdentity(user?.VatsimCid, settings.OwnCallsign);
-            });
+            }, callsignSharing: callsignSharing);
         }
 
         DataSourceDebugLog.Info("VATSIM", $"VATSIM callsign lookup disabled or not applicable | source={settings.DataSourceMode} enabled={settings.EnableVatsimCallsignLookup}");

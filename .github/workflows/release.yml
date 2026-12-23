@@ -4,6 +4,11 @@ on:
   push:
     tags:
       - "v*"
+  # Create Release Tag starts this for the tag it creates. A tag pushed by a workflow does not trigger a push event.
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
 
 permissions:
   contents: write
@@ -19,6 +24,9 @@ jobs:
         id: version
         shell: pwsh
         run: |
+          if ("${{ github.ref_type }}" -ne "tag") {
+            throw "Select a v* tag under 'Use workflow from'. Releases are built only from tags."
+          }
           $version = "${{ github.ref_name }}".TrimStart('v', 'V')
           "version=$version" >> $env:GITHUB_OUTPUT
 
@@ -32,6 +40,13 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Written for users. CHANGELOG.md has the technical changes.
+      - name: Read Release Notes
+        shell: pwsh
+        run: |
+          ./.github/scripts/Test-ReleaseNotes.ps1 -Version "${{ needs.resolve-version.outputs.version }}"
+          Copy-Item "docs/release-notes/${{ needs.resolve-version.outputs.version }}.md" "$env:RUNNER_TEMP/release-notes.md"
+
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v5
         with:
@@ -42,18 +57,10 @@ jobs:
 
       - name: Verify MSFS 2024 AAR Bridge Package
         shell: pwsh
-        env:
-          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
-        run: |
-          $numericVersion = $env:RELEASE_VERSION.Split('-')[0]
-          if ([version]$numericVersion -ge [version]'0.16.0') {
-            $package = 'src/TacticalDisplay.App/Resources/MSFS/vtsd-aar-bridge'
-            $module = Join-Path $package 'modules/vtsd_aar_bridge.wasm'
-            $archive = 'src/TacticalDisplay.App/Resources/MSFS/vtsd-aar-bridge.zip'
-            if (-not (Test-Path (Join-Path $package 'manifest.json')) -or -not (Test-Path (Join-Path $package 'layout.json')) -or -not (Test-Path $module) -or -not (Test-Path $archive)) {
-              throw 'VTSD v0.16.0 and newer releases require the built and embedded MSFS 2024 AAR Bridge package. Build it with src/MSFS.AarBridge/Build-MsfsAarBridge.ps1 and include the generated package and archive.'
-            }
-          }
+        run: ./src/MSFS.AarBridge/Test-BridgePackage.ps1
+
+      - name: Test
+        run: dotnet test tactical-situation-display.sln --configuration Release --no-restore
 
       - name: Report Mapbox Defaults
         shell: pwsh
@@ -118,8 +125,11 @@ jobs:
         run: |
           $tag = "${{ github.ref_name }}"
           $repo = "${{ github.repository }}"
-          gh release view $tag --repo $repo *> $null
+          $notes = "$env:RUNNER_TEMP/release-notes.md"
+          $body = gh release view $tag --repo $repo --json body --jq .body 2> $null
           if ($LASTEXITCODE -eq 0) {
+            # Keep notes that someone wrote by hand.
+            if ([string]::IsNullOrWhiteSpace($body)) { gh release edit $tag --repo $repo --notes-file $notes }
             gh release upload $tag `
               out/app/TacticalDisplay.App.exe `
               out/app/TacticalDisplay.App.exe.sha256 `
@@ -132,7 +142,7 @@ jobs:
               'out/app/TacticalDisplay.App.exe.sha256',
               '--repo', $repo,
               '--title', "VTSD $tag",
-              '--generate-notes'
+              '--notes-file', $notes
             )
             if ($tag -match '-') { $createArgs += '--prerelease' }
             gh @createArgs

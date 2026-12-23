@@ -43,6 +43,10 @@ public partial class MainWindow : Window
 
     private readonly MainViewModel _viewModel = new();
     private readonly UpdateCheckService _updateCheckService = new();
+    private bool _isOfferingRelease;
+    private static readonly TimeSpan ShutdownLimit = TimeSpan.FromSeconds(20);
+    // The updater ends the process itself after 15 seconds.
+    private static readonly TimeSpan UpdateShutdownLimit = TimeSpan.FromSeconds(14);
     private readonly TelemetryService _telemetryService = new();
     private readonly GlobalHotkeyService _hotkeyService;
     private WebDisplayServer? _webDisplayServer;
@@ -53,6 +57,8 @@ public partial class MainWindow : Window
     private Rect? _windowedBounds;
     private bool _kneepadWebViewsInitializing;
     private CoreWebView2Environment? _kneepadWebViewEnvironment;
+    private DateTimeOffset _lastKneepadFailureAt;
+    private int _kneepadFailureCount;
     private readonly Dictionary<KneepadPage, WebView2> _kneepadWebViews = new();
 
     public MainWindow()
@@ -77,7 +83,10 @@ public partial class MainWindow : Window
         KeyDown += OnWindowKeyDown;
     }
 
-    private static string GetDisplayVersion()
+    private static string GetDisplayVersion() => UpdateCheckService.GetCurrentVersion()?.ToString() ?? "unknown";
+
+    /// <summary>Telemetry and debug reports carry the version without a prerelease suffix.</summary>
+    private static string GetReportedVersion()
     {
         var informationalVersion = Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
@@ -121,7 +130,7 @@ public partial class MainWindow : Window
         var tabletUrl = server.LocalUrls.FirstOrDefault(url => !url.Contains("localhost", StringComparison.OrdinalIgnoreCase))
             ?? server.LocalUrls.FirstOrDefault()
             ?? $"http://localhost:{WebDisplayServer.DefaultPort}/";
-        _viewModel.SetWebDisplayStatus($"Web: {tabletUrl}");
+        _viewModel.SetWebDisplayStatus($"Web: {tabletUrl}", $"Open {tabletUrl} on the tablet and enter code {server.PairingCode}. The tablet remembers it.");
     }
 
     private async Task StopWebDisplayServerAsync()
@@ -144,7 +153,7 @@ public partial class MainWindow : Window
         await InitializeKneepadWebViewsAsync();
         PromptForDiagnosticTelemetryConsentIfNeeded();
         _telemetryService.SendStartupTelemetryInBackground(
-            GetDisplayVersion(),
+            GetReportedVersion(),
             _viewModel.Settings,
             _viewModel.DiagnosticTelemetryEnabled);
 
@@ -155,71 +164,10 @@ public partial class MainWindow : Window
 
         try
         {
-            var result = await _updateCheckService.CheckForUpdateAsync(CancellationToken.None);
-            if (result is null)
+            var result = await _updateCheckService.CheckForUpdateAsync(_viewModel.ReceivePrereleaseUpdates, CancellationToken.None);
+            if (result is not null)
             {
-                return;
-            }
-
-            var message =
-                $"A new version is available.\n\n" +
-                $"Current: v{result.CurrentVersion}\n" +
-                $"Latest: {result.LatestTag}\n\n";
-
-            var releaseNotes = TrimReleaseNotes(result.ReleaseNotes);
-            if (!string.IsNullOrWhiteSpace(releaseNotes))
-            {
-                message += $"Changelog:\n{releaseNotes}\n\n";
-            }
-
-            message += "Download and install it now?";
-
-            if (MessageBox.Show(
-                    this,
-                    message,
-                    "Update Available",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Information) == MessageBoxResult.Yes)
-            {
-                if (result.AssetDownloadUri is null)
-                {
-                    DataSourceDebugLog.Warn("Update", $"Automatic update unavailable; release asset missing | release={result.LatestTag}");
-                    OfferManualReleasePage(result.ReleaseUri, "The automatic updater could not find the release executable asset.");
-                    return;
-                }
-
-                try
-                {
-                    var progressWindow = new UpdateProgressWindow
-                    {
-                        Owner = this
-                    };
-                    var progress = new Progress<UpdateProgress>(progressWindow.Update);
-                    progressWindow.Show();
-                    if (await _updateCheckService.DownloadAndStartUpdateAsync(result, progress, CancellationToken.None))
-                    {
-                        await ShutdownForUpdateAsync(progressWindow);
-                    }
-                    else
-                    {
-                        progressWindow.Close();
-                        OfferManualReleasePage(result.ReleaseUri, "The automatic updater could not install the update.");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    foreach (Window window in OwnedWindows)
-                    {
-                        if (window is UpdateProgressWindow)
-                        {
-                            window.Close();
-                            break;
-                        }
-                    }
-
-                    DataSourceDebugLog.Warn("Update", $"Automatic update failed with exception | release={result.LatestTag} error={ex}");
-                    OfferManualReleasePage(result.ReleaseUri, "The automatic updater failed.");
-                }
+                await OfferReleaseAsync(result);
             }
         }
         catch
@@ -228,8 +176,129 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task OfferReleaseAsync(UpdateCheckResult result)
+    {
+        // The startup check and the beta setting can both lead here.
+        if (_isOfferingRelease || _isClosing)
+        {
+            return;
+        }
+
+        _isOfferingRelease = true;
+        try
+        {
+            if (result.IsDowngrade ? ConfirmDowngrade(result) : ConfirmUpdate(result))
+            {
+                await InstallReleaseAsync(result);
+            }
+        }
+        finally
+        {
+            _isOfferingRelease = false;
+        }
+    }
+
+    private bool ConfirmUpdate(UpdateCheckResult result) => new UpdateDialog(result) { Owner = this, Topmost = Topmost }.ShowDialog() == true;
+
+    private bool ConfirmDowngrade(UpdateCheckResult result) =>
+        MessageBox.Show(
+            this,
+            $"The latest final version is older than the beta version you are using.\n\n" +
+            $"Current: v{result.CurrentVersion}\n" +
+            $"Final: {result.LatestTag}\n\n" +
+            "Going back removes the features and fixes added since then, and the older version may reset some settings. " +
+            "A copy of your settings is kept.\n\n" +
+            $"Go back to {result.LatestTag} now? Choose No to stay on this version until a newer final version is released.",
+            "Return to Final Version",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+            MessageBoxResult.No) == MessageBoxResult.Yes;
+
+    private async Task InstallReleaseAsync(UpdateCheckResult result)
+    {
+        if (result.AssetDownloadUri is null)
+        {
+            DataSourceDebugLog.Warn("Update", $"Automatic update unavailable; release asset missing | release={result.LatestTag}");
+            OfferManualReleasePage(result.ReleaseUri, "The automatic updater could not find the release executable asset.");
+            return;
+        }
+
+        try
+        {
+            if (result.IsDowngrade)
+            {
+                _viewModel.BackUpSettingsBeforeDowngrade(result.CurrentVersion.ToString());
+            }
+
+            var progressWindow = new UpdateProgressWindow
+            {
+                Owner = this
+            };
+            var progress = new Progress<UpdateProgress>(progressWindow.Update);
+            progressWindow.Show();
+            if (await _updateCheckService.DownloadAndStartUpdateAsync(result, progress, CancellationToken.None))
+            {
+                await ShutdownForUpdateAsync(progressWindow);
+            }
+            else
+            {
+                progressWindow.Close();
+                OfferManualReleasePage(result.ReleaseUri, "The automatic updater could not install the update.");
+            }
+        }
+        catch (Exception ex)
+        {
+            foreach (Window window in OwnedWindows)
+            {
+                if (window is UpdateProgressWindow)
+                {
+                    window.Close();
+                    break;
+                }
+            }
+
+            DataSourceDebugLog.Warn("Update", $"Automatic update failed with exception | release={result.LatestTag} error={ex}");
+            OfferManualReleasePage(result.ReleaseUri, "The automatic updater failed.");
+        }
+    }
+
+    private void OnInstallFinalVersionClicked(object sender, RoutedEventArgs e) => _ = OfferFinalVersionAsync(reportFailure: true);
+
+    private async Task OfferFinalVersionAsync(bool reportFailure)
+    {
+        try
+        {
+            var result = await _updateCheckService.FindFinalReleaseAsync(CancellationToken.None);
+            if (result is not null)
+            {
+                await OfferReleaseAsync(result);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            DataSourceDebugLog.Warn("Update", $"Final version check failed | {ex.Message}");
+        }
+
+        if (reportFailure && !_isClosing)
+        {
+            MessageBox.Show(
+                this,
+                "The latest final version could not be checked. Check the network connection and try again.",
+                "Return to Final Version",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+    }
+
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MainViewModel.ReceivePrereleaseUpdates) && _viewModel.CanReturnToFinalVersion)
+        {
+            // Only asked when the setting is turned off; the button under it stays available.
+            _ = OfferFinalVersionAsync(reportFailure: false);
+        }
+
         if (e.PropertyName == nameof(MainViewModel.IsAlwaysOnTop))
         {
             Topmost = _viewModel.IsAlwaysOnTop;
@@ -557,8 +626,9 @@ public partial class MainWindow : Window
     {
         try
         {
-            await TacticalDisplay.App.Cloud.CloudBootstrapper.Provider.GetRequiredService<CloudStartupService>()
-                .InitializeAsync(CancellationToken.None);
+            var startup = TacticalDisplay.App.Cloud.CloudBootstrapper.Provider.GetRequiredService<CloudStartupService>();
+            startup.Recovered += (_, _) => Dispatcher.BeginInvoke(() => { if (!_isClosing) _ = LoadCloudOverlaysAsync(); });
+            await startup.InitializeAsync(CancellationToken.None);
             await LoadCloudOverlaysAsync();
         }
         catch (Exception ex) { DataSourceDebugLog.Warn("Cloud", $"Cloud startup overlay refresh failed | {ex.Message}"); }
@@ -603,7 +673,7 @@ public partial class MainWindow : Window
     private void OnSendDebugReportClicked(object sender, RoutedEventArgs e)
     {
         var dialog = new DebugReportDialog(
-            GetDisplayVersion(),
+            GetReportedVersion(),
             _viewModel.Settings,
             _telemetryService)
         {
@@ -737,6 +807,12 @@ public partial class MainWindow : Window
         try
         {
             await webView.EnsureCoreWebView2Async(environment);
+            webView.CoreWebView2.ProcessFailed += (_, e) =>
+            {
+                var kind = e.ProcessFailedKind;
+                // The control must not be disposed or reloaded inside its own event handler.
+                Dispatcher.BeginInvoke(() => _ = RecoverKneepadWebViewAsync(page, webView, kind));
+            };
             return webView;
         }
         catch
@@ -748,6 +824,34 @@ public partial class MainWindow : Window
             }
             throw;
         }
+    }
+
+    private async Task RecoverKneepadWebViewAsync(KneepadPage page, WebView2 webView, CoreWebView2ProcessFailedKind kind)
+    {
+        if (_isClosing || !_kneepadWebViews.TryGetValue(page, out var current) || !ReferenceEquals(current, webView)) return;
+        DataSourceDebugLog.Warn("App", $"Kneepad WebView2 process failed | kind={kind}");
+        // Helper processes restart by themselves and leave the page usable.
+        if (kind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited
+            or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)) return;
+
+        if (DateTimeOffset.UtcNow - _lastKneepadFailureAt > TimeSpan.FromMinutes(2)) _kneepadFailureCount = 0;
+        _lastKneepadFailureAt = DateTimeOffset.UtcNow;
+        var delay = TimeSpan.FromSeconds(Math.Min(30, 1 << Math.Min(_kneepadFailureCount++, 5)));
+        if (kind is CoreWebView2ProcessFailedKind.BrowserProcessExited)
+        {
+            // Every page shared the browser that is gone.
+            DisposeAllKneepadWebViews();
+            _kneepadWebViewEnvironment = null;
+        }
+        else
+        {
+            _kneepadWebViews.Remove(page);
+            KneepadWebViewHost.Children.Remove(webView);
+            DisposeKneepadWebView(webView);
+        }
+
+        await Task.Delay(delay);
+        if (!_isClosing) await InitializeKneepadWebViewsAsync();
     }
 
     private void DisposeAllKneepadWebViews()
@@ -1056,13 +1160,15 @@ public partial class MainWindow : Window
 
         if (e.Button == MouseButton.Right)
         {
-            var dialog = new InputDialog("Rename Target", $"Name for {e.TargetId}:", _viewModel.GetManualName(e.TargetId) ?? string.Empty)
+            var corrected = _viewModel.GetCorrectedCallsign(e.TargetId);
+            var dialog = new TargetNameDialog(_viewModel.GetCallsignChoices(e.TargetId), corrected, _viewModel.GetManualName(e.TargetId))
             {
                 Owner = this
             };
             if (dialog.ShowDialog() == true)
             {
-                _viewModel.SetManualName(e.TargetId, dialog.Value);
+                if (dialog.Callsign != corrected) _viewModel.CorrectCallsign(e.TargetId, dialog.Callsign);
+                _viewModel.SetManualName(e.TargetId, dialog.OwnName);
             }
         }
     }
@@ -1092,66 +1198,85 @@ public partial class MainWindow : Window
 
     private async Task CompleteShutdownAsync()
     {
+        ExitProcessAfter(ShutdownLimit);
+        await RunShutdownStepsAsync();
+        _shutdownCompleted = true;
+        Closing -= OnClosingAsync;
+        _isClosing = false;
         try
         {
-            StoreWindowSize();
-            DisposeAllKneepadWebViews();
-            MapControl.ReleaseBrowser();
-            _hotkeyService.Dispose();
-            if (_webDisplayServer is not null)
-            {
-                await _webDisplayServer.DisposeAsync();
-                _webDisplayServer = null;
-            }
-            await TrackCloudClosedAsync();
-            await _viewModel.DisposeAsync();
+            DataSourceDebugLog.MarkCleanShutdown();
+            await Dispatcher.InvokeAsync(Close, DispatcherPriority.Background);
         }
         catch (Exception ex)
         {
-            DataSourceDebugLog.Info("App", $"Shutdown cleanup failed | {ex}");
+            DataSourceDebugLog.Info("App", $"Final window close failed | {ex}");
         }
-        finally
+    }
+
+    /// <summary>Runs every cleanup step with a time limit; a failed or hung step never prevents the later ones.</summary>
+    private async Task RunShutdownStepsAsync()
+    {
+        await RunShutdownStepAsync("window", () =>
         {
-            _shutdownCompleted = true;
-            Closing -= OnClosingAsync;
-            _isClosing = false;
-            try
-            {
-                DataSourceDebugLog.MarkCleanShutdown();
-                await Dispatcher.InvokeAsync(Close, DispatcherPriority.Background);
-            }
-            catch (Exception ex)
-            {
-                DataSourceDebugLog.Info("App", $"Final window close failed | {ex}");
-            }
-        }
+            StoreWindowSize();
+            return Task.CompletedTask;
+        }, TimeSpan.FromSeconds(1));
+        await RunShutdownStepAsync("browsers", () =>
+        {
+            DisposeAllKneepadWebViews();
+            MapControl.ReleaseBrowser();
+            return Task.CompletedTask;
+        }, TimeSpan.FromSeconds(1));
+        await RunShutdownStepAsync("hotkeys", () =>
+        {
+            _hotkeyService.Dispose();
+            return Task.CompletedTask;
+        }, TimeSpan.FromSeconds(1));
+        await RunShutdownStepAsync("web display", async () =>
+        {
+            var server = _webDisplayServer;
+            _webDisplayServer = null;
+            if (server is not null) await server.DisposeAsync();
+        }, TimeSpan.FromSeconds(3));
+        await RunShutdownStepAsync("cloud", TrackCloudClosedAsync, TimeSpan.FromSeconds(2));
+        await RunShutdownStepAsync("settings and connections", () => _viewModel.DisposeAsync().AsTask(), TimeSpan.FromSeconds(6));
+    }
+
+    private static async Task RunShutdownStepAsync(string name, Func<Task> step, TimeSpan limit)
+    {
+        try { await step().WaitAsync(limit); }
+        catch (TimeoutException) { DataSourceDebugLog.Important("App", $"Shutdown step timed out; continuing | step={name}"); }
+        catch (Exception ex) { DataSourceDebugLog.Important("App", $"Shutdown step failed; continuing | step={name} error={ex}"); }
+    }
+
+    /// <summary>Last resort for a blocked UI thread. An invisible process would hold the web port and the executable.</summary>
+    private static void ExitProcessAfter(TimeSpan limit)
+    {
+        var thread = new Thread(() =>
+        {
+            Thread.Sleep(limit);
+            DataSourceDebugLog.Important("App", "Shutdown did not finish in time; ending the process");
+            Environment.Exit(0);
+        })
+        {
+            IsBackground = true,
+            Name = "Shutdown limit"
+        };
+        thread.Start();
     }
 
     private async Task ShutdownForUpdateAsync(UpdateProgressWindow progressWindow)
     {
+        ExitProcessAfter(UpdateShutdownLimit);
         _isClosing = true;
         _viewModel.SuppressModalDialogs = true;
-        progressWindow.Update(new UpdateProgress("Closing current app...", null));
         try
         {
+            progressWindow.Update(new UpdateProgress("Closing current app...", null));
             CloseOwnedWindowsExcept(progressWindow);
-            StoreWindowSize();
-            DisposeAllKneepadWebViews();
-            MapControl.ReleaseBrowser();
-            _hotkeyService.Dispose();
-            if (_webDisplayServer is not null)
-            {
-                await _webDisplayServer.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
-                _webDisplayServer = null;
-            }
-
-            await TrackCloudClosedAsync();
-            await _viewModel.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            await RunShutdownStepsAsync();
             DataSourceDebugLog.MarkCleanShutdown();
-        }
-        catch (TimeoutException ex)
-        {
-            DataSourceDebugLog.Warn("App", $"Update shutdown timed out; exiting process | {ex.Message}");
         }
         catch (Exception ex)
         {
@@ -1204,20 +1329,6 @@ public partial class MainWindow : Window
         {
             DataSourceDebugLog.Debug("Cloud", "Cloud close telemetry timed out; shutdown continues");
         }
-    }
-
-    private static string? TrimReleaseNotes(string? notes)
-    {
-        if (string.IsNullOrWhiteSpace(notes))
-        {
-            return null;
-        }
-
-        var normalized = notes.Trim();
-        const int maxLength = 1500;
-        return normalized.Length <= maxLength
-            ? normalized
-            : $"{normalized[..maxLength].Trim()}...";
     }
 
     private const uint MonitorDefaultToNearest = 2;

@@ -82,6 +82,14 @@ public static class VatsimCallsignMatcher
         TrafficSnapshot snapshot,
         IReadOnlyList<TrafficSnapshot> history,
         IReadOnlyList<VatsimPilotCandidate> pilots,
+        VatsimOwnshipIdentity? ownshipIdentity = null) =>
+        EnrichSnapshotFromHistory(snapshot, IndexHistory(history), pilots, ownshipIdentity);
+
+    /// <param name="history">From <see cref="IndexHistory"/>, so that one index serves all lookups of a round.</param>
+    public static TrafficSnapshot EnrichSnapshotFromHistory(
+        TrafficSnapshot snapshot,
+        IReadOnlyDictionary<string, TrafficContactState[]> history,
+        IReadOnlyList<VatsimPilotCandidate> pilots,
         VatsimOwnshipIdentity? ownshipIdentity = null)
     {
         pilots = ExcludeOwnshipPilots(pilots, ownshipIdentity);
@@ -153,10 +161,9 @@ public static class VatsimCallsignMatcher
 
     private static Dictionary<string, string> AssignHistoricalMatches(
         IReadOnlyList<TrafficContactState> contacts,
-        IReadOnlyList<TrafficSnapshot> history,
+        IReadOnlyDictionary<string, TrafficContactState[]> historicalContacts,
         IReadOnlyList<VatsimPilotCandidate> pilots)
     {
-        var historicalContacts = BuildHistoricalContactIndex(history);
         var candidates = new List<MatchCandidate>();
         for (var contactIndex = 0; contactIndex < contacts.Count; contactIndex++)
         {
@@ -382,9 +389,14 @@ public static class VatsimCallsignMatcher
     public static VatsimMatchDiagnostics InspectBestHistoricalMatch(
         TrafficContactState currentContact,
         IReadOnlyList<TrafficSnapshot> history,
+        IReadOnlyList<VatsimPilotCandidate> pilots) =>
+        InspectBestHistoricalMatch(currentContact, IndexHistory(history), pilots);
+
+    public static VatsimMatchDiagnostics InspectBestHistoricalMatch(
+        TrafficContactState currentContact,
+        IReadOnlyDictionary<string, TrafficContactState[]> historicalContacts,
         IReadOnlyList<VatsimPilotCandidate> pilots)
     {
-        var historicalContacts = BuildHistoricalContactIndex(history);
         VatsimMatchDiagnostics? best = null;
         for (var i = 0; i < pilots.Count; i++)
         {
@@ -410,7 +422,7 @@ public static class VatsimCallsignMatcher
         return best ?? VatsimMatchDiagnostics.None;
     }
 
-    private static IReadOnlyList<MatchCandidate> FindBestAssignment(
+    internal static IReadOnlyList<MatchCandidate> FindBestAssignment(
         IReadOnlyList<MatchCandidate> candidates,
         double minScoreMargin = MinBestScoreMargin,
         double unmatchedPenalty = DirectMatchUnmatchedPenalty) =>
@@ -656,7 +668,7 @@ public static class VatsimCallsignMatcher
         return -1;
     }
 
-    private sealed record MatchCandidate(int ContactIndex, int PilotIndex, double Score);
+    internal sealed record MatchCandidate(int ContactIndex, int PilotIndex, double Score);
 
     private static HashSet<int> FindTimestampedPilotIndexes(IReadOnlyList<VatsimPilotCandidate> pilots)
     {
@@ -672,7 +684,8 @@ public static class VatsimCallsignMatcher
         return timestampedPilotIndexes;
     }
 
-    private static Dictionary<string, TrafficContactState[]> BuildHistoricalContactIndex(
+    /// <summary>The samples of each contact in time order.</summary>
+    public static IReadOnlyDictionary<string, TrafficContactState[]> IndexHistory(
         IReadOnlyList<TrafficSnapshot> history)
     {
         var samplesByContact = new Dictionary<string, List<TrafficContactState>>(StringComparer.OrdinalIgnoreCase);
@@ -695,6 +708,28 @@ public static class VatsimCallsignMatcher
             static pair => pair.Key,
             static pair => pair.Value.OrderBy(static sample => sample.Timestamp).ToArray(),
             StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The position between two samples close to each other, or null. Exact enough to tell formation members apart.</summary>
+    internal static TrafficContactState? FindSurroundedContact(
+        TrafficContactState contact,
+        IReadOnlyDictionary<string, TrafficContactState[]> history,
+        DateTimeOffset time)
+    {
+        if (!history.TryGetValue(ContactIdentityKey(contact), out var samples) || samples.Length == 0 ||
+            samples[0].Timestamp > time || samples[^1].Timestamp < time)
+            return null;
+        var (low, high) = (0, samples.Length - 1);
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (samples[middle].Timestamp < time) low = middle + 1;
+            else high = middle;
+        }
+        if (samples[low].Timestamp == time) return samples[low];
+        var (before, after) = (samples[low - 1], samples[low]);
+        var span = after.Timestamp - before.Timestamp;
+        return span <= TimeSpan.FromSeconds(3) ? Interpolate(before, after, (time - before.Timestamp) / span, time) : null;
     }
 
     private static TrafficContactState? FindHistoricalContact(
@@ -927,7 +962,8 @@ public sealed record VatsimPilotCandidate(
     int GroundspeedKt,
     int HeadingDeg,
     DateTimeOffset? LastUpdated = null,
-    string? Cid = null);
+    string? Cid = null,
+    string? AircraftType = null);
 
 public sealed record VatsimOwnshipIdentity(string? Cid = null, string? Callsign = null);
 

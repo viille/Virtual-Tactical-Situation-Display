@@ -18,6 +18,8 @@ public sealed class TacticalDisplaySettings
     public string AarFuelUnit { get; set; } = "KG";
     public double TacticalLinkInterestRadiusNm { get; set; } = 200;
     public bool TacticalLinkDebugDiagnostics { get; set; }
+    /// <summary>Null until the user chooses; release candidate builds then receive candidates and final builds do not.</summary>
+    public bool? ReceivePrereleaseUpdates { get; set; }
     public bool EnableDiagnosticTelemetry { get; set; }
     public bool DiagnosticTelemetryConsentAsked { get; set; }
     public bool EnableDataSourceDebugLogging { get; set; }
@@ -42,7 +44,10 @@ public sealed class TacticalDisplaySettings
     public double TargetSymbolScale { get; set; } = 1.0;
     public bool ShowAirspaceBoundaries { get; set; } = true;
     public bool ShowControlledAirspaceLayer { get; set; }
+    public bool ShowAtcSectors { get; set; }
+    public bool AtcListCollapsed { get; set; }
     public bool ShowOnlyActiveAirspaceBoundaries { get; set; } = true;
+    public bool ShowUpcomingAirspaceBookings { get; set; }
     public double AirspaceOpacity { get; set; } = 1.0;
     public string AirspaceFirCode { get; set; } = "efin";
     public string[] AirspaceFirCodes { get; set; } = ["efin", "eett"];
@@ -66,7 +71,9 @@ public sealed class TacticalDisplaySettings
     public bool TrailsEnabled { get; set; } = true;
     public LabelMode LabelMode { get; set; } = LabelMode.Minimal;
     public CategoryFilterMode CategoryFilter { get; set; } = CategoryFilterMode.All;
-    public int TrailLengthSamples { get; set; } = 90;
+    public const double MinimumTrailLengthSeconds = 10;
+    public const double MaximumTrailLengthSeconds = 600;
+    public double TrailLengthSeconds { get; set; } = 90;
     public double PollRateHz { get; set; } = 10;
     public double RenderRateFps { get; set; } = 24;
     public double StaleSeconds { get; set; } = 4;
@@ -89,14 +96,15 @@ public static class HotkeyDefaults
         new("range-up", "Range up", string.Empty, "DPadUp"),
         new("range-down", "Range down", string.Empty, "DPadDown"),
         new("orientation", "Toggle north/heading up", string.Empty, "Y"),
-        new("map", "Toggle map", string.Empty, string.Empty),
+        new("map", "Show or hide map", string.Empty, string.Empty),
         new("declutter", "Toggle declutter", "Ctrl+D", "X"),
         new("trails", "Toggle trails", string.Empty, string.Empty),
         new("bullseye", "Toggle bullseye", string.Empty, string.Empty),
         new("intercept", "Toggle intercept", string.Empty, "A"),
         new("labels", "Cycle labels", string.Empty, "B"),
         new("airspace", "Toggle LARA airspace", string.Empty, string.Empty),
-        new("area", "Toggle controlled airspace", string.Empty, string.Empty),
+        new("area", "Switch standard/tactical map", string.Empty, string.Empty),
+        new("atc", "Toggle open VATSIM sectors", string.Empty, string.Empty),
         new("pin", "Pin window on top", "Ctrl+T", string.Empty),
         new("fullscreen", "Toggle fullscreen", "Ctrl+Shift+F", string.Empty),
         new("settings", "Show or hide settings", "Ctrl+H", "Start"),

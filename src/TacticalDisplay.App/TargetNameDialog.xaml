@@ -1,0 +1,44 @@
+<Window x:Class="TacticalDisplay.App.TargetNameDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Target Name"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        Background="#102028">
+    <StackPanel Margin="14" Width="320">
+        <StackPanel x:Name="CallsignPanel">
+            <TextBlock Text="Callsign from VATSIM, nearest first"
+                       Foreground="#9AFAD7"
+                       Margin="0,0,0,8" />
+            <ListBox x:Name="CallsignList"
+                     Height="190"
+                     DisplayMemberPath="Text"
+                     FontFamily="Consolas"
+                     SelectionChanged="OnCallsignSelected" />
+            <TextBlock Text="The callsign you choose stays until the aircraft leaves your simulator. TacticalLink members nearby can receive it too."
+                       TextWrapping="Wrap"
+                       Foreground="#D9F2EC"
+                       Margin="0,6,0,12" />
+        </StackPanel>
+        <TextBlock Text="Your own name for the target (optional)"
+                   Foreground="#9AFAD7"
+                   Margin="0,0,0,8" />
+        <TextBox x:Name="NameBox"
+                 Margin="0,0,0,10"
+                 ContextMenuOpening="OnInitialContextMenuOpening"
+                 PreviewMouseRightButtonDown="OnInitialRightClick"
+                 PreviewMouseRightButtonUp="OnInitialRightClick" />
+        <StackPanel Orientation="Horizontal"
+                    HorizontalAlignment="Right">
+            <Button Content="OK"
+                    Width="80"
+                    Margin="0,0,8,0"
+                    IsDefault="True"
+                    Click="OnOkClicked" />
+            <Button Content="Cancel"
+                    Width="80"
+                    IsCancel="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>

@@ -11,6 +11,21 @@ public sealed record AarBridgePackageInfo(string Version, string PackageDirector
 public enum AarBridgeInstallationState { NotInstalled, Installed, Invalid }
 public sealed record AarBridgeInstallationInfo(AarBridgeInstallationState State, AarBridgePackageInfo? Package);
 
+public static class AarBridgeUpdateNotice
+{
+    /// <summary>Text for a bridge that is older than the one in this VTSD build, or null when nothing needs doing.</summary>
+    public static string? Describe(string? bundledVersion, string? installedVersion, string? runningVersion)
+    {
+        if (!Version.TryParse(bundledVersion, out var bundled)) return null;
+        // The bridge can also run from a folder that VTSD has not found, so fall back to the running version.
+        if (Version.TryParse(installedVersion ?? runningVersion, out var current) && current < bundled)
+            return $"MSFS AAR Bridge {current} is outdated. Update it to {bundled}, then restart MSFS 2024.";
+        if (Version.TryParse(runningVersion, out var running) && running < bundled)
+            return $"MSFS is still running AAR Bridge {running}. Restart MSFS 2024 to use {installedVersion}.";
+        return null;
+    }
+}
+
 public sealed class Msfs2024PackagePathResolver
 {
     private static readonly string[] DefaultConfigPaths =
@@ -76,6 +91,26 @@ public sealed class MsfsAarBridgeInstaller
         if (Directory.Exists(packagePath) && TryValidatePackage(packagePath, out var version))
             return new AarBridgeInstallationInfo(AarBridgeInstallationState.Installed, new AarBridgePackageInfo(version, packagePath));
         return new AarBridgeInstallationInfo(AarBridgeInstallationState.Invalid, null);
+    }
+
+    /// <summary>The bridge version in this build, or null when the build has no usable bridge.</summary>
+    public static string? ReadBundledVersion(Assembly assembly)
+    {
+        try
+        {
+            using var stream = assembly.GetManifestResourceStream(BundledArchiveResourceName);
+            if (stream is null) return null;
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+            using var entry = archive.GetEntry("manifest.json")?.Open();
+            if (entry is null) return null;
+            using var manifest = JsonDocument.Parse(entry);
+            return manifest.RootElement.TryGetProperty("package_version", out var version) ? version.GetString() : null;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or JsonException or InvalidOperationException)
+        {
+            DataSourceDebugLog.Important("MSFS-AAR", $"Bundled bridge version could not be read | {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
     }
 
     public Task<AarBridgePackageInfo> InstallOrUpdateAsync(string sourcePackageDirectory, string community2024Folder, CancellationToken cancellationToken) =>

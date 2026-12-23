@@ -23,6 +23,13 @@ public sealed class TrafficRepository
     private OwnshipState? _previousOwnship;
     private OwnshipState? _ownship;
     private readonly List<OwnshipState> _ownshipHistory = [];
+    // A short gap between snapshots is normal and must not make every contact look old.
+    private static readonly TimeSpan SnapshotIdleGrace = TimeSpan.FromSeconds(2);
+    private readonly TimeProvider _clock;
+    private DateTimeOffset _lastSnapshotTimestamp;
+    private long _lastSnapshotReceivedAt;
+
+    public TrafficRepository(TimeProvider? clock = null) => _clock = clock ?? TimeProvider.System;
 
     public OwnshipState? Ownship => _ownship;
 
@@ -41,6 +48,8 @@ public sealed class TrafficRepository
             _suppressedContacts.Clear();
         }
         _ownship = snapshot.Ownship;
+        _lastSnapshotTimestamp = snapshot.Timestamp;
+        _lastSnapshotReceivedAt = _clock.GetTimestamp();
         _ownshipHistory.Add(snapshot.Ownship);
         _ownshipHistory.RemoveAll(sample => snapshot.Timestamp - sample.Timestamp > TimeSpan.FromSeconds(6));
         foreach (var id in snapshot.SuppressedOwnshipContactIds)
@@ -101,7 +110,7 @@ public sealed class TrafficRepository
 
             tracked.PrepareGeneration(contact);
             var enrichedContact = tracked.ResolveCallsign(contact);
-            tracked.Update(enrichedContact, ownship, settings.TrailLengthSamples, Classify(enrichedContact, classification), _ownshipHistory, timestamp);
+            tracked.Update(enrichedContact, ownship, settings.TrailLengthSeconds, Classify(enrichedContact, classification), _ownshipHistory, timestamp);
         }
 
         var staleCutoff = timestamp - TimeSpan.FromSeconds(settings.StaleSeconds);
@@ -146,6 +155,7 @@ public sealed class TrafficRepository
             throw new InvalidOperationException("Ownship not available yet.");
         }
 
+        var dataAge = AgeContactsWithoutNewSnapshots(settings);
         var engine = new TacticalComputationEngine();
         var targets = new List<ComputedTarget>(_contacts.Count);
 
@@ -160,7 +170,28 @@ public sealed class TrafficRepository
             targets.Add(computed);
         }
 
-        return new TacticalPicture(_ownship, targets, DateTimeOffset.UtcNow);
+        return new TacticalPicture(_ownship, targets, DateTimeOffset.UtcNow,
+            dataAge.TotalSeconds > System.Math.Max(settings.StaleSeconds, SnapshotIdleGrace.TotalSeconds) ? dataAge : null);
+    }
+
+    /// <summary>
+    /// Contacts age by snapshot time. When snapshots stop, the time since the last one is added here;
+    /// otherwise a lost simulator connection would leave a picture that looks current.
+    /// </summary>
+    private TimeSpan AgeContactsWithoutNewSnapshots(TacticalDisplaySettings settings)
+    {
+        var idle = _clock.GetElapsedTime(_lastSnapshotReceivedAt);
+        var ownshipAge = _lastSnapshotTimestamp + idle - _ownship!.Timestamp;
+        if (idle <= SnapshotIdleGrace) return ownshipAge;
+
+        var now = _lastSnapshotTimestamp + idle;
+        foreach (var pair in _contacts.Where(pair => pair.Value.Current.Source != TrackSource.TacticalLink).ToArray())
+        {
+            var age = (now - pair.Value.LastUpdate).TotalSeconds;
+            if (age > settings.RemoveAfterSeconds) _contacts.Remove(pair.Key);
+            else if (age > settings.StaleSeconds) pair.Value.IsStale = true;
+        }
+        return ownshipAge;
     }
 
     public int Count => _contacts.Count;
@@ -238,6 +269,7 @@ public sealed class TrafficRepository
 
     public sealed class TrackedContact
     {
+        private const int MaximumTrailPoints = 180;
         private readonly List<RelativeRangePoint> _relativeRangeHistory = [];
         private OwnshipState? _alignedOwnship;
         private OwnshipState? _lastValidDisplayOwnship;
@@ -346,7 +378,7 @@ public sealed class TrafficRepository
             _ => 0
         };
 
-        public void Update(TrafficContactState update, OwnshipState ownship, int trailLength, TargetCategory category, IReadOnlyList<OwnshipState> ownshipHistory, DateTimeOffset snapshotTimestamp)
+        public void Update(TrafficContactState update, OwnshipState ownship, double trailLengthSeconds, TargetCategory category, IReadOnlyList<OwnshipState> ownshipHistory, DateTimeOffset snapshotTimestamp)
         {
             if (update.Timestamp <= LastUpdate)
             {
@@ -389,11 +421,7 @@ public sealed class TrafficRepository
             Current = update;
             Category = category;
             LastUpdate = update.Timestamp;
-            History.Add(new PositionHistoryPoint(update.LatitudeDeg, update.LongitudeDeg, update.AltitudeFt, update.Timestamp));
-            if (History.Count > trailLength)
-            {
-                History.RemoveAt(0);
-            }
+            AddTrailPoint(new PositionHistoryPoint(update.LatitudeDeg, update.LongitudeDeg, update.AltitudeFt, update.Timestamp), trailLengthSeconds);
 
             RelativeRangeNm = rangeNm;
             if (rangeNm.HasValue)
@@ -408,6 +436,19 @@ public sealed class TrafficRepository
                 RangeSampleDecision = "rejected-alignment-unavailable";
             }
             _relativeRangeHistory.RemoveAll(point => update.Timestamp - point.Timestamp > RelativeRangeHistoryWindow);
+        }
+
+        /// <summary>Keeps the trail evenly spaced, so that its cost does not depend on how often the source updates.</summary>
+        private void AddTrailPoint(PositionHistoryPoint point, double trailLengthSeconds)
+        {
+            var spacing = TimeSpan.FromSeconds(System.Math.Max(1, trailLengthSeconds / MaximumTrailPoints));
+            if (History.Count >= 2 && point.Timestamp - History[^2].Timestamp < spacing)
+                History[^1] = point;
+            else
+                History.Add(point);
+
+            var oldest = point.Timestamp - TimeSpan.FromSeconds(trailLengthSeconds);
+            History.RemoveAll(item => item.Timestamp < oldest);
         }
 
         public TrafficContactState ResolveCallsign(TrafficContactState update)

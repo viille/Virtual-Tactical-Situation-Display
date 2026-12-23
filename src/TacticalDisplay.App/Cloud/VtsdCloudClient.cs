@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -9,6 +10,7 @@ namespace TacticalDisplay.App.Cloud;
 
 public sealed class VtsdCloudClient
 {
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(60);
     private readonly HttpClient _http;
     private readonly ISecureTokenStore _tokens;
 
@@ -36,13 +38,39 @@ public sealed class VtsdCloudClient
     public Task<TacticalLinkTokenResponse> CreateTacticalLinkTokenAsync(CancellationToken ct) =>
         SendAsync<TacticalLinkTokenResponse>(HttpMethod.Post, "api/v1/tactical-link/token", new { }, true, ct);
 
-    private async Task SendAsync(HttpMethod method, string path, object? body, bool requiresToken, CancellationToken ct, bool addTokenWhenAvailable = false)
+    private Task SendAsync(HttpMethod method, string path, object? body, bool requiresToken, CancellationToken ct, bool addTokenWhenAvailable = false) =>
+        MapNetworkErrorsAsync(method, path, async token =>
+        {
+            using var response = await SendCoreAsync(method, path, body, requiresToken, addTokenWhenAvailable, token).ConfigureAwait(false);
+            await EnsureSuccessAsync(response, token).ConfigureAwait(false);
+            return true;
+        }, ct);
+
+    private Task<T> SendAsync<T>(HttpMethod method, string path, object? body, bool requiresToken, CancellationToken ct, bool addTokenWhenAvailable = false) =>
+        MapNetworkErrorsAsync(method, path, token => SendAndReadAsync<T>(method, path, body, requiresToken, addTokenWhenAvailable, token), ct);
+
+    /// <summary>
+    /// The timeout of the HTTP client ends when the headers arrive. This one also covers the body, so that a
+    /// connection that stops halfway cannot leave the request waiting for ever.
+    /// </summary>
+    private static async Task<T> MapNetworkErrorsAsync<T>(HttpMethod method, string path, Func<CancellationToken, Task<T>> send, CancellationToken ct)
     {
-        using var response = await SendCoreAsync(method, path, body, requiresToken, addTokenWhenAvailable, ct).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(RequestTimeout);
+        try { return await send(timeout.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            DataSourceDebugLog.Warn("Cloud", $"Cloud request timed out | method={method} path={path}");
+            throw new CloudApiException("VTSD Cloud request timed out.", errorCode: "TIMEOUT", isNetworkError: true);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            DataSourceDebugLog.Warn("Cloud", $"Cloud request unavailable | method={method} path={path} error={ex.Message}");
+            throw new CloudApiException("VTSD Cloud is offline or unreachable.", errorCode: "NETWORK_ERROR", isNetworkError: true, inner: ex);
+        }
     }
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, bool requiresToken, CancellationToken ct, bool addTokenWhenAvailable = false)
+    private async Task<T> SendAndReadAsync<T>(HttpMethod method, string path, object? body, bool requiresToken, bool addTokenWhenAvailable, CancellationToken ct)
     {
         using var response = await SendCoreAsync(method, path, body, requiresToken, addTokenWhenAvailable, ct).ConfigureAwait(false);
         await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
@@ -62,25 +90,12 @@ public sealed class VtsdCloudClient
 
     private async Task<HttpResponseMessage> SendCoreAsync(HttpMethod method, string path, object? body, bool requiresToken, bool addTokenWhenAvailable, CancellationToken ct)
     {
-        try
-        {
-            using var request = new HttpRequestMessage(method, path);
-            var token = requiresToken || addTokenWhenAvailable ? await _tokens.GetSessionTokenAsync().ConfigureAwait(false) : null;
-            if (requiresToken && string.IsNullOrWhiteSpace(token)) throw new CloudApiException("Sign in with VATSIM first.", System.Net.HttpStatusCode.Unauthorized, "UNAUTHORIZED");
-            if (!string.IsNullOrWhiteSpace(token)) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            if (body is not null) request.Content = JsonContent.Create(body, options: JsonOptions.Options);
-            return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            DataSourceDebugLog.Warn("Cloud", $"Cloud request timed out | method={method} path={path}");
-            throw new CloudApiException("VTSD Cloud request timed out.", errorCode: "TIMEOUT", isNetworkError: true);
-        }
-        catch (HttpRequestException ex)
-        {
-            DataSourceDebugLog.Warn("Cloud", $"Cloud request unavailable | method={method} path={path} error={ex.Message}");
-            throw new CloudApiException("VTSD Cloud is offline or unreachable.", errorCode: "NETWORK_ERROR", isNetworkError: true, inner: ex);
-        }
+        using var request = new HttpRequestMessage(method, path);
+        var token = requiresToken || addTokenWhenAvailable ? await _tokens.GetSessionTokenAsync().ConfigureAwait(false) : null;
+        if (requiresToken && string.IsNullOrWhiteSpace(token)) throw new CloudApiException("Sign in with VATSIM first.", System.Net.HttpStatusCode.Unauthorized, "UNAUTHORIZED");
+        if (!string.IsNullOrWhiteSpace(token)) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (body is not null) request.Content = JsonContent.Create(body, options: JsonOptions.Options);
+        return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
     }
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken ct)
@@ -99,7 +114,10 @@ public sealed class VtsdCloudClient
             if (root.TryGetProperty("code", out var codeNode)) code = codeNode.GetString();
             if (root.TryGetProperty("message", out var messageNode)) message = messageNode.GetString();
         }
-        catch (JsonException) { }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            // Not the expected error object; the status code alone describes the problem.
+        }
         message ??= response.StatusCode switch
         {
             System.Net.HttpStatusCode.BadRequest => "The request was invalid.",

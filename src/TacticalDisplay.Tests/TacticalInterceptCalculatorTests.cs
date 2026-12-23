@@ -34,6 +34,18 @@ public sealed class TacticalInterceptCalculatorTests
         Assert.InRange(solution.LatitudeDeg, 60.24, 60.26);
     }
 
+    [Theory]
+    [InlineData(300, false)]
+    [InlineData(0, true)]
+    public void Calculate_TargetWithoutHeadingHasASolutionOnlyWhenItStandsStill(double targetSpeedKt, bool expected)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var ownship = new OwnshipState("OWN", 60.0, 24.0, 5000, 0, 300, now);
+        var target = new ComputedTarget("T1", "T1", TargetCategory.Unknown, false, 30, 0, 0, 0, null, targetSpeedKt, null, [], now);
+
+        Assert.Equal(expected, TacticalInterceptCalculator.Calculate(ownship, target).HasSolution);
+    }
+
     [Fact]
     public void Calculate_ReturnsNoSolutionWhenOwnshipHasNoUsefulSpeed()
     {

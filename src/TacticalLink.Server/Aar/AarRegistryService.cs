@@ -120,8 +120,9 @@ public sealed class AarRegistryService : IAarRegistryProvider, IHostedService, I
             _logger.LogWarning("AAR registry refresh timed out");
             return false;
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or IOException or JsonException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // Includes failures in Changed subscribers: no single refresh may end the refresh loop.
             Volatile.Write(ref _status, Current is null ? "Cloud is unavailable and no valid local registry is available." : $"Cloud refresh failed; retaining registry v{Current.Version}.");
             _logger.LogWarning(ex, "AAR registry refresh failed; retaining last-known-good snapshot");
             return false;

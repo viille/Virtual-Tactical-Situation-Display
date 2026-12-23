@@ -294,6 +294,65 @@ public sealed class TrafficRepositoryTests
     }
 
     [Fact]
+    public void Trail_FollowsTheConfiguredTimeAndShortensAtOnce()
+    {
+        var repository = new TrafficRepository();
+        var settings = new TacticalDisplaySettings { TrailLengthSeconds = 90 };
+        var start = DateTimeOffset.UtcNow;
+        void Fly(int fromTick, int toTick)
+        {
+            for (var tick = fromTick; tick < toTick; tick++)
+            {
+                var time = start.AddSeconds(tick * 0.1);
+                repository.ApplySnapshot(new TrafficSnapshot(new OwnshipState("OWN", 60, 25, 20000, 0, 300, time),
+                    [new TrafficContactState("T1", "TEST1", 60.1 + tick * 0.0001, 25, 20000, 0, 300, time)], time), new ClassificationConfig(), settings);
+            }
+        }
+
+        Fly(0, 2000);
+        var trail = repository.GetTrackedContact("T1")!.History;
+        Assert.InRange((trail[^1].Timestamp - trail[0].Timestamp).TotalSeconds, 88, 90);
+        Assert.InRange(trail.Count, 60, 110);
+        Assert.Equal(start.AddSeconds(199.9), trail[^1].Timestamp);
+
+        settings.TrailLengthSeconds = 10;
+        Fly(2000, 2001);
+        Assert.InRange((trail[^1].Timestamp - trail[0].Timestamp).TotalSeconds, 8, 10);
+    }
+
+    [Fact]
+    public void Picture_AgesAndReportsOutdatedDataWhenSnapshotsStop()
+    {
+        var clock = new ManualClock();
+        var repository = new TrafficRepository(clock);
+        var settings = new TacticalDisplaySettings { StaleSeconds = 8, RemoveAfterSeconds = 25 };
+        var now = DateTimeOffset.UtcNow;
+        repository.ApplySnapshot(new TrafficSnapshot(new OwnshipState("OWN", 60, 25, 20000, 0, 300, now),
+            [new TrafficContactState("T1", "TEST1", 60.1, 25, 20000, 0, 300, now)], now), new ClassificationConfig(), settings);
+
+        clock.Advance(TimeSpan.FromSeconds(5));
+        var recent = repository.BuildPicture(settings);
+        Assert.False(Assert.Single(recent.Targets).IsStale);
+        Assert.Null(recent.OutdatedText);
+
+        clock.Advance(TimeSpan.FromSeconds(7));
+        var outdated = repository.BuildPicture(settings);
+        Assert.True(Assert.Single(outdated.Targets).IsStale);
+        Assert.Equal("NO NEW SIMULATOR DATA 12 s", outdated.OutdatedText);
+
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Empty(repository.BuildPicture(settings).Targets);
+    }
+
+    private sealed class ManualClock : TimeProvider
+    {
+        private long _timestamp;
+        public override long GetTimestamp() => _timestamp;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public void Advance(TimeSpan amount) => _timestamp += amount.Ticks;
+    }
+
+    [Fact]
     public void Closure_DetectsTargetTeleportWhenRangeStaysSame()
     {
         var repository = new TrafficRepository();

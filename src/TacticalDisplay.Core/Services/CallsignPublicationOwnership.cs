@@ -121,6 +121,9 @@ public sealed class CallsignPublicationOwnership
 
     public void Clear() => _owners.Clear();
 
+    /// <summary>Lets another contact take the callsign at once.</summary>
+    public void Release(string callsign) => _owners.Remove(Normalize(callsign));
+
     private static string ContactKey(TrafficContactState contact) => $"{contact.Id}@{contact.Generation}";
     private static string Normalize(string callsign) => callsign.Trim().ToUpperInvariant();
     private sealed record Owner(string ContactKey, string ContactId, long Generation, DateTimeOffset LastSupportedAt, TrackSource Source);

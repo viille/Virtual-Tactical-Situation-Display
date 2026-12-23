@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
@@ -13,10 +14,23 @@ public sealed class AirspaceDataService : IDisposable
     private static readonly TimeSpan StaticAirspaceCacheMaxAge = TimeSpan.FromHours(24);
     private const string LocalAdizResourceName = "TacticalDisplay.App.Data.ADIZ.geojson";
 
-    private readonly HttpClient _httpClient = new()
-    {
-        Timeout = TimeSpan.FromSeconds(10)
-    };
+    /// <summary>How long bookings are kept while their feed is unavailable.</summary>
+    internal static readonly TimeSpan ReservationMaxAge = TimeSpan.FromHours(3);
+
+    /// <summary>A booking marked active stays active past its times only this long without a fresh confirmation.</summary>
+    internal static readonly TimeSpan ActiveStatusMaxAge = TimeSpan.FromMinutes(15);
+
+    private readonly ConcurrentDictionary<string, ReservationSnapshot> _lastReservations = new(StringComparer.OrdinalIgnoreCase);
+    private volatile string? _reservationWarning;
+
+    /// <summary>Tells that shown bookings are old or missing; null when every feed answered.</summary>
+    public string? ReservationWarning => _reservationWarning;
+
+    private readonly HttpClient _httpClient;
+
+    public AirspaceDataService() : this(new HttpClient { Timeout = TimeSpan.FromSeconds(10) }) { }
+
+    internal AirspaceDataService(HttpClient httpClient) => _httpClient = httpClient;
 
     public async Task<IReadOnlyList<AirspaceArea>> LoadAsync(TacticalDisplaySettings settings, CancellationToken cancellationToken)
     {
@@ -46,7 +60,7 @@ public sealed class AirspaceDataService : IDisposable
         return await AddLocalAdizAirspacesAsync(airspaces, cancellationToken);
     }
 
-    private async Task<Dictionary<string, AirspaceActivation>> LoadActiveAirspacesBestEffortAsync(
+    private async Task<Dictionary<string, List<AirspaceReservation>>> LoadActiveAirspacesBestEffortAsync(
         TacticalDisplaySettings settings,
         CancellationToken cancellationToken)
     {
@@ -61,6 +75,7 @@ public sealed class AirspaceDataService : IDisposable
         catch (Exception ex)
         {
             DataSourceDebugLog.Warn("Airspace", $"Active reservation feed unavailable; loading static airspace only | error={ex.Message}");
+            _reservationWarning = "bookings unavailable";
             return [];
         }
     }
@@ -71,12 +86,13 @@ public sealed class AirspaceDataService : IDisposable
         CancellationToken cancellationToken)
     {
         var cachePath = ResolveStaticAirspaceCachePath(url, firCode);
-        if (IsFreshCache(cachePath, StaticAirspaceCacheMaxAge))
+        if (IsFreshCache(cachePath, StaticAirspaceCacheMaxAge) &&
+            await TryReadStaticAirspaceAsync(cachePath, cancellationToken) is { } cached)
         {
-            return await ReadJsonDocumentFromFileAsync(cachePath, cancellationToken);
+            return cached;
         }
 
-        var tempPath = $"{cachePath}.tmp";
+        var tempPath = $"{cachePath}.{Guid.NewGuid():N}.tmp";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
@@ -88,28 +104,50 @@ public sealed class AirspaceDataService : IDisposable
                 await source.CopyToAsync(target, cancellationToken);
             }
 
-            File.Move(tempPath, cachePath, overwrite: true);
+            // Check before replacing the cache: a login page or a cut-off file must not stay there for a day.
+            var downloaded = await TryReadStaticAirspaceAsync(tempPath, cancellationToken)
+                ?? throw new InvalidDataException("The airspace response is not a GeoJSON feature collection.");
+            try { File.Move(tempPath, cachePath, overwrite: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                DataSourceDebugLog.Warn("Airspace", $"Static airspace cache could not be updated | fir={firCode} error={ex.Message}");
+            }
+            return downloaded;
         }
-        catch
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            if (File.Exists(tempPath))
+            if (await TryReadStaticAirspaceAsync(cachePath, cancellationToken) is { } stale)
             {
-                File.Delete(tempPath);
+                DataSourceDebugLog.Warn("Airspace", $"Static airspace refresh failed; using the saved copy | fir={firCode} error={ex.Message}");
+                return stale;
             }
 
-            if (!File.Exists(cachePath))
-            {
-                throw;
-            }
+            throw;
         }
-
-        return await ReadJsonDocumentFromFileAsync(cachePath, cancellationToken);
+        finally
+        {
+            try { File.Delete(tempPath); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 
-    private static async Task<JsonDocument> ReadJsonDocumentFromFileAsync(string path, CancellationToken cancellationToken)
+    private static async Task<JsonDocument?> TryReadStaticAirspaceAsync(string path, CancellationToken cancellationToken)
     {
-        await using var stream = File.OpenRead(path);
-        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        JsonDocument? document = null;
+        try
+        {
+            await using var stream = File.OpenRead(path);
+            document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                document.RootElement.TryGetProperty("features", out var features) && features.ValueKind == JsonValueKind.Array)
+            {
+                return document;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+
+        document?.Dispose();
+        return null;
     }
 
     private static bool IsFreshCache(string path, TimeSpan maxAge) =>
@@ -122,26 +160,29 @@ public sealed class AirspaceDataService : IDisposable
         return Path.Combine(AppDataPaths.AirspaceCacheDirectory, $"{firCode}-{hash}.geojson");
     }
 
-    private async Task<Dictionary<string, AirspaceActivation>> LoadActiveAirspacesAsync(TacticalDisplaySettings settings, CancellationToken cancellationToken)
+    private async Task<Dictionary<string, List<AirspaceReservation>>> LoadActiveAirspacesAsync(TacticalDisplaySettings settings, CancellationToken cancellationToken)
     {
         var urls = ResolveAirspaceActivationUrls(settings);
         if (urls.Count == 0)
         {
+            _reservationWarning = null;
             return [];
         }
 
-        var activations = new Dictionary<string, AirspaceActivation>(StringComparer.OrdinalIgnoreCase);
+        var activations = new Dictionary<string, List<AirspaceReservation>>(StringComparer.OrdinalIgnoreCase);
         var nowUtc = DateTimeOffset.UtcNow;
+        TimeSpan? oldest = null;
+        var missing = false;
         foreach (var url in urls)
         {
+            IReadOnlyDictionary<string, List<AirspaceReservation>> reservations;
             try
             {
                 var text = await _httpClient.GetStringAsync(url, cancellationToken);
                 using var document = JsonDocument.Parse(text);
-                foreach (var (name, activation) in ParseReservationActivations(document.RootElement, nowUtc))
-                {
-                    activations[name] = activation;
-                }
+                var fresh = ParseReservationActivations(document.RootElement, nowUtc);
+                _lastReservations[url] = new ReservationSnapshot(fresh, nowUtc);
+                reservations = fresh;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -150,18 +191,51 @@ public sealed class AirspaceDataService : IDisposable
             catch (Exception ex)
             {
                 DataSourceDebugLog.Warn("Airspace", $"Active reservation feed unavailable | url={url} error={ex.Message}");
+                if (!_lastReservations.TryGetValue(url, out var last) || nowUtc - last.FetchedAtUtc > ReservationMaxAge)
+                {
+                    missing = true;
+                    continue;
+                }
+
+                var age = nowUtc - last.FetchedAtUtc;
+                if (oldest is null || age > oldest) oldest = age;
+                reservations = WithoutExpiredActiveStatus(last.Reservations, age, nowUtc);
+            }
+
+            foreach (var (name, reservationList) in reservations)
+            {
+                if (!activations.TryGetValue(name, out var existing)) activations[name] = existing = [];
+                existing.AddRange(reservationList);
             }
         }
 
+        _reservationWarning = missing ? "bookings unavailable"
+            : oldest is { } staleAge ? $"bookings {System.Math.Max(1, (int)staleAge.TotalMinutes)} min old"
+            : null;
         return activations;
     }
 
-    private static Dictionary<string, AirspaceActivation> ParseReservationActivations(JsonElement root, DateTimeOffset nowUtc)
+    /// <summary>
+    /// The active status alone keeps a booking visible regardless of its times. Without a working feed nobody would ever end it,
+    /// so an old copy falls back to the booking's own start and end.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, List<AirspaceReservation>> WithoutExpiredActiveStatus(
+        IReadOnlyDictionary<string, List<AirspaceReservation>> reservations, TimeSpan age, DateTimeOffset nowUtc) =>
+        reservations.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value.Select(reservation => reservation.IsActiveStatus && (age > ActiveStatusMaxAge || reservation.EndUtc < nowUtc)
+                ? reservation with { IsActiveStatus = false }
+                : reservation).ToList(),
+            StringComparer.OrdinalIgnoreCase);
+
+    private sealed record ReservationSnapshot(IReadOnlyDictionary<string, List<AirspaceReservation>> Reservations, DateTimeOffset FetchedAtUtc);
+
+    private static Dictionary<string, List<AirspaceReservation>> ParseReservationActivations(JsonElement root, DateTimeOffset nowUtc)
     {
-        var activations = new Dictionary<string, AirspaceActivation>(StringComparer.OrdinalIgnoreCase);
+        var activations = new Dictionary<string, List<AirspaceReservation>>(StringComparer.OrdinalIgnoreCase);
         if (root.ValueKind != JsonValueKind.Array)
         {
-            return activations;
+            throw new InvalidDataException("The reservation response is not a list.");
         }
 
         foreach (var reservation in root.EnumerateArray())
@@ -170,13 +244,15 @@ public sealed class AirspaceDataService : IDisposable
                 ReadString(reservation, "status"),
                 "active",
                 StringComparison.OrdinalIgnoreCase);
-            var isWithinActivationWindow =
-                TryReadUnixMilliseconds(reservation, "start", out var activeFromUtc) &&
-                TryReadUnixMilliseconds(reservation, "end", out var activeUntilUtc) &&
-                nowUtc >= activeFromUtc &&
-                nowUtc <= activeUntilUtc;
+            var activeFromUtc = default(DateTimeOffset);
+            var activeUntilUtc = default(DateTimeOffset);
+            var hasTimes = TryReadUnixMilliseconds(reservation, "start", out activeFromUtc) && TryReadUnixMilliseconds(reservation, "end", out activeUntilUtc) && activeUntilUtc > activeFromUtc;
+            var isWithinActivationWindow = hasTimes && nowUtc >= activeFromUtc && nowUtc <= activeUntilUtc;
+            var status = ReadString(reservation, "status");
+            var isUpcoming = hasTimes && nowUtc < activeFromUtc && activeFromUtc <= nowUtc + AirspaceBookingVisibility.UpcomingBookingWindow &&
+                (string.Equals(status, "reserved", StringComparison.OrdinalIgnoreCase) || string.Equals(status, "pending", StringComparison.OrdinalIgnoreCase));
 
-            if ((!hasActiveStatus && !isWithinActivationWindow) ||
+            if ((!hasActiveStatus && !isWithinActivationWindow && !isUpcoming) ||
                 !reservation.TryGetProperty("areas", out var areas) ||
                 areas.ValueKind != JsonValueKind.Array)
             {
@@ -194,17 +270,20 @@ public sealed class AirspaceDataService : IDisposable
                 var polygons = area.TryGetProperty("coordinates", out var coordinates)
                     ? ParsePolygonCoordinates(coordinates)
                     : [];
-                activations[name] = new AirspaceActivation(
+                var candidate = new AirspaceReservation(
                     FlightLevelToAltitudeFt(ReadNullableInt(area, "lower")),
                     FlightLevelToAltitudeFt(ReadNullableInt(area, "upper")),
-                    polygons);
+                    polygons, hasTimes ? activeFromUtc : null, hasTimes ? activeUntilUtc : null, hasActiveStatus,
+                    string.Equals(status, "cancelled", StringComparison.OrdinalIgnoreCase) || string.Equals(status, "canceled", StringComparison.OrdinalIgnoreCase));
+                if (!activations.TryGetValue(name, out var list)) activations[name] = list = [];
+                list.Add(candidate);
             }
         }
 
         return activations;
     }
 
-    private static IReadOnlyList<AirspaceArea> ParseGeoJson(JsonElement root, IReadOnlyDictionary<string, AirspaceActivation> activeAirspaces)
+    private static IReadOnlyList<AirspaceArea> ParseGeoJson(JsonElement root, IReadOnlyDictionary<string, List<AirspaceReservation>> activeAirspaces)
     {
         if (!root.TryGetProperty("features", out var features) || features.ValueKind != JsonValueKind.Array)
         {
@@ -235,22 +314,24 @@ public sealed class AirspaceDataService : IDisposable
 
             var properties = feature.TryGetProperty("properties", out var p) ? p : default;
             var name = ReadString(properties, "name");
-            var isActive = activeAirspaces.TryGetValue(name, out var activation);
+            activeAirspaces.TryGetValue(name, out var reservations);
+            var activation = reservations?.FirstOrDefault();
             airspaces.Add(new AirspaceArea(
                 name,
                 ReadString(properties, "type"),
                 ReadNullableInt(properties, "lowerFL"),
                 ReadNullableInt(properties, "upperFL"),
-                isActive,
+                false,
                 activation?.LowerAltitudeFt,
                 activation?.UpperAltitudeFt,
-                polygons));
+                polygons,
+                activation?.StartUtc, activation?.EndUtc, false, reservations));
         }
 
-        foreach (var (name, activation) in activeAirspaces)
+        foreach (var (name, reservations) in activeAirspaces)
         {
             if (airspaces.Any(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ||
-                activation.Polygons.Count == 0)
+                !reservations.Any(r => r.Polygons.Count > 0))
             {
                 continue;
             }
@@ -260,10 +341,10 @@ public sealed class AirspaceDataService : IDisposable
                 "Reservation",
                 null,
                 null,
-                true,
-                activation.LowerAltitudeFt,
-                activation.UpperAltitudeFt,
-                activation.Polygons));
+                false,
+                null,
+                null,
+                reservations.First(r => r.Polygons.Count > 0).Polygons, Reservations: reservations));
         }
 
         return airspaces;
@@ -280,7 +361,7 @@ public sealed class AirspaceDataService : IDisposable
         }
 
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-        var localAirspaces = ParseGeoJson(document.RootElement, new Dictionary<string, AirspaceActivation>());
+        var localAirspaces = ParseGeoJson(document.RootElement, new Dictionary<string, List<AirspaceReservation>>());
         if (localAirspaces.Count == 0)
         {
             return airspaces;
@@ -488,8 +569,4 @@ public sealed class AirspaceDataService : IDisposable
 
     public void Dispose() => _httpClient.Dispose();
 
-    private sealed record AirspaceActivation(
-        int? LowerAltitudeFt,
-        int? UpperAltitudeFt,
-        IReadOnlyList<AirspacePolygon> Polygons);
 }

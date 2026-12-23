@@ -5,18 +5,30 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
+using TacticalDisplay.Core.Models;
 
 namespace TacticalDisplay.App.Services;
 
 public sealed class UpdateCheckService
 {
-    private const string AppAssetName = "TacticalDisplay.App.exe";
-    private const string AppAssetSha256Name = "TacticalDisplay.App.exe.sha256";
+    private const string AppAssetName = UpdateReleaseSelector.AppAssetName;
+    private const string AppAssetSha256Name = UpdateReleaseSelector.AppAssetSha256Name;
+    /// <summary>Tells the updater that the installed version may be too old to confirm its start.</summary>
+    private const string NoConfirmationArgument = "--no-start-confirmation";
     private const string EmbeddedUpdaterResourceName = "tacticaldisplay.updater.exe";
-    private static readonly Uri LatestReleaseApiUri = new("https://api.github.com/repos/viille/Virtual-Tactical-Situation-Display/releases/latest");
     private static readonly Uri ReleasesPageUri = new("https://github.com/viille/Virtual-Tactical-Situation-Display/releases/latest");
 
-    public async Task<UpdateCheckResult?> CheckForUpdateAsync(CancellationToken cancellationToken)
+    public Task<UpdateCheckResult?> CheckForUpdateAsync(bool includePrereleases, CancellationToken cancellationToken) =>
+        FindReleaseAsync(includePrereleases, UpdateReleaseSelector.SelectNewer, cancellationToken);
+
+    /// <summary>Finds the latest final release even when it is older than this build, so that a beta user can return to it.</summary>
+    public Task<UpdateCheckResult?> FindFinalReleaseAsync(CancellationToken cancellationToken) =>
+        FindReleaseAsync(includePrereleases: false, static (response, _) => UpdateReleaseSelector.SelectFinal(response), cancellationToken);
+
+    private static async Task<UpdateCheckResult?> FindReleaseAsync(
+        bool includePrereleases,
+        Func<JsonElement, SemanticVersion, (JsonElement Release, SemanticVersion Version)?> select,
+        CancellationToken cancellationToken)
     {
         var currentVersion = GetCurrentVersion();
         if (currentVersion is null)
@@ -31,7 +43,7 @@ public sealed class UpdateCheckService
         client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildUserAgent(currentVersion));
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
 
-        using var response = await client.GetAsync(LatestReleaseApiUri, cancellationToken);
+        using var response = await client.GetAsync(UpdateReleaseSelector.GetApiUri(includePrereleases), cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             return null;
@@ -39,16 +51,13 @@ public sealed class UpdateCheckService
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-        var root = document.RootElement;
-
-        var tagName = root.TryGetProperty("tag_name", out var tagNameProperty)
-            ? tagNameProperty.GetString()
-            : null;
-        var latestVersion = ParseVersion(tagName);
-        if (latestVersion is null || latestVersion <= currentVersion)
+        if (select(document.RootElement, currentVersion) is not { } selected)
         {
             return null;
         }
+
+        var (root, latestVersion) = selected;
+        var tagName = root.GetProperty("tag_name").GetString();
 
         var htmlUrl = root.TryGetProperty("html_url", out var htmlUrlProperty)
             ? htmlUrlProperty.GetString()
@@ -128,16 +137,15 @@ public sealed class UpdateCheckService
 
         progress?.Report(new UpdateProgress("Installing update and restarting...", null));
         DataSourceDebugLog.Info("Update", $"Launching updater | updater={updaterExePath} sourceExe={newExePath} targetExe={currentExePath}");
+        List<string> arguments = [Environment.ProcessId.ToString(), newExePath, currentExePath];
+        if (result.IsDowngrade) arguments.Add(NoConfirmationArgument);
         Process.Start(new ProcessStartInfo
         {
             FileName = updaterExePath,
             WorkingDirectory = updateDirectory,
             UseShellExecute = true
         }
-        .WithArguments(
-            Environment.ProcessId.ToString(),
-            newExePath,
-            currentExePath));
+        .WithArguments([.. arguments]));
 
         return true;
     }
@@ -154,36 +162,11 @@ public sealed class UpdateCheckService
         });
     }
 
-    private static Version? GetCurrentVersion()
+    internal static SemanticVersion? GetCurrentVersion()
     {
-        var informationalVersion = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
-            .InformationalVersion;
-
-        return ParseVersion(informationalVersion)
-            ?? Assembly.GetExecutingAssembly().GetName().Version;
-    }
-
-    private static Version? ParseVersion(string? rawVersion)
-    {
-        if (string.IsNullOrWhiteSpace(rawVersion))
-        {
-            return null;
-        }
-
-        var normalized = rawVersion.Trim();
-        if (normalized.StartsWith('v') || normalized.StartsWith('V'))
-        {
-            normalized = normalized[1..];
-        }
-
-        var separatorIndex = normalized.IndexOfAny(['-', '+']);
-        if (separatorIndex >= 0)
-        {
-            normalized = normalized[..separatorIndex];
-        }
-
-        return Version.TryParse(normalized, out var version) ? version : null;
+        var assembly = Assembly.GetExecutingAssembly();
+        return SemanticVersion.Parse(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion)
+            ?? SemanticVersion.Parse(assembly.GetName().Version?.ToString());
     }
 
     private static Uri? ResolveAppAssetDownloadUrl(JsonElement releaseRoot) =>
@@ -216,8 +199,8 @@ public sealed class UpdateCheckService
         return null;
     }
 
-    private static string BuildUserAgent(Version version) =>
-        $"Tactical-Situation-Display/{version}";
+    private static string BuildUserAgent(SemanticVersion? version) =>
+        $"Tactical-Situation-Display/{version?.ToString() ?? "0.0"}";
 
     private static async Task DownloadFileAsync(
         Uri uri,
@@ -229,7 +212,7 @@ public sealed class UpdateCheckService
         {
             Timeout = TimeSpan.FromMinutes(2)
         };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildUserAgent(GetCurrentVersion() ?? new Version(0, 0)));
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildUserAgent(GetCurrentVersion()));
         using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
 
@@ -257,7 +240,7 @@ public sealed class UpdateCheckService
         {
             Timeout = TimeSpan.FromSeconds(15)
         };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildUserAgent(GetCurrentVersion() ?? new Version(0, 0)));
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildUserAgent(GetCurrentVersion()));
         var text = await client.GetStringAsync(uri, cancellationToken);
         return ParseSha256(text);
     }
@@ -307,13 +290,16 @@ public sealed class UpdateCheckService
 }
 
 public sealed record UpdateCheckResult(
-    Version CurrentVersion,
-    Version LatestVersion,
+    SemanticVersion CurrentVersion,
+    SemanticVersion LatestVersion,
     string LatestTag,
     Uri ReleaseUri,
     Uri? AssetDownloadUri,
     Uri? AssetSha256DownloadUri,
-    string? ReleaseNotes);
+    string? ReleaseNotes)
+{
+    public bool IsDowngrade => LatestVersion.CompareTo(CurrentVersion) < 0;
+}
 
 public sealed record UpdateProgress(string Message, double? Percent);
 

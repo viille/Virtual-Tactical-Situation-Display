@@ -1,15 +1,27 @@
 using System.Collections.Concurrent;
 using System.IO;
+using System.Text;
 
 namespace TacticalDisplay.App.Services;
 
 public static class DataSourceDebugLog
 {
-    private static readonly object Sync = new();
+    /// <summary>Debug logging turns itself off after this, so that it cannot be left on by accident.</summary>
+    public static readonly TimeSpan MaxEnabledDuration = TimeSpan.FromMinutes(30);
+
+    private static readonly object FileSync = new();
+    // Held only while adding to memory. The disk must never delay the simulator feed.
+    private static readonly object PendingSync = new();
+    private static readonly LogLineBuffer Pending = new(MaxLinesPerSource);
+    private static readonly Timer WriteTimer = new(static _ => Flush());
+    private static readonly Timer DisableTimer = new(static _ => DisableAfterTimeLimit());
     private static readonly ConcurrentDictionary<string, DateTimeOffset> LastWriteByKey = new(StringComparer.Ordinal);
     private static readonly string LogFilePath = ResolveLogFilePath();
     private static readonly string FallbackCrashLogFilePath = Path.Combine(Path.GetTempPath(), "TacticalDisplay-crash.log");
     private const long MaxLogBytes = 1_000_000;
+    private const int MaxArchivedLogs = 10;
+    private const int MaxLinesPerSource = 25;
+    private static readonly TimeSpan WriteInterval = TimeSpan.FromSeconds(1);
     private const int MaxThrottleKeys = 2048;
     private static readonly TimeSpan ThrottleKeyRetention = TimeSpan.FromMinutes(30);
     private static volatile bool _isEnabled;
@@ -19,10 +31,26 @@ public static class DataSourceDebugLog
     public static string CurrentFallbackCrashLogFilePath => FallbackCrashLogFilePath;
     public static bool IsEnabled => _isEnabled;
 
+    /// <summary>Raised on a background thread when the time limit has turned logging off.</summary>
+    public static event Action? DisabledByTimeLimit;
+
     public static void SetEnabled(bool enabled)
     {
         _isEnabled = enabled;
+        DisableTimer.Change(enabled ? MaxEnabledDuration : Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        if (!enabled) Flush();
     }
+
+    private static void DisableAfterTimeLimit()
+    {
+        if (!_isEnabled) return;
+        Info("App", $"Debug logging turned off after {MaxEnabledDuration.TotalMinutes:0} minutes");
+        SetEnabled(false);
+        DisabledByTimeLimit?.Invoke();
+    }
+
+    /// <summary>Writes the lines that are still in memory to the log file.</summary>
+    public static void Flush() => WriteToFile(string.Empty, flushToDisk: false, writeFallbackOnFailure: false);
 
     public static void EnsureLogDirectoryExists()
     {
@@ -104,21 +132,40 @@ public static class DataSourceDebugLog
             return;
         }
 
-        var line = $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff zzz} [{level}] [{source}] {message}{Environment.NewLine}";
+        var line = FormatLine(level, source, message);
+        if (flushToDisk)
+        {
+            WriteToFile(line, flushToDisk, writeFallbackOnFailure);
+            return;
+        }
+
+        lock (PendingSync)
+        {
+            // Warnings and errors are rare and always kept.
+            if (Pending.Add(source, line, limited: level is "DEBUG" or "INFO")) WriteTimer.Change(WriteInterval, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private static string FormatLine(string level, string source, string message) =>
+        $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff zzz} [{level}] [{source}] {message}{Environment.NewLine}";
+
+    private static void WriteToFile(string line, bool flushToDisk, bool writeFallbackOnFailure)
+    {
         try
         {
-            lock (Sync)
+            lock (FileSync)
             {
+                string text;
+                lock (PendingSync)
+                {
+                    text = Pending.Take((source, count) => FormatLine("DEBUG", source, $"{count} more lines left out")) + line;
+                }
+
+                if (text.Length == 0) return;
                 Directory.CreateDirectory(Path.GetDirectoryName(LogFilePath)!);
                 RotateIfNeeded();
-                if (flushToDisk)
-                {
-                    AppendAllTextAndFlush(LogFilePath, line);
-                }
-                else
-                {
-                    File.AppendAllText(LogFilePath, line);
-                }
+                if (flushToDisk) AppendAllTextAndFlush(LogFilePath, text);
+                else File.AppendAllText(LogFilePath, text);
             }
         }
         catch (Exception ex)
@@ -129,6 +176,37 @@ public static class DataSourceDebugLog
             }
 
             // Debug logging must never break the data feed.
+        }
+    }
+
+    /// <summary>Lines waiting for the next write. Each source has a limit, and the rest are only counted. Not thread safe.</summary>
+    internal sealed class LogLineBuffer(int maxLinesPerSource)
+    {
+        private readonly StringBuilder _text = new();
+        private readonly Dictionary<string, int> _linesBySource = new(StringComparer.Ordinal);
+
+        /// <returns>True when this is the first line after the previous write.</returns>
+        public bool Add(string source, string line, bool limited)
+        {
+            var isFirst = _text.Length == 0;
+            if (limited)
+            {
+                var count = _linesBySource[source] = _linesBySource.GetValueOrDefault(source) + 1;
+                if (count > maxLinesPerSource) return false;
+            }
+
+            _text.Append(line);
+            return isFirst;
+        }
+
+        public string Take(Func<string, int, string> formatLeftOut)
+        {
+            foreach (var (source, count) in _linesBySource.Where(pair => pair.Value > maxLinesPerSource))
+                _text.Append(formatLeftOut(source, count - maxLinesPerSource));
+            var text = _text.ToString();
+            _text.Clear();
+            _linesBySource.Clear();
+            return text;
         }
     }
 
@@ -179,6 +257,17 @@ public static class DataSourceDebugLog
         }
 
         File.Move(LogFilePath, archivePath);
+        PruneArchives(Path.GetDirectoryName(LogFilePath)!);
+    }
+
+    internal static void PruneArchives(string directory)
+    {
+        // The timestamp in the name sorts oldest first.
+        foreach (var path in Directory.GetFiles(directory, "debug-*.log").Order(StringComparer.Ordinal).SkipLast(MaxArchivedLogs))
+        {
+            try { File.Delete(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     private static string ResolveLogFilePath()

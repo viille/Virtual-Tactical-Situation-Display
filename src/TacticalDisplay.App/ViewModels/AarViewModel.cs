@@ -11,11 +11,13 @@ using TacticalDisplay.Core.Models;
 namespace TacticalDisplay.App.ViewModels;
 
 public sealed record AarPendingRequestDisplay(string RequestId, string Callsign, string StatusText,
-    string Source, string RequestMode, double? RequestedKg)
+    string Source, string RequestMode, string? AmountText)
 {
-    public string DisplayText => $"{Callsign} · {Source} · {RequestMode}" +
-        (RequestedKg is { } amount ? $" · {amount:0} kg" : string.Empty);
+    public string DisplayText => $"{Callsign} · {Source} · {RequestMode}" + (AmountText is null ? string.Empty : $" · {AmountText}");
 }
+
+/// <summary>A selectable peer. Holds nothing that changes while the peer moves, so a selection stays valid.</summary>
+public sealed record AarPeerOption(string ParticipantId, string Callsign);
 
 /// <summary>Owns AAR module presentation state and its module commands.</summary>
 public sealed class AarViewModel : ViewModelBase
@@ -38,11 +40,14 @@ public sealed class AarViewModel : ViewModelBase
     private string _plannedText = string.Empty;
     private string _statusText = "AAR unavailable";
     private string _operationStateText = "No active operation";
-    private string _transferMode = "Fuel";
+    // The mode for new requests; an active operation has its own.
+    private string _requestMode = "Fuel";
+    private IReadOnlyList<AarPeerOption> _availableTankers = [];
+    private IReadOnlyList<AarPeerOption> _availableReceivers = [];
     private string _tankerMetricsText = "Fuel adapter unavailable";
     private string _unit;
-    private TacticalLinkPeerDisplay? _selectedTanker;
-    private TacticalLinkPeerDisplay? _selectedReceiver;
+    private AarPeerOption? _selectedTanker;
+    private AarPeerOption? _selectedReceiver;
     private AarPendingRequestDisplay? _selectedRequest;
     private string? _activeOperationId;
     private string? _ownPendingRequestId;
@@ -72,35 +77,47 @@ public sealed class AarViewModel : ViewModelBase
         _unit = string.Equals(settings.AarFuelUnit, "LB", StringComparison.OrdinalIgnoreCase) ? "LB" : "KG";
         _client.StateChanged += OnClientStateChanged;
 
-        SetAarProtectedReserveCommand = Command(() => _ = SetReserveAsync());
-        RequestFullAarCommand = Command(() => _ = RequestFullAsync());
-        AcceptAarRequestCommand = Command(() => _ = RespondAsync(true));
-        RejectAarRequestCommand = Command(() => _ = RespondAsync(false));
-        ReturnAarCommittedToPendingCommand = Command(() => _ = ReturnCommittedAsync());
-        CancelOwnAarRequestCommand = Command(() => _ = CancelRequestAsync());
-        RequestAarCommand = Command(() => _ = RequestAsync());
-        AddAarReceiverCommand = Command(() => _ = AddReceiverAsync());
-        RemoveAarQueueEntryCommand = Command(() => _ = RemoveQueueEntryAsync());
-        MoveAarQueueEntryUpCommand = Command(() => _ = MoveQueueEntryAsync(-1));
-        MoveAarQueueEntryDownCommand = Command(() => _ = MoveQueueEntryAsync(1));
-        MoveAarQueueEntryTopCommand = Command(() => _ = MoveQueueEntryToAsync(0));
-        MoveAarQueueEntryBottomCommand = Command(() => _ = MoveQueueEntryToAsync(_pendingRequests.Count - 1));
-        SetAarPlannedOnloadCommand = Command(() => _ = SetPlanAsync());
-        ToggleAarTransferModeCommand = Command(() => _ = ToggleModeAsync());
-        ClearAarAsternCommand = Command(() => _ = SendOperationCommandAsync("CLEAR_ASTERN"), () => CanRunOperationCommand("CLEAR_ASTERN"));
-        HoldAarOperationCommand = Command(() => _ = SendOperationCommandAsync("HOLD"), () => CanRunOperationCommand("HOLD"));
-        StartAarTransferCommand = Command(() => _ = SendOperationCommandAsync("START_TRANSFER"), () => CanRunOperationCommand("START_TRANSFER"));
-        StopAarTransferCommand = Command(() => _ = SendOperationCommandAsync("STOP_TRANSFER"), () => CanRunOperationCommand("STOP_TRANSFER"));
-        ClearAarContactCommand = Command(() => _ = SendOperationCommandAsync("CLEAR_CONTACT"), () => CanRunOperationCommand("CLEAR_CONTACT"));
-        DisconnectAarOperationCommand = Command(() => _ = SendOperationCommandAsync("DISCONNECT"), () => CanRunOperationCommand("DISCONNECT"));
-        BreakawayAarOperationCommand = Command(() => _ = SendOperationCommandAsync("BREAKAWAY"), () => CanRunOperationCommand("BREAKAWAY"));
-        ReconcileAarOperationCommand = Command(() => _ = SendOperationCommandAsync("RECONCILE"), () => CanRunOperationCommand("RECONCILE"));
-        ToggleAarAvailabilityCommand = Command(() => _ = ToggleAvailabilityAsync());
-        ToggleTankerAvailabilityCommand = Command(() => _ = ToggleTankerModeAsync());
+        SetAarProtectedReserveCommand = Command(() => SetReserveAsync());
+        RequestFullAarCommand = Command(() => RequestFullAsync());
+        AcceptAarRequestCommand = Command(() => RespondAsync(true));
+        RejectAarRequestCommand = Command(() => RespondAsync(false));
+        ReturnAarCommittedToPendingCommand = Command(() => ReturnCommittedAsync());
+        CancelOwnAarRequestCommand = Command(() => CancelRequestAsync());
+        RequestAarCommand = Command(() => RequestAsync());
+        AddAarReceiverCommand = Command(() => AddReceiverAsync());
+        RemoveAarQueueEntryCommand = Command(() => RemoveQueueEntryAsync());
+        MoveAarQueueEntryUpCommand = Command(() => MoveQueueEntryAsync(-1));
+        MoveAarQueueEntryDownCommand = Command(() => MoveQueueEntryAsync(1));
+        MoveAarQueueEntryTopCommand = Command(() => MoveQueueEntryToAsync(0));
+        MoveAarQueueEntryBottomCommand = Command(() => MoveQueueEntryToAsync(_pendingRequests.Count - 1));
+        SetAarPlannedOnloadCommand = Command(() => SetPlanAsync());
+        ToggleAarTransferModeCommand = Command(() => ToggleModeAsync());
+        ClearAarAsternCommand = Command(() => SendOperationCommandAsync("CLEAR_ASTERN"), () => CanRunOperationCommand("CLEAR_ASTERN"));
+        HoldAarOperationCommand = Command(() => SendOperationCommandAsync("HOLD"), () => CanRunOperationCommand("HOLD"));
+        StartAarTransferCommand = Command(() => SendOperationCommandAsync("START_TRANSFER"), () => CanRunOperationCommand("START_TRANSFER"));
+        StopAarTransferCommand = Command(() => SendOperationCommandAsync("STOP_TRANSFER"), () => CanRunOperationCommand("STOP_TRANSFER"));
+        ClearAarContactCommand = Command(() => SendOperationCommandAsync("CLEAR_CONTACT"), () => CanRunOperationCommand("CLEAR_CONTACT"));
+        DisconnectAarOperationCommand = Command(() => SendOperationCommandAsync("DISCONNECT"), () => CanRunOperationCommand("DISCONNECT"));
+        BreakawayAarOperationCommand = Command(() => SendOperationCommandAsync("BREAKAWAY"), () => CanRunOperationCommand("BREAKAWAY"));
+        ReconcileAarOperationCommand = Command(() => SendOperationCommandAsync("RECONCILE"), () => CanRunOperationCommand("RECONCILE"));
+        ToggleAarAvailabilityCommand = Command(() => ToggleAvailabilityAsync());
+        ToggleTankerAvailabilityCommand = Command(() => ToggleTankerModeAsync());
         ApplyClientState(_client.State);
     }
 
-    private RelayCommand Command(Action action, Func<bool>? canExecute = null) => new(action, canExecute);
+    private RelayCommand Command(Func<Task> action, Func<bool>? canExecute = null) => new(() => _ = RunAsync(action), canExecute);
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        try { await action(); }
+        catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            DataSourceDebugLog.Warn("AAR", $"AAR command failed | error={ex.Message}");
+            AarStatusText = $"Command was not sent: {ex.Message}";
+        }
+    }
+
     public RelayCommand SetAarProtectedReserveCommand { get; }
     public RelayCommand RequestFullAarCommand { get; }
     public RelayCommand AcceptAarRequestCommand { get; }
@@ -127,14 +144,11 @@ public sealed class AarViewModel : ViewModelBase
     public RelayCommand ToggleAarAvailabilityCommand { get; }
     public RelayCommand ToggleTankerAvailabilityCommand { get; }
 
-    public IReadOnlyList<TacticalLinkPeerDisplay> AvailableAarTankers => _peers().Where(peer =>
-        _link.NearbyPeers.FirstOrDefault(candidate => candidate.ParticipantId == peer.ParticipantId) is { } actual &&
-        actual.Capabilities.Contains("aar.tanker") && actual.OperationalStates.TryGetValue("tankerAvailability", out var state) && state == "Available").ToArray();
-    public IReadOnlyList<TacticalLinkPeerDisplay> AvailableAarReceivers => _peers().Where(peer =>
-        _link.NearbyPeers.FirstOrDefault(candidate => candidate.ParticipantId == peer.ParticipantId)?.Capabilities.Contains("aar.receiver") == true).ToArray();
+    public IReadOnlyList<AarPeerOption> AvailableAarTankers => _availableTankers;
+    public IReadOnlyList<AarPeerOption> AvailableAarReceivers => _availableReceivers;
     public ObservableCollection<AarPendingRequestDisplay> AarPendingRequests => _pendingRequests;
-    public TacticalLinkPeerDisplay? SelectedAarTanker { get => _selectedTanker; set => SetField(ref _selectedTanker, value); }
-    public TacticalLinkPeerDisplay? SelectedAarReceiver { get => _selectedReceiver; set => SetField(ref _selectedReceiver, value); }
+    public AarPeerOption? SelectedAarTanker { get => _selectedTanker; set => SetField(ref _selectedTanker, value); }
+    public AarPeerOption? SelectedAarReceiver { get => _selectedReceiver; set => SetField(ref _selectedReceiver, value); }
     public AarPendingRequestDisplay? SelectedAarRequest { get => _selectedRequest; set => SetField(ref _selectedRequest, value); }
     public string AarProtectedReserveKgText { get => _reserveText; set => SetField(ref _reserveText, value); }
     public string AarRequestedAmountText { get => _requestedText; set => SetField(ref _requestedText, value); }
@@ -144,7 +158,7 @@ public sealed class AarViewModel : ViewModelBase
     public string AarStatusText { get => _statusText; private set => SetField(ref _statusText, value); }
     public string AarOperationStateText { get => _operationStateText; private set => SetField(ref _operationStateText, value); }
     public string AarActiveOperationSummaryText => BuildActiveOperationSummary(_client.State.ActiveOperation);
-    public string AarTransferMode => _transferMode;
+    public string AarTransferMode => _client.State.ActiveOperation is { } operation ? ModeName(operation.TransferMode) : _requestMode;
     public string AarTankerMetricsText { get => _tankerMetricsText; private set => SetField(ref _tankerMetricsText, value); }
     public string TankerButtonText => _client.IsTankerJoined ? "LEAVE TANKER MODE" : "JOIN AS TANKER";
     public string AarAvailabilityButtonText => _client.IsTankerAvailable ? "SET UNAVAILABLE" : "SET AVAILABLE";
@@ -183,6 +197,7 @@ public sealed class AarViewModel : ViewModelBase
             Raise(); Raise(nameof(AarFuelUnitLabel));
             if (_transferMetrics is { } metrics) AarTankerMetricsText = FormatMetrics(metrics.TransferredKg, metrics.RemainingKg, metrics.FlowKgPerSecond, metrics.IsRefueling);
             else if (_fuelSummary is { } summary) AarTankerMetricsText = FormatFuelSummary(summary);
+            UpdatePendingRequests(_client.State);
             Raise(nameof(AarActiveOperationSummaryText));
         }
     }
@@ -211,7 +226,7 @@ public sealed class AarViewModel : ViewModelBase
 
     public void NotifyContextChanged()
     {
-        Raise(nameof(AvailableAarTankers)); Raise(nameof(AvailableAarReceivers)); Raise(nameof(CanUseAar));
+        UpdatePeerOptions(); Raise(nameof(CanUseAar));
         Raise(nameof(CanOfferTanker)); Raise(nameof(CanToggleTankerMode)); Raise(nameof(TankerJoinStatusText));
         Raise(nameof(IsAarReceiverCapable)); Raise(nameof(IsTankerCapable));
         Raise(nameof(IsLocalTankerJoined)); Raise(nameof(TankerButtonText)); Raise(nameof(AarAvailabilityButtonText));
@@ -231,7 +246,7 @@ public sealed class AarViewModel : ViewModelBase
 
     private string FormatMetrics(double transferred, double remaining, double flow, bool isRefueling) =>
         isRefueling && flow > 0
-            ? $"Transferred {FormatAmount(transferred)} {_unit} · remaining {FormatAmount(remaining)} {_unit} · {FormatFlow(flow)} {_unit}/s · ETA {TimeSpan.FromSeconds(remaining / flow):mm\\:ss}"
+            ? $"Transferred {FormatAmount(transferred)} {_unit} · remaining {FormatAmount(remaining)} {_unit} · {FormatFlow(flow)} {_unit}/s · ETA {FormatEta(remaining / flow)}"
             : $"Transferred {FormatAmount(transferred)} {_unit} · remaining {FormatAmount(remaining)} {_unit} · transfer paused";
     private string BuildActiveOperationSummary(AarOperationState? operation)
     {
@@ -243,16 +258,19 @@ public sealed class AarViewModel : ViewModelBase
         {
             "None" => "None (tanker added)",
             "Full" => "FULL",
-            _ when operation.RequestedKg is { } amount => $"{FormatAmount(amount):0.##} {_unit}",
+            _ when operation.RequestedKg is { } amount => $"{FormatAmount(amount)} {_unit}",
             _ => "Unknown"
         };
         var planned = operation.TransferMode == global::TacticalDisplay.App.TacticalLink.AarTransferMode.DryHookup
             ? "0 (Dry Hookup)"
-            : $"{FormatAmount(operation.PlannedKg):0.##} {_unit}";
-        return $"{callsign} · {aircraft} | Requested {requested} · Planned {planned} · Transferred {FormatAmount(operation.TransferredKg):0.##} {_unit} · Remaining {FormatAmount(operation.RemainingKg):0.##} {_unit} · {operation.TransferMode} · Fuel {(operation.FuelOnAuthorized ? "ON" : "OFF")}";
+            : $"{FormatAmount(operation.PlannedKg)} {_unit}";
+        return $"{callsign} · {aircraft} | Requested {requested} · Planned {planned} · Transferred {FormatAmount(operation.TransferredKg)} {_unit} · Remaining {FormatAmount(operation.RemainingKg)} {_unit} · {operation.TransferMode} · Fuel {(operation.FuelOnAuthorized ? "ON" : "OFF")}";
     }
-    private double FormatAmount(double kg) => _unit == "LB" ? kg * 2.2046226218 : kg;
-    private double FormatFlow(double kgps) => _unit == "LB" ? kgps * 2.2046226218 : kgps;
+    private string FormatAmount(double kg) => (_unit == "LB" ? kg * 2.2046226218 : kg).ToString("0", CultureInfo.InvariantCulture);
+    private string FormatFlow(double kgps) => (_unit == "LB" ? kgps * 2.2046226218 : kgps).ToString("0.0", CultureInfo.InvariantCulture);
+    private static string FormatEta(double seconds) => !double.IsFinite(seconds) || seconds >= TimeSpan.FromDays(1).TotalSeconds
+        ? "over 24 h"
+        : TimeSpan.FromSeconds(seconds).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"mm\:ss", CultureInfo.InvariantCulture);
     private static string ConvertUnit(string text, string from, string to)
     {
         if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || !double.IsFinite(value)) return text;
@@ -314,9 +332,9 @@ public sealed class AarViewModel : ViewModelBase
     }
     private async Task RemoveQueueEntryAsync()
     {
-        if (SelectedAarRequest is null) return;
-        await _client.RemoveQueueEntryAsync(SelectedAarRequest.RequestId, _token);
-        _pendingRequests.Remove(SelectedAarRequest); SelectedAarRequest = null;
+        if (SelectedAarRequest is not { } request) return;
+        await _client.RemoveQueueEntryAsync(request.RequestId, _token);
+        _pendingRequests.Remove(request); SelectedAarRequest = null;
     }
     private async Task MoveQueueEntryAsync(int offset)
     {
@@ -349,10 +367,16 @@ public sealed class AarViewModel : ViewModelBase
     }
     private async Task ToggleModeAsync()
     {
-        if (!_isConnected() || _activeOperationId is not { } id) return;
-        _transferMode = _transferMode == "Fuel" ? "DryHookup" : "Fuel";
-        await _client.SetTransferModeAsync(id, _transferMode, _token);
-        Raise(nameof(AarTransferMode));
+        var mode = AarTransferMode == "Fuel" ? "DryHookup" : "Fuel";
+        if (_activeOperationId is not { } id)
+        {
+            _requestMode = mode;
+            Raise(nameof(AarTransferMode));
+            return;
+        }
+
+        // The server may refuse; the new mode is shown when it confirms the change.
+        if (_isConnected()) await _client.SetTransferModeAsync(id, mode, _token);
     }
     private async Task SendOperationCommandAsync(string kind)
     {
@@ -407,18 +431,64 @@ public sealed class AarViewModel : ViewModelBase
     }
     private async Task RespondAsync(bool accept)
     {
-        if (!_isTankerCapable() || !_isConnected() || !_client.IsTankerJoined || SelectedAarRequest is null) return;
+        if (!_isTankerCapable() || !_isConnected() || !_client.IsTankerJoined || SelectedAarRequest is not { } request) return;
         double? plan = null;
         if (accept && !string.IsNullOrWhiteSpace(AarPlannedAmountText))
         {
             if (!TryParseAmount(AarPlannedAmountText, out var kg) || kg <= 0) { AarStatusText = $"Enter a positive planned amount in {_unit}, or leave it blank to use the safe maximum"; return; }
             plan = kg;
         }
-        if (accept) await _client.AcceptRequestAsync(SelectedAarRequest.RequestId, AarTransferMode, plan, _token);
-        else await _client.RejectRequestAsync(SelectedAarRequest.RequestId, _token);
+        // The receiver may have asked for a dry hookup, so its own mode applies unless the tanker chooses a dry one.
+        if (accept) await _client.AcceptRequestAsync(request.RequestId, _requestMode == "DryHookup" ? _requestMode : null, plan, _token);
+        else await _client.RejectRequestAsync(request.RequestId, _token);
         AarStatusText = accept ? "Request accepted" : "Request rejected";
-        if (!accept) _pendingRequests.Remove(SelectedAarRequest);
+        // The amount was meant for this receiver only.
+        if (accept) AarPlannedAmountText = string.Empty;
+        else _pendingRequests.Remove(request);
         SelectedAarRequest = null;
+    }
+
+    private static string ModeName(global::TacticalDisplay.App.TacticalLink.AarTransferMode mode) =>
+        mode == global::TacticalDisplay.App.TacticalLink.AarTransferMode.DryHookup ? "DryHookup" : "Fuel";
+
+    private void UpdatePeerOptions()
+    {
+        AarPeerOption[] Options(Func<TacticalPeer, bool> include) => _peers()
+            .Where(peer => _link.NearbyPeers.FirstOrDefault(candidate => candidate.ParticipantId == peer.ParticipantId) is { } actual && include(actual))
+            .Select(peer => new AarPeerOption(peer.ParticipantId, peer.Callsign)).ToArray();
+        var tankers = Options(peer => peer.Capabilities.Contains("aar.tanker") &&
+            peer.OperationalStates.TryGetValue("tankerAvailability", out var state) && state == "Available");
+        var receivers = Options(peer => peer.Capabilities.Contains("aar.receiver"));
+        // A list control may clear its selection when it gets new items, so the selection is put back by identity.
+        if (!tankers.SequenceEqual(_availableTankers))
+        {
+            var selectedId = SelectedAarTanker?.ParticipantId;
+            _availableTankers = tankers;
+            Raise(nameof(AvailableAarTankers));
+            SelectedAarTanker = tankers.FirstOrDefault(option => option.ParticipantId == selectedId);
+        }
+
+        if (!receivers.SequenceEqual(_availableReceivers))
+        {
+            var selectedId = SelectedAarReceiver?.ParticipantId;
+            _availableReceivers = receivers;
+            Raise(nameof(AvailableAarReceivers));
+            SelectedAarReceiver = receivers.FirstOrDefault(option => option.ParticipantId == selectedId);
+        }
+    }
+
+    private void UpdatePendingRequests(AarState state)
+    {
+        var requests = state.PendingQueue.Select(request => new AarPendingRequestDisplay(request.RequestId,
+            _link.NearbyPeers.FirstOrDefault(peer => peer.ParticipantId == request.ReceiverParticipantId)?.Callsign ?? "Receiver",
+            request.Status, request.Source == "TankerAdded" ? "Tanker added" : "Receiver request",
+            request.TransferMode == global::TacticalDisplay.App.TacticalLink.AarTransferMode.DryHookup ? "Dry hookup" : request.RequestMode,
+            request.RequestedKg is { } amount ? $"{FormatAmount(amount)} {_unit}" : null)).ToArray();
+        if (requests.SequenceEqual(_pendingRequests)) return;
+        var selectedId = SelectedAarRequest?.RequestId;
+        _pendingRequests.Clear();
+        foreach (var request in requests) _pendingRequests.Add(request);
+        SelectedAarRequest = requests.FirstOrDefault(request => request.RequestId == selectedId);
     }
 
     private void OnClientStateChanged(AarState state)
@@ -443,18 +513,10 @@ public sealed class AarViewModel : ViewModelBase
         else if (state.LastEventKind is "OPERATION_COMPLETE" or "OPERATION_FAILED" or "BREAKAWAY" or "OPERATION_CANCELLED")
             AarOperationStateText = state.Operations.Values.OrderByDescending(operation => operation.Revision).FirstOrDefault()?.Phase.ToString().ToUpperInvariant() ?? "No active operation";
 
-        _transferMode = state.TransferMode == global::TacticalDisplay.App.TacticalLink.AarTransferMode.DryHookup ? "DryHookup" : "Fuel";
         _protectedReserveKg = state.FuelSummary?.ProtectedReserveKg ?? _protectedReserveKg;
         _ownPendingRequestId = state.OwnPendingRequestId;
         _committedNextOperationId = state.CommittedNext?.OperationId;
-        _pendingRequests.Clear();
-        foreach (var request in state.PendingQueue)
-        {
-            var callsign = _link.NearbyPeers.FirstOrDefault(peer => peer.ParticipantId == request.ReceiverParticipantId)?.Callsign ?? "Receiver";
-            _pendingRequests.Add(new AarPendingRequestDisplay(request.RequestId, callsign, request.Status,
-                request.Source == "TankerAdded" ? "Tanker added" : "Receiver request", request.RequestMode,
-                request.RequestedKg));
-        }
+        UpdatePendingRequests(state);
 
         AarStatusText = state.LastEventKind switch
         {
@@ -463,16 +525,21 @@ public sealed class AarViewModel : ViewModelBase
             "RESERVE_UPDATED" => "Protected reserve updated",
             "TANKER_AVAILABILITY_UPDATED" => state.TankerAvailability == "Available" ? "Tanker available for requests" : "Tanker unavailable",
             "MODULE_ERROR" => state.MaxAllowedKg is { } maximum
-                ? $"Plan exceeds the safe maximum of {FormatAmount(maximum):0.##} {_unit}."
+                ? $"Plan exceeds the safe maximum of {FormatAmount(maximum)} {_unit}."
                 : state.LastError ?? "AAR command failed",
             "OPERATION_SUSPENDED" => "AAR stopped; reconnect and reconcile before continuing",
             "OPERATION_FAILED" => "AAR operation failed",
+            "TRANSFER_STOPPED" when state.LastReason == "TANKER_RESERVE_REACHED" => "Transfer ended: the tanker has no more fuel to give above its reserve",
+            "TRANSFER_STOPPED" when state.LastReason == "RECEIVER_FULL" => "Transfer ended: the receiver is full",
+            "OPERATION_STATE" when active?.Phase == AarOperationPhase.Disconnecting => "Disconnecting: the last fuel is being counted",
+            "OPERATION_COMPLETE" => "Refueling complete",
             { } kind => kind.Replace('_', ' '),
             _ => AarStatusText
         };
         if (_isTankerCapable())
         {
             _fuelSummary = state.FuelSummary;
+            if (active is null) _transferMetrics = null;
             if (state.FuelSummary is not null) AarTankerMetricsText = FormatFuelSummary(_fuelSummary);
             if (active is { } op && op.Phase == AarOperationPhase.Refueling && op.EffectiveFlowKgPerSecond is > 0)
             {
@@ -487,7 +554,7 @@ public sealed class AarViewModel : ViewModelBase
         }
 
         Raise(nameof(AarTransferMode));
-        Raise(nameof(AvailableAarTankers)); Raise(nameof(AvailableAarReceivers)); Raise(nameof(HasOwnAarPendingRequest));
+        UpdatePeerOptions(); Raise(nameof(HasOwnAarPendingRequest));
         Raise(nameof(HasAarCommittedNext)); Raise(nameof(HasAarOperation)); Raise(nameof(IsLocalTankerForActiveOperation));
         Raise(nameof(IsLocalTankerJoined)); Raise(nameof(AarAvailabilityButtonText)); Raise(nameof(TankerButtonText));
         Raise(nameof(TankerJoinStatusText));

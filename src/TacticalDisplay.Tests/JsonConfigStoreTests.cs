@@ -64,6 +64,17 @@ public sealed class JsonConfigStoreTests
     }
 
     [Fact]
+    public void LoadDisplaySettings_OldConfigDefaultsUpcomingBookingsToOff()
+    {
+        var directory = CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory, "display.json"), "{\"ShowAirspaceBoundaries\":true}");
+
+        var settings = new JsonConfigStore(directory).LoadDisplaySettings();
+
+        Assert.False(settings.ShowUpcomingAirspaceBookings);
+    }
+
+    [Fact]
     public void LoadDisplaySettings_WhenSingleAirspaceFirIsConfigured_PreservesRegionSelection()
     {
         var directory = CreateTempDirectory();
@@ -150,6 +161,141 @@ public sealed class JsonConfigStoreTests
         Assert.Empty(metadata);
         Assert.Equal("{}", File.ReadAllText(path));
         Assert.Single(Directory.GetFiles(directory, "manual-targets.json.corrupt-*"));
+    }
+
+    [Fact]
+    public void LoadDisplaySettings_WhenOneValueIsInvalid_KeepsTheOthers()
+    {
+        var directory = CreateTempDirectory();
+        var path = Path.Combine(directory, "display.json");
+        File.WriteAllText(path, """
+        {
+          "DataSourceMode": "MSFS", "OwnCallsign": "VIPER11", "SelectedRangeNm": 20,
+          "PollRateHz": "fast", "OrientationMode": 99, "StaleSeconds": -1, "MapOpacity": 0.3,
+          "KneepadPages": [ { "ContentMode": "Mission", "MissionInformation": "Notes" }, null ], "Hotkeys": null
+        }
+        """);
+        var store = new JsonConfigStore(directory);
+
+        var settings = store.LoadDisplaySettings();
+
+        Assert.Equal("MSFS", settings.DataSourceMode);
+        Assert.Equal("VIPER11", settings.OwnCallsign);
+        Assert.Equal(20, settings.SelectedRangeNm);
+        Assert.Equal(0.3, settings.MapOpacity);
+        Assert.Equal("Notes", Assert.Single(settings.KneepadPages).MissionInformation);
+        Assert.Equal(10, settings.PollRateHz);
+        Assert.Equal(ScopeOrientationMode.HeadingUp, settings.OrientationMode);
+        Assert.Equal(4, settings.StaleSeconds);
+        Assert.NotEmpty(settings.Hotkeys);
+        Assert.Single(Directory.GetFiles(directory, "display.json.corrupt-*"));
+        Assert.Contains("PollRateHz", store.LoadWarning);
+
+        var again = new JsonConfigStore(directory);
+        Assert.Equal("VIPER11", again.LoadDisplaySettings().OwnCallsign);
+        Assert.Null(again.LoadWarning);
+        Assert.Single(Directory.GetFiles(directory, "display.json.corrupt-*"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("{ \"OwnCallsign\": \"VIP")]
+    public void LoadDisplaySettings_WhenFileIsCorrupt_RestoresLastWorkingCopy(string corrupt)
+    {
+        var directory = CreateTempDirectory();
+        var store = new JsonConfigStore(directory);
+        store.SaveDisplaySettings(new TacticalDisplaySettings { OwnCallsign = "VIPER11", MinTrackedAltitudeFt = 200 });
+        store.LoadDisplaySettings();
+        File.WriteAllText(Path.Combine(directory, "display.json"), corrupt);
+
+        var restored = new JsonConfigStore(directory).LoadDisplaySettings();
+
+        Assert.Equal("VIPER11", restored.OwnCallsign);
+        Assert.Equal(200, restored.MinTrackedAltitudeFt);
+        Assert.Equal("VIPER11", new JsonConfigStore(directory).LoadDisplaySettings().OwnCallsign);
+    }
+
+    [Fact]
+    public void LoadDisplaySettings_WhenFileCannotBeRead_PreservesItBeforeSaving()
+    {
+        var directory = CreateTempDirectory();
+        var path = Path.Combine(directory, "display.json");
+        new JsonConfigStore(directory).SaveDisplaySettings(new TacticalDisplaySettings { OwnCallsign = "VIPER11" });
+        var store = new JsonConfigStore(directory);
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Equal(string.Empty, store.LoadDisplaySettings().OwnCallsign);
+            Assert.NotNull(store.LoadWarning);
+        }
+        Assert.Contains("VIPER11", File.ReadAllText(path));
+
+        store.SaveDisplaySettings(new TacticalDisplaySettings());
+
+        Assert.Contains("VIPER11", File.ReadAllText(Assert.Single(Directory.GetFiles(directory, "display.json.corrupt-*"))));
+    }
+
+    [Fact]
+    public void LoadDisplaySettings_WaitsForAShortLock()
+    {
+        var directory = CreateTempDirectory();
+        var path = Path.Combine(directory, "display.json");
+        new JsonConfigStore(directory).SaveDisplaySettings(new TacticalDisplaySettings { OwnCallsign = "VIPER11" });
+        var holder = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        // A dedicated thread, because a busy thread pool could hold the lock for too long.
+        var release = new Thread(() =>
+        {
+            Thread.Sleep(60);
+            holder.Dispose();
+        });
+        release.Start();
+        Assert.Equal("VIPER11", new JsonConfigStore(directory).LoadDisplaySettings().OwnCallsign);
+        release.Join();
+    }
+
+    [Fact]
+    public void SaveDisplaySettings_WhenItFails_LeavesNoTemporaryFile()
+    {
+        var directory = CreateTempDirectory();
+        var store = new JsonConfigStore(directory);
+        Directory.CreateDirectory(Path.Combine(directory, "display.json", "blocker"));
+        Assert.ThrowsAny<Exception>(() => store.SaveDisplaySettings(new TacticalDisplaySettings()));
+        Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
+    }
+
+    [Fact]
+    public void LoadManualTargetMetadata_WhenCorrupt_RestoresLastWorkingCopy()
+    {
+        var directory = CreateTempDirectory();
+        var store = new JsonConfigStore(directory);
+        store.SaveManualTargetMetadata(new Dictionary<string, ManualTargetMetadata> { ["42"] = new() });
+        Assert.Single(store.LoadManualTargetMetadata());
+        File.WriteAllText(Path.Combine(directory, "manual-targets.json"), "{ bad");
+        Assert.True(new JsonConfigStore(directory).LoadManualTargetMetadata().ContainsKey("42"));
+    }
+
+    [Fact]
+    public void SettingsAreCopiedBeforeADowngrade()
+    {
+        var directory = CreateTempDirectory();
+        var store = new JsonConfigStore(directory);
+        store.BackUpBeforeDowngrade("0.16.4-rc.3");
+        store.SaveDisplaySettings(new TacticalDisplaySettings { OwnCallsign = "VIPER11" });
+        store.BackUpBeforeDowngrade("0.16.4-rc.3");
+        store.SaveDisplaySettings(new TacticalDisplaySettings());
+        Assert.Contains("VIPER11", File.ReadAllText(Path.Combine(directory, "display.json.from-0.16.4-rc.3")));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BetaVersionChoiceIsStored(bool? choice)
+    {
+        var store = new JsonConfigStore(CreateTempDirectory());
+        store.SaveDisplaySettings(new TacticalDisplaySettings { ReceivePrereleaseUpdates = choice });
+        Assert.Equal(choice, store.LoadDisplaySettings().ReceivePrereleaseUpdates);
+        Assert.Null(store.LoadWarning);
     }
 
     private static string CreateTempDirectory()

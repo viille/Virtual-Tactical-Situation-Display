@@ -1,0 +1,36 @@
+# Release checklist
+
+Tests and CI do not cover these. Go through them on Windows with a release candidate before the final release.
+
+## Before the tag
+- `docs/release-notes/<version>.md` tells users what changes for them; it becomes the release text. A final release needs its own file that sums up its release candidates.
+- `CHANGELOG.md` has a section for the version with the technical changes.
+- The TacticalLink server is updated separately if `src/TacticalLink.Server` or `src/TacticalLink.Contracts` has changed.
+
+## App
+- The update window shows the release notes to the end, and Later leaves VTSD running.
+- An update succeeds, and a broken executable is rolled back.
+- The beta setting is remembered after a restart. Turning it off in a candidate build offers the final version, and going back works.
+- Changing a setting while `display.json` is locked shows a warning and does not close the app.
+- The app closes cleanly while the simulator is running.
+- The demo marking, connection guidance, tooltips, and help look right. Starting MSFS after VTSD opens no diagnostics dialog.
+- Hotkeys work, also after several minutes and while the app is busy.
+- Debug logging does not slow the simulator, and turns itself off after 30 minutes.
+
+## Map and tablet
+- The map and compass rose turn smoothly together in slow and fast turns. The memory of the WebView2 processes stays level during a long flight.
+- The map and a kneepad web page return after their WebView2 browser processes are ended.
+- A tablet pairs with the code and keeps working after VTSD restarts.
+- `ATC` colors open sectors and airports. Its list is beside the map, never on it, and scrolls and folds; the map gets narrower and wider with it.
+- Reserved airspace shows its altitude block. Active reservations are filled yellow; upcoming ones have a dashed yellow outline and the start time.
+- The buttons are in the same places on the desktop and the tablet, and all fit when the window is at its smallest.
+
+## Traffic and refueling
+- MSFS traffic shows, and formation members get the right callsigns. The debug log has the `atcId` and `model` of aircraft drawn by other programs.
+- Right-clicking a target lists the pilots nearby. A corrected callsign moves from the aircraft that had it, stays, and reaches another TacticalLink member.
+- A tight formation that VTSD cannot tell apart shows the name of the flight.
+- With an older bridge installed, the notice shows and UPDATE BRIDGE installs the new one.
+- Two aircraft can refuel in MSFS with the engines running and with one tank full. Connection loss and breakaway stop the transfer.
+- DISCONNECT during a transfer ends the refueling normally within a few seconds, without RECONCILE.
+- The transfer ends without an error when the tanker reaches its reserve and when the receiver is full.
+- The selected tanker, receiver, and request stay selected while the refueling panel updates.

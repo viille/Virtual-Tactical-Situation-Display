@@ -9,7 +9,9 @@ using System.Text;
 using System.Text.Json;
 using System.Windows.Threading;
 using TacticalDisplay.App.ViewModels;
+using TacticalDisplay.Core.Math;
 using TacticalDisplay.Core.Models;
+using TacticalDisplay.Core.Services;
 
 namespace TacticalDisplay.App.Services;
 
@@ -19,6 +21,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
     private const int MaxConcurrentClients = 16;
     private const int MaxRequestBodyBytes = 16 * 1024;
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
+    // A large kneepad image takes a while over a weak Wi-Fi connection.
+    private static readonly TimeSpan ImageTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan CommandDispatchRefreshThreshold = TimeSpan.FromMilliseconds(1500);
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -29,7 +33,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
     private readonly MainViewModel _viewModel;
     private readonly Dispatcher _dispatcher;
     private readonly int _port;
-    private readonly string _commandToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+    private readonly WebDisplayAccess _access;
+    private readonly object _airspaceLock = new();
+    private (AirspaceRequest Request, long CreatedAt, IReadOnlyList<WebAirspace> Airspaces, string Version)? _airspaceCache;
     private readonly CancellationTokenSource _cts = new();
     private TcpListener? _listener;
     private Task? _serverTask;
@@ -40,7 +46,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
         _viewModel = viewModel;
         _dispatcher = dispatcher;
         _port = port;
+        _access = WebDisplayAccess.LoadOrCreate(Path.Combine(AppDataPaths.ApplicationDataDirectory, "tablet-code.txt"));
     }
+
+    public string PairingCode => _access.DisplayCode;
 
     public IReadOnlyList<string> LocalUrls { get; private set; } = [];
 
@@ -120,6 +129,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
             catch (Exception ex)
             {
                 DataSourceDebugLog.Info("Web", $"Accept failed | {ex}");
+                // A lasting error would otherwise repeat as fast as the processor allows.
+                try { await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
                 continue;
             }
 
@@ -149,25 +161,11 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 return;
             }
 
-            var (method, path, body) = request.Value;
+            var (method, path, body) = (request.Method, request.Path, request.Body);
             if (!string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
             {
                 await WriteResponseAsync(stream, 405, "Method Not Allowed", "text/plain; charset=utf-8", "Only GET and POST are supported.", cancellationToken).ConfigureAwait(false);
-                return;
-            }
-
-            if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && path is "/" or "/index.html")
-            {
-                await WriteResponseAsync(stream, 200, "OK", "text/html; charset=utf-8", BuildIndexHtml(), cancellationToken).ConfigureAwait(false);
-                return;
-            }
-
-            if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && path == "/api/snapshot")
-            {
-                var snapshot = await CaptureSnapshotAsync(cancellationToken).ConfigureAwait(false);
-                var json = JsonSerializer.Serialize(snapshot, JsonOptions);
-                await WriteResponseAsync(stream, 200, "OK", "application/json; charset=utf-8", json, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -177,8 +175,41 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 return;
             }
 
+            var isPage = method == "GET" && path is "/" or "/index.html";
+            if (!_access.IsAllowed((client.Client.RemoteEndPoint as IPEndPoint)?.Address, request, out var usedCode))
+            {
+                if (isPage)
+                {
+                    // Slows down guessing; a person typing the code does not notice it.
+                    var wrongCode = request.Query("code") is not null;
+                    if (wrongCode) await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
+                    await WriteResponseAsync(stream, 401, "Unauthorized", "text/html; charset=utf-8",
+                        PairingHtml.Replace("{{MESSAGE}}", wrongCode ? "That code is not correct." : string.Empty, StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                await WriteResponseAsync(stream, 401, "Unauthorized", "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"Pairing required\"}", cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            if (isPage)
+            {
+                await WriteResponseAsync(stream, 200, "OK", "text/html; charset=utf-8", BuildIndexHtml(), cancellationToken,
+                    usedCode ? $"Set-Cookie: {_access.CookieHeader}\r\n" : string.Empty).ConfigureAwait(false);
+                return;
+            }
+
+            if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && path == "/api/snapshot")
+            {
+                var snapshot = await CaptureSnapshotAsync(request.Query("airspaces"), request.Query("mission"), request.Query("atc"), cancellationToken).ConfigureAwait(false);
+                var json = JsonSerializer.Serialize(snapshot, JsonOptions);
+                await WriteResponseAsync(stream, 200, "OK", "application/json; charset=utf-8", json, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && path == "/api/kneepad-image")
             {
+                timeout.CancelAfter(ImageTimeout);
                 await WriteKneepadImageResponseAsync(stream, cancellationToken).ConfigureAwait(false);
                 return;
             }
@@ -192,7 +223,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                     return;
                 }
 
-                if (!IsValidCommandToken(commandRequest.Token))
+                if (!_access.IsValidCommandToken(commandRequest.Token))
                 {
                     await WriteResponseAsync(stream, 403, "Forbidden", "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"Invalid command token\"}", cancellationToken).ConfigureAwait(false);
                     return;
@@ -225,7 +256,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         }
     }
 
-    private static async Task<(string Method, string Path, string Body)?> ReadRequestAsync(NetworkStream stream, CancellationToken cancellationToken)
+    private static async Task<WebDisplayRequest?> ReadRequestAsync(NetworkStream stream, CancellationToken cancellationToken)
     {
         var buffer = new byte[8192];
         using var memory = new MemoryStream();
@@ -270,29 +301,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
         var bytes = memory.ToArray();
         var text = Encoding.ASCII.GetString(bytes, 0, headerEnd);
-        var firstLineEnd = text.IndexOf("\r\n", StringComparison.Ordinal);
-        if (firstLineEnd < 0)
-        {
-            return null;
-        }
-
-        var firstLine = text[..firstLineEnd];
-        var parts = firstLine.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 2)
-        {
-            return null;
-        }
-
-        var path = parts[1];
-        var queryStart = path.IndexOf('?', StringComparison.Ordinal);
-        if (queryStart >= 0)
-        {
-            path = path[..queryStart];
-        }
-
         var bodyStart = headerEnd + 4;
         var body = bodyStart < bytes.Length ? Encoding.UTF8.GetString(bytes, bodyStart, bytes.Length - bodyStart) : string.Empty;
-        return (parts[0], Uri.UnescapeDataString(path), body);
+        return WebDisplayRequest.Parse(text, body);
     }
 
     private static int ParseContentLength(string headers)
@@ -316,14 +327,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     }
 
     private string BuildIndexHtml() =>
-        IndexHtml.Replace("{{COMMAND_TOKEN}}", _commandToken, StringComparison.Ordinal);
-
-    private bool IsValidCommandToken(string? token) =>
-        !string.IsNullOrWhiteSpace(token) &&
-        token.Length == _commandToken.Length &&
-        CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(token),
-            Encoding.UTF8.GetBytes(_commandToken));
+        IndexHtml.Replace("{{COMMAND_TOKEN}}", _access.CommandToken, StringComparison.Ordinal);
 
     private static CommandRequest? ParseCommand(string body)
     {
@@ -360,11 +364,13 @@ public sealed class WebDisplayServer : IAsyncDisposable
         string reason,
         string contentType,
         string body,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string extraHeaders = "")
     {
         var bodyBytes = Encoding.UTF8.GetBytes(body);
         var header =
             $"HTTP/1.1 {statusCode} {reason}\r\n" +
+            extraHeaders +
             $"Content-Type: {contentType}\r\n" +
             $"Content-Length: {bodyBytes.Length.ToString(CultureInfo.InvariantCulture)}\r\n" +
             "Cache-Control: no-store\r\n" +
@@ -406,7 +412,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
         await stream.WriteAsync(bodyBytes, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<WebSnapshot> CaptureSnapshotAsync(CancellationToken cancellationToken)
+    /// <param name="knownAirspaces">Airspace version the tablet already has; unchanged airspaces are not sent again.</param>
+    /// <param name="knownMission">Kneepad text version the tablet already has.</param>
+    /// <param name="knownAtc">Version of the open sectors the tablet already has.</param>
+    private async Task<WebSnapshot> CaptureSnapshotAsync(string? knownAirspaces, string? knownMission, string? knownAtc, CancellationToken cancellationToken)
     {
         if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
         {
@@ -415,13 +424,27 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
         try
         {
-            if (_dispatcher.CheckAccess())
+            // Only reading the live state needs the user interface thread; the rest runs on this one.
+            var (snapshot, airspaceRequest, imagePath) = _dispatcher.CheckAccess()
+                ? BuildSnapshot()
+                : await _dispatcher.InvokeAsync(BuildSnapshot, DispatcherPriority.Normal, cancellationToken).Task.ConfigureAwait(false);
+            var (airspaces, airspacesVersion) = GetWebAirspaces(airspaceRequest);
+            var missionVersion = HashText(snapshot.Kneepad.MissionInformation ?? string.Empty);
+            var atcVersion = HashText(JsonSerializer.Serialize(snapshot.AtcSectors, JsonOptions));
+            return snapshot with
             {
-                return BuildSnapshot();
-            }
-
-            return await _dispatcher.InvokeAsync(BuildSnapshot, DispatcherPriority.Send, cancellationToken)
-                .Task.ConfigureAwait(false);
+                AtcSectors = atcVersion == knownAtc ? null : snapshot.AtcSectors,
+                AtcVersion = atcVersion,
+                Airspaces = airspacesVersion == knownAirspaces ? null : airspaces,
+                AirspacesVersion = airspacesVersion,
+                Kneepad = snapshot.Kneepad with
+                {
+                    MissionInformation = missionVersion == knownMission ? null : snapshot.Kneepad.MissionInformation,
+                    MissionVersion = missionVersion,
+                    HasImage = imagePath is not null && File.Exists(imagePath),
+                    ImageVersion = imagePath is null ? null : HashText($"{imagePath}|{File.GetLastWriteTimeUtc(imagePath).Ticks}")
+                }
+            };
         }
         catch (Exception ex)
         {
@@ -429,15 +452,18 @@ public sealed class WebDisplayServer : IAsyncDisposable
         }
     }
 
-    private WebSnapshot BuildSnapshot()
+    private (WebSnapshot Snapshot, AirspaceRequest Airspaces, string? ImagePath) BuildSnapshot()
     {
         var picture = _viewModel.Picture;
         var settings = _viewModel.Settings;
+        var kneepad = BuildWebKneepad(settings, out var imagePath);
+        var airspaceRequest = new AirspaceRequest(_viewModel.Airspaces, picture is not null && settings.ShowAirspaceBoundaries,
+            settings.ShowUpcomingAirspaceBookings, settings.ShowOnlyActiveAirspaceBoundaries);
         if (picture is null)
         {
-            return new WebSnapshot(
+            return (new WebSnapshot(
                 false,
-                "Waiting for ownship data",
+                _viewModel.HasConnectionGuidance ? _viewModel.ConnectionGuidanceText : "Waiting for ownship data",
                 _viewModel.ConnectionText,
                 _viewModel.SourceText,
                 _viewModel.TrafficText,
@@ -456,6 +482,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 settings.ShowAirspaceBoundaries,
                 settings.AirspaceOpacity,
                 settings.ShowOnlyActiveAirspaceBoundaries,
+                settings.ShowUpcomingAirspaceBookings,
                 settings.ShowControlledAirspaceLayer,
                 settings.TrailsEnabled,
                 settings.ShowBullseye,
@@ -465,13 +492,14 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 _viewModel.InterceptSelectionArmed,
                 _viewModel.InterceptTargetId,
                 settings.TargetSymbolScale,
-                BuildWebKneepad(settings),
-                [],
+                kneepad,
                 null,
-                []);
+                null,
+                []), airspaceRequest, imagePath);
         }
 
-        return new WebSnapshot(
+        var ownship = picture.Ownship;
+        return (new WebSnapshot(
             true,
             "OK",
             _viewModel.ConnectionText,
@@ -492,6 +520,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
             settings.ShowAirspaceBoundaries,
             settings.AirspaceOpacity,
             settings.ShowOnlyActiveAirspaceBoundaries,
+            settings.ShowUpcomingAirspaceBookings,
             settings.ShowControlledAirspaceLayer,
             settings.TrailsEnabled,
             settings.ShowBullseye,
@@ -501,8 +530,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
             _viewModel.InterceptSelectionArmed,
             _viewModel.InterceptTargetId,
             settings.TargetSymbolScale,
-            BuildWebKneepad(settings),
-            BuildWebAirspaces(settings),
+            kneepad,
+            null,
             new WebOwnship(
                 picture.Ownship.Id,
                 picture.Ownship.LatitudeDeg,
@@ -526,17 +555,30 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 target.ClosureKt,
                 target.Timestamp,
                 target.History
-                    .TakeLast(40)
                     .Select(static point => new WebHistoryPoint(
-                        point.LatitudeDeg,
-                        point.LongitudeDeg,
-                        point.AltitudeFt,
-                        point.Timestamp))
+                        Math.Round(point.LatitudeDeg, 5),
+                        Math.Round(point.LongitudeDeg, 5)))
                     .ToArray()))
-                .ToArray());
+                .ToArray(),
+            picture.OutdatedText,
+            settings.BullseyeLatitudeDeg is { } bullLat && settings.BullseyeLongitudeDeg is { } bullLon
+                ? new WebBullseye(
+                    GeoMath.DistanceNm(ownship.LatitudeDeg, ownship.LongitudeDeg, bullLat, bullLon),
+                    GeoMath.InitialBearingDeg(ownship.LatitudeDeg, ownship.LongitudeDeg, bullLat, bullLon))
+                : null)
+        {
+            DemoBanner = _viewModel.IsDemo ? _viewModel.DemoBannerText : "",
+            ShowAtcSectors = settings.ShowAtcSectors,
+            AtcSectors = _viewModel.AtcSectors,
+            AtcList = _viewModel.AtcList,
+            AtcListNote = _viewModel.AtcListNote,
+            Unicom = _viewModel.UnicomText
+        }, airspaceRequest, imagePath);
     }
 
-    private WebKneepad BuildWebKneepad(TacticalDisplaySettings settings)
+    private static string HashText(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)), 0, 8);
+
+    private WebKneepad BuildWebKneepad(TacticalDisplaySettings settings, out string? imagePath)
     {
         var pages = settings.KneepadPages.Count == 0 ? [new KneepadPage()] : settings.KneepadPages;
         var pageIndex = Math.Clamp(settings.SelectedKneepadPageIndex, 0, pages.Count - 1);
@@ -546,13 +588,15 @@ public sealed class WebDisplayServer : IAsyncDisposable
             string.Equals(page.ContentMode, "Mission", StringComparison.OrdinalIgnoreCase) ? "Mission" :
             "Empty";
         var url = NormalizeKneepadUrl(page.Url);
+        // The file is looked for later: a sleeping network drive must not stop the user interface.
+        imagePath = mode == "Image" && !string.IsNullOrWhiteSpace(page.ImagePath) ? page.ImagePath : null;
         return new WebKneepad(
             _viewModel.ShowKneepad,
             pageIndex + 1,
             pages.Count,
             mode,
             page.MissionInformation,
-            mode == "Image" && !string.IsNullOrWhiteSpace(page.ImagePath) && File.Exists(page.ImagePath),
+            false,
             mode == "Url" && Uri.TryCreate(url, UriKind.Absolute, out _) ? url : string.Empty);
     }
 
@@ -570,24 +614,47 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 : $"https://{trimmed}";
     }
 
-    private IReadOnlyList<WebAirspace> BuildWebAirspaces(TacticalDisplaySettings settings)
+    private (IReadOnlyList<WebAirspace> Airspaces, string Version) GetWebAirspaces(AirspaceRequest request)
     {
-        if (!settings.ShowAirspaceBoundaries)
+        lock (_airspaceLock)
+        {
+            // Bookings start and end with the clock, so the result is checked again every few seconds.
+            if (_airspaceCache is { } cache && cache.Request == request && Stopwatch.GetElapsedTime(cache.CreatedAt) < TimeSpan.FromSeconds(5))
+                return (cache.Airspaces, cache.Version);
+            var airspaces = BuildWebAirspaces(request);
+            var version = HashText(JsonSerializer.Serialize(airspaces, JsonOptions));
+            _airspaceCache = (request, Stopwatch.GetTimestamp(), airspaces, version);
+            return (airspaces, version);
+        }
+    }
+
+    private static IReadOnlyList<WebAirspace> BuildWebAirspaces(AirspaceRequest request)
+    {
+        if (!request.Show)
         {
             return [];
         }
 
-        return _viewModel.Airspaces
-            .Where(area => !settings.ShowOnlyActiveAirspaceBoundaries || area.IsActive || IsAdizAirspace(area))
-            .Select(static area =>
+        var nowUtc = DateTimeOffset.UtcNow;
+        return request.Areas
+            .Select(area => AirspaceBookingVisibility.Resolve(area, nowUtc, request.ShowUpcoming))
+            .Where(area => !request.OnlyActive || area.IsActive || area.IsUpcoming || IsAdizAirspace(area))
+            .Select(area =>
             {
                 var isAdiz = IsAdizAirspace(area);
+                var activeNow = area.IsActive || area.IsUpcoming && area.ReservationStartUtc <= DateTimeOffset.UtcNow && area.ReservationEndUtc > DateTimeOffset.UtcNow;
+                var upcoming = area.IsUpcoming && !activeNow;
                 return new WebAirspace(
                     area.Name,
                     area.Type,
-                    area.IsActive,
+                    activeNow,
                     isAdiz,
-                    BuildAirspaceLabelText(area),
+                    upcoming ? AirspaceLabel.UpcomingTitles(area) : [area.Name],
+                    AirspaceLabel.Block(area),
+                    upcoming && area.ReservationEndUtc.HasValue,
+                    upcoming ? AirspaceLabel.SmallestExtentNm(area) : 0,
+                    upcoming ? area.ReservationStartUtc?.ToUnixTimeSeconds() ?? 0 : 0,
+                    upcoming,
                     area.Polygons
                         .Select(static polygon => new WebAirspacePolygon(
                             polygon.Exterior
@@ -605,24 +672,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
         airspace.Name.Equals("EFR100", StringComparison.OrdinalIgnoreCase) ||
         airspace.Name.Equals("EFD400", StringComparison.OrdinalIgnoreCase) ||
         airspace.Type.Contains("ADIZ", StringComparison.OrdinalIgnoreCase);
-
-    private static string BuildAirspaceLabelText(AirspaceArea airspace)
-    {
-        if (airspace.IsActive &&
-            airspace.ActiveLowerAltitudeFt.HasValue &&
-            airspace.ActiveUpperAltitudeFt.HasValue)
-        {
-            return $"{airspace.Name} {airspace.ActiveLowerAltitudeFt.Value}-{airspace.ActiveUpperAltitudeFt.Value}";
-        }
-
-        var lower = airspace.LowerFlightLevel.HasValue
-            ? airspace.LowerFlightLevel.Value == 0 ? "SFC" : $"FL{airspace.LowerFlightLevel.Value:000}"
-            : string.Empty;
-        var upper = airspace.UpperFlightLevel.HasValue ? $"FL{airspace.UpperFlightLevel.Value:000}" : string.Empty;
-        return string.IsNullOrWhiteSpace(lower) || string.IsNullOrWhiteSpace(upper)
-            ? airspace.Name
-            : $"{airspace.Name} {lower}-{upper}";
-    }
 
     private async Task<CommandResult> ExecuteCommandAsync(string command, CancellationToken cancellationToken)
     {
@@ -682,6 +731,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
             case "label-opacity-down":
                 _viewModel.DecreaseMapOverlayOpacityCommand.Execute(null);
                 break;
+            case "map-switch":
+                _viewModel.SwitchMapCommand.Execute(null);
+                break;
             case "map":
                 _viewModel.ToggleMapCommand.Execute(null);
                 break;
@@ -706,6 +758,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 break;
             case "area":
                 _viewModel.ToggleControlledAirspaceCommand.Execute(null);
+                break;
+            case "atc":
+                _viewModel.ToggleAtcSectorsCommand.Execute(null);
                 break;
             case "target-up":
                 _viewModel.IncreaseTargetSymbolScaleCommand.Execute(null);
@@ -824,6 +879,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         bool ShowAirspaceBoundaries,
         double AirspaceOpacity,
         bool ShowOnlyActiveAirspaceBoundaries,
+        bool ShowUpcomingAirspaceBookings,
         bool ShowControlledAirspaceLayer,
         bool TrailsEnabled,
         bool ShowBullseye,
@@ -834,10 +890,21 @@ public sealed class WebDisplayServer : IAsyncDisposable
         string? InterceptTargetId,
         double TargetSymbolScale,
         WebKneepad Kneepad,
-        IReadOnlyList<WebAirspace> Airspaces,
+        IReadOnlyList<WebAirspace>? Airspaces,
         WebOwnship? Ownship,
-        IReadOnlyList<WebTarget> Targets)
+        IReadOnlyList<WebTarget> Targets,
+        string? Outdated = null,
+        WebBullseye? Bullseye = null,
+        string AirspacesVersion = "")
     {
+        public string DemoBanner { get; init; } = "";
+        public bool ShowAtcSectors { get; init; }
+        public IReadOnlyList<AtcSector>? AtcSectors { get; init; } = [];
+        public string AtcVersion { get; init; } = "";
+        public IReadOnlyList<AtcListGroup> AtcList { get; init; } = [];
+        public string AtcListNote { get; init; } = "";
+        public string Unicom { get; init; } = "";
+
         public static WebSnapshot Unavailable(string status) =>
             new(
                 false,
@@ -860,6 +927,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 false,
                 1.0,
                 true,
+                false,
                 true,
                 true,
                 false,
@@ -875,14 +943,20 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 []);
     }
 
+    private sealed record AirspaceRequest(IReadOnlyList<AirspaceArea> Areas, bool Show, bool ShowUpcoming, bool OnlyActive);
+
+    private sealed record WebBullseye(double RangeNm, double BearingDegTrue);
+
     private sealed record WebKneepad(
         bool Show,
         int PageNumber,
         int PageCount,
         string Mode,
-        string MissionInformation,
+        string? MissionInformation,
         bool HasImage,
-        string Url);
+        string Url,
+        string MissionVersion = "",
+        string? ImageVersion = null);
 
     private sealed record WebOwnship(
         string Id,
@@ -911,16 +985,19 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
     private sealed record WebHistoryPoint(
         double LatitudeDeg,
-        double LongitudeDeg,
-        double AltitudeFt,
-        DateTimeOffset Timestamp);
+        double LongitudeDeg);
 
     private sealed record WebAirspace(
         string Name,
         string Type,
         bool IsActive,
         bool IsAdiz,
-        string Label,
+        IReadOnlyList<string> Titles,
+        string Block,
+        bool FirstTitleHasEnd,
+        double ExtentNm,
+        long StartUnix,
+        bool IsUpcoming,
         IReadOnlyList<WebAirspacePolygon> Polygons);
 
     private sealed record WebAirspacePolygon(
@@ -936,6 +1013,32 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
     private sealed record CommandResponse(bool Ok, string Error);
 
+    private const string PairingHtml = """
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VTSD tablet pairing</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #061017; color: #d9f2ec; font: 16px Consolas, monospace; }
+    form { max-width: 320px; padding: 20px; text-align: center; }
+    input { box-sizing: border-box; width: 100%; padding: 12px; font: 24px Consolas, monospace; text-align: center; text-transform: uppercase; background: #102028; color: #bfffea; border: 1px solid #355a56; }
+    button { margin-top: 12px; width: 100%; padding: 12px; font: 16px Consolas, monospace; background: #283843; color: #d9f2ec; border: 1px solid #617480; }
+    .error { color: #ff9090; min-height: 1.4em; }
+  </style>
+</head>
+<body>
+  <form method="get" action="/">
+    <p>Enter the tablet code shown in VTSD under Settings, Tablet Web.</p>
+    <input name="code" aria-label="Tablet code" autocomplete="off" autocapitalize="characters" autofocus required>
+    <button type="submit">Connect</button>
+    <p class="error" role="alert">{{MESSAGE}}</p>
+  </form>
+</body>
+</html>
+""";
+
     private const string IndexHtml = """
 <!doctype html>
 <html lang="en">
@@ -944,7 +1047,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>VTSD Tablet Display</title>
   <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.css" rel="stylesheet">
-  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.js"></script>
+  <script async src="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.js"></script>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -962,7 +1065,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       width: 100%;
       height: 100%;
       display: grid;
-      grid-template-columns: 68px minmax(0, 1fr) 92px;
+      grid-template-columns: 68px minmax(0, 1fr) 68px auto;
       grid-template-rows: 54px minmax(0, 1fr) 78px;
       gap: 0;
       padding: 16px;
@@ -977,7 +1080,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     }
     .top-controls { grid-column: 2; grid-row: 1; }
     .fullscreen-controls {
-      grid-column: 3;
+      grid-column: 3 / -1;
       grid-row: 1;
       justify-content: flex-end;
     }
@@ -1042,6 +1145,32 @@ public sealed class WebDisplayServer : IAsyncDisposable
       touch-action: none;
       background: transparent;
     }
+    .atc-panel {
+      grid-column: 4;
+      grid-row: 2;
+      align-self: start;
+      margin-left: 8px;
+      max-height: 100%;
+      overflow-y: auto;
+      border: 1px solid #4c7da8;
+      background: #071015;
+      color: #b5cbd3;
+      font-size: 12px;
+    }
+    .atc-panel summary {
+      position: sticky;
+      top: 0;
+      padding: 8px;
+      background: #283843;
+      color: #78beff;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #atcList { width: 190px; padding: 4px 8px 8px; }
+    .atc-unicom, .atc-row span:last-child { color: #d9f2ec; font-weight: 600; }
+    .atc-note { color: #8ea5ad; }
+    .atc-title { margin-top: 6px; color: #78beff; font-weight: 700; }
+    .atc-row { display: flex; justify-content: space-between; gap: 6px; }
     .kneepad {
       position: absolute;
       inset: 0;
@@ -1121,21 +1250,28 @@ public sealed class WebDisplayServer : IAsyncDisposable
       letter-spacing: 0;
       touch-action: manipulation;
     }
-    .arrow-stack {
+    .half-label { color: #8ea5ad; font-size: 11px; font-weight: 600; }
+    .half-keys {
       display: flex;
       flex-direction: column;
       justify-content: center;
-      margin: 0 10px;
+      margin: 0 4px;
     }
-    .arrow-stack button {
-      width: 22px;
-      height: 18px;
-      min-width: 22px;
-      min-height: 18px;
-      margin: 2px 1px;
+    .half-keys button {
+      width: 30px;
+      height: 19px;
+      min-width: 30px;
+      min-height: 19px;
+      margin: 2px;
       padding: 0;
-      font-size: 10px;
+      font-size: 13px;
     }
+    /* A rocker is one side key with two ends. The frame and the name belong to the whole key. */
+    .rocker { position: relative; display: flex; height: 42px; margin: 4px 3px; border: 1px solid #617480; background: #283843; }
+    .rocker span { position: absolute; top: 5px; left: 0; right: 0; text-align: center; color: #d9f2ec; font: 600 11px/1 Consolas, "SFMono-Regular", monospace; pointer-events: none; }
+    .rocker::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 1px; height: 16px; background: #617480; pointer-events: none; }
+    .rocker button { flex: 1; min-width: 0; height: 100%; min-height: 0; margin: 0; padding: 14px 0 0; border: 0; background: transparent; font-size: 15px; }
+    .rocker button:active { transform: none; background: #34505b; }
     .fullscreen-controls button {
       width: 42px;
       min-width: 42px;
@@ -1147,23 +1283,19 @@ public sealed class WebDisplayServer : IAsyncDisposable
     .tick {
       width: 5px;
       height: 34px;
-      margin: 12px 8px;
-      border: 1px solid #4c6570;
-      background: #1a2a33;
+      margin: 0 9px;
+      border: 1px solid #6f8792;
+      border-radius: 2px;
+      background: #0a1318;
     }
     .side-tick {
-      width: 48px;
-      height: 6px;
-      margin: 4px auto;
+      flex: none;
+      width: 44px;
+      height: 5px;
+      margin: 2px auto;
       border: 1px solid #6f8792;
-      background: #27414b;
-    }
-    .slot {
-      height: 34px;
-      min-width: 44px;
-      margin: 5px;
-      border: 1px solid #566976;
-      background: #263742;
+      border-radius: 2px;
+      background: #0a1318;
     }
     button.active {
       border-color: #9afad7;
@@ -1184,13 +1316,23 @@ public sealed class WebDisplayServer : IAsyncDisposable
       font-family: Consolas, monospace;
       font-size: 10px;
     }
+    @media (max-height: 620px) {
+      .left-controls > button, .right-controls > button { height: 32px; min-height: 32px; margin: 2px 3px; }
+      .rocker { height: 32px; margin: 2px 3px; }
+      .rocker span { top: 2px; }
+      .rocker::after { height: 12px; bottom: 3px; }
+      .rocker button { padding-top: 11px; }
+      .side-tick { margin: 1px auto; }
+    }
     @media (max-width: 720px) {
       body { padding: 2px; }
       .mfd-frame {
-        grid-template-columns: 58px minmax(0, 1fr) 78px;
-        grid-template-rows: 48px minmax(0, 1fr) 72px;
+        grid-template-columns: 58px minmax(0, 1fr) 58px;
+        grid-template-rows: 48px minmax(0, 1fr) 72px auto;
         padding: 8px;
       }
+      .atc-panel { grid-column: 1 / -1; grid-row: 4; margin: 4px 0 0; max-height: 26vh; }
+      #atcList { width: auto; }
       button {
         min-width: 42px;
         height: 38px;
@@ -1198,8 +1340,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
         margin: 3px 2px;
         font-size: 10px;
       }
-      .tick { margin: 8px 4px; }
+      .tick { margin: 0 4px; }
       .side-tick { width: 40px; }
+      .rocker { height: 38px; margin: 3px 2px; }
+      .rocker button { height: 100%; min-height: 0; min-width: 0; margin: 0; font-size: 15px; }
       .fullscreen-controls button { width: 36px; min-width: 36px; }
       .status { gap: 8px; font-size: 10px; }
     }
@@ -1210,40 +1354,56 @@ public sealed class WebDisplayServer : IAsyncDisposable
     <div class="top-controls">
       <button type="button" data-command="orientation" id="orientationBtn">N/HDG</button>
       <div class="tick"></div>
-      <div class="arrow-stack">
-        <button type="button" data-command="map-opacity-up">&#x2191;</button>
-        <button type="button" data-command="map-opacity-down">&#x2193;</button>
+      <span class="half-label">MAP</span>
+      <div class="half-keys">
+        <button type="button" data-command="map-opacity-up">+</button>
+        <button type="button" data-command="map-opacity-down">&#x2212;</button>
       </div>
       <div class="tick"></div>
-      <button type="button" data-command="map" id="mapBtn">MAP</button>
+      <span class="half-label">LBL</span>
+      <div class="half-keys">
+        <button type="button" data-command="map-overlay-opacity-up">+</button>
+        <button type="button" data-command="map-overlay-opacity-down">&#x2212;</button>
+      </div>
     </div>
     <div class="fullscreen-controls">
-      <button type="button" id="fullscreenBtn">FULL</button>
+      <button type="button" id="fullscreenBtn" title="Fullscreen" aria-label="Fullscreen"></button>
     </div>
     <div class="left-controls">
-      <button type="button" data-command="range-up">RNG +</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="range-down">RNG -</button>
+      <div class="rocker">
+        <span>RNG</span>
+        <button type="button" data-command="range-down">&#x2212;</button>
+        <button type="button" data-command="range-up">+</button>
+      </div>
       <div class="side-tick"></div>
-      <button type="button" data-command="declutter" id="declutterBtn">DCLR</button>
+      <div class="rocker">
+        <span>TGT</span>
+        <button type="button" data-command="target-down">&#x2212;</button>
+        <button type="button" data-command="target-up">+</button>
+      </div>
+      <div class="side-tick"></div>
+      <button type="button" data-command="labels" id="labelsBtn">LBL</button>
       <div class="side-tick"></div>
       <button type="button" data-command="trails" id="trailsBtn">TRAIL</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="bullseye" id="bullseyeBtn">BE</button>
+      <button type="button" data-command="declutter" id="declutterBtn">DCLR</button>
       <div class="side-tick"></div>
       <button type="button" data-command="intercept" id="interceptBtn">INT</button>
+      <div class="side-tick"></div>
     </div>
     <div class="right-controls">
+      <div class="side-tick"></div>
+      <button type="button" data-command="map-switch" id="mapBtn">MAP</button>
+      <div class="side-tick"></div>
       <button type="button" data-command="lara" id="laraBtn">LARA</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="area" id="areaBtn">AREA</button>
+      <button type="button" data-command="atc" id="atcBtn">ATC</button>
       <div class="side-tick"></div>
-      <div class="slot"></div>
+      <button type="button" data-command="bullseye" id="bullseyeBtn">BE</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="target-up">TGT +</button>
-      <div class="side-tick"></div>
-      <button type="button" data-command="target-down">TGT -</button>
     </div>
+    <details id="atcPanel" class="atc-panel" open hidden><summary>ATC</summary><div id="atcList"></div></details>
     <div class="display-surface">
       <div id="map"></div>
       <canvas id="scope"></canvas>
@@ -1263,14 +1423,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     </div>
     <div class="bottom">
       <div class="bottom-controls">
-        <button type="button" data-command="labels" id="labelsBtn">LBL</button>
-        <div class="tick"></div>
         <button type="button" data-command="kneepad" id="kneepadBtn">KNEE</button>
-        <div class="tick"></div>
-        <div class="arrow-stack">
-          <button type="button" data-command="map-overlay-opacity-up">&#x2191;</button>
-          <button type="button" data-command="map-overlay-opacity-down">&#x2193;</button>
-        </div>
       </div>
       <div class="status">
         <span id="range" class="muted">RANGE -- NM</span>
@@ -1310,7 +1463,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       interceptBtn: document.getElementById('interceptBtn'),
       labelsBtn: document.getElementById('labelsBtn'),
       laraBtn: document.getElementById('laraBtn'),
-      areaBtn: document.getElementById('areaBtn'),
+      atcBtn: document.getElementById('atcBtn'),
       kneepadBtn: document.getElementById('kneepadBtn'),
       kneepad: document.getElementById('kneepad'),
       kneepadBody: document.getElementById('kneepadBody'),
@@ -1319,6 +1472,18 @@ public sealed class WebDisplayServer : IAsyncDisposable
     const fullscreenBtn = document.getElementById('fullscreenBtn');
     let snapshot = null;
     let lastOkAt = 0;
+    let knownAtc = { version: '', items: [] };
+    let knownAirspaces = { version: '', items: [] };
+    let knownMission = { version: '', text: '' };
+    let notice = { text: '', until: 0 };
+    let mapError = '';
+    let mapRetryAt = 0;
+
+    // Stays visible for a few seconds although the status is refreshed twice a second.
+    function showNotice(text) {
+      notice = { text, until: Date.now() + 5000 };
+      fields.message.textContent = text;
+    }
 
     function resize() {
       const rect = canvas.getBoundingClientRect();
@@ -1340,18 +1505,69 @@ public sealed class WebDisplayServer : IAsyncDisposable
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 5000);
       try {
-        const response = await fetch('/api/snapshot', { cache: 'no-store', signal: controller.signal });
+        const query = `airspaces=${knownAirspaces.version}&mission=${knownMission.version}&atc=${knownAtc.version}`;
+        const response = await fetch(`/api/snapshot?${query}`, { cache: 'no-store', signal: controller.signal });
+        if (response.status === 401) {
+          // The pairing code has changed; the page asks for the new one.
+          location.reload();
+          return;
+        }
         if (!response.ok) throw new Error(response.status + ' ' + response.statusText);
-        snapshot = await response.json();
+        const next = await response.json();
+        if (next.airspaces) knownAirspaces = { version: next.airspacesVersion, items: next.airspaces };
+        next.airspaces = knownAirspaces.items;
+        if (next.atcSectors) knownAtc = { version: next.atcVersion, items: next.atcSectors };
+        next.atcSectors = knownAtc.items;
+        if (typeof next.kneepad?.missionInformation === 'string') {
+          knownMission = { version: next.kneepad.missionVersion, text: next.kneepad.missionInformation };
+        } else if (next.kneepad) {
+          next.kneepad.missionInformation = knownMission.text;
+        }
+        const shownHeading = snapshot?.ownship?.headingDeg;
+        snapshot = next;
+        startTurn(shownHeading);
         lastOkAt = Date.now();
-        updateText();
-        draw();
       } catch (error) {
         fields.message.textContent = 'Connection lost';
+        return;
       } finally {
         clearTimeout(timeout);
         pollInFlight = false;
       }
+      try {
+        updateText();
+      } finally {
+        draw();
+      }
+    }
+
+    // The display gets two headings a second. A turn is drawn evenly between them, and only then more often.
+    const turnMilliseconds = 550;
+    const turnFrameMilliseconds = 40;
+    let turn = null;
+    let turnTimer = null;
+
+    function startTurn(fromDeg) {
+      turn = null;
+      const toDeg = snapshot.ownship?.headingDeg;
+      if (fromDeg == null || toDeg == null) return;
+      const delta = ((toDeg - fromDeg) % 360 + 540) % 360 - 180;
+      if (Math.abs(delta) < 0.1 || Math.abs(delta) > 45) return;
+      turn = { ownship: snapshot.ownship, fromDeg, delta, startedAt: performance.now() };
+      snapshot.ownship.headingDeg = fromDeg;
+      if (turnTimer === null) turnTimer = setTimeout(drawTurn, turnFrameMilliseconds);
+    }
+
+    function drawTurn() {
+      requestAnimationFrame(() => {
+        turnTimer = null;
+        if (!turn) return;
+        const progress = Math.min(1, (performance.now() - turn.startedAt) / turnMilliseconds);
+        turn.ownship.headingDeg = normalize(turn.fromDeg + turn.delta * progress);
+        if (progress >= 1) turn = null;
+        else turnTimer = setTimeout(drawTurn, turnFrameMilliseconds);
+        draw();
+      });
     }
 
     function updateText() {
@@ -1361,10 +1577,13 @@ public sealed class WebDisplayServer : IAsyncDisposable
       fields.connection.textContent = snapshot.connection || 'Disconnected';
       fields.traffic.textContent = snapshot.traffic || '0 contacts';
       fields.rate.textContent = snapshot.refreshRate || '0.0 Hz';
-      fields.message.textContent = snapshot.available ? '' : snapshot.status;
+      fields.message.textContent = Date.now() < notice.until ? notice.text :
+        !snapshot.available ? snapshot.status :
+        snapshot.outdated || (snapshot.showMapLayer ? mapError : '');
       fields.orientationBtn.classList.toggle('active', snapshot.orientation === 'HeadingUp');
       fields.orientationBtn.textContent = snapshot.orientation === 'HeadingUp' ? 'HDG-UP' : 'N-UP';
-      setToggle(fields.mapBtn, snapshot.showMapLayer, 'MAP');
+      setToggle(fields.mapBtn, snapshot.showMapLayer,
+        !snapshot.showMapLayer ? 'MAP OFF' : snapshot.showControlledAirspaceLayer ? 'MAP TAC' : 'MAP STD');
       setToggle(fields.declutterBtn, snapshot.declutter, 'DCLR');
       setToggle(fields.trailsBtn, snapshot.trailsEnabled, 'TRAIL');
       setToggle(fields.bullseyeBtn, snapshot.showBullseye, 'BE');
@@ -1372,7 +1591,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
       fields.interceptBtn.classList.toggle('selection-armed', !!snapshot.interceptSelectionArmed);
       setToggle(fields.labelsBtn, snapshot.labelMode !== 'Off', `LBL ${snapshot.labelMode || ''}`.trim());
       setToggle(fields.laraBtn, snapshot.showAirspaceBoundaries, 'LARA');
-      setToggle(fields.areaBtn, snapshot.showControlledAirspaceLayer, 'AREA');
+      setToggle(fields.atcBtn, snapshot.showAtcSectors, 'ATC');
+      updateAtcList();
       setToggle(fields.kneepadBtn, snapshot.kneepad?.show, 'KNEE');
       updateKneepad();
       updateMap();
@@ -1389,11 +1609,12 @@ public sealed class WebDisplayServer : IAsyncDisposable
       fields.kneepadPageLabel.textContent = `Page ${kneepad?.pageNumber || 1}/${kneepad?.pageCount || 1}`;
       if (!kneepad?.show) {
         clearKneepadBodyPreservingFrames();
+        fields.kneepadBody.dataset.signature = '';
         return;
       }
 
       const signature = JSON.stringify(kneepad);
-      if (fields.kneepadBody.dataset.signature === signature && kneepad.mode !== 'Url') return;
+      if (fields.kneepadBody.dataset.signature === signature) return;
       fields.kneepadBody.dataset.signature = signature;
       clearKneepadBodyPreservingFrames();
 
@@ -1445,7 +1666,11 @@ public sealed class WebDisplayServer : IAsyncDisposable
           kneepadFrameCache.set(key, frame);
         }
         trimKneepadFrameCache(key);
-        if (frame.src !== kneepad.url) frame.src = kneepad.url;
+        // The browser normalizes frame.src, so comparing with it would reload the page on every update.
+        if (frame.dataset.url !== kneepad.url) {
+          frame.dataset.url = kneepad.url;
+          frame.src = kneepad.url;
+        }
         if (frame.parentElement !== fields.kneepadBody) fields.kneepadBody.appendChild(frame);
         frame.style.display = 'block';
         return;
@@ -1490,30 +1715,40 @@ public sealed class WebDisplayServer : IAsyncDisposable
           await document.documentElement.requestFullscreen();
         }
       } catch {
-        fields.message.textContent = 'Fullscreen unavailable';
+        showNotice('Fullscreen unavailable');
       }
     }
 
     function updateFullscreenButton() {
       fullscreenBtn.classList.toggle('active', !!document.fullscreenElement);
-      fullscreenBtn.textContent = document.fullscreenElement ? 'EXIT' : 'FULL';
+      // The same square and overlapping squares as on the desktop window buttons.
+      fullscreenBtn.innerHTML = '<svg viewBox="0 0 12 12" width="13" height="13" fill="none" stroke="currentColor" aria-hidden="true">'
+        + (document.fullscreenElement ? '<path d="M1.5 3.5h7v7h-7zM3.5 3.5v-2h7v7h-2"/>' : '<path d="M1.5 1.5h9v9h-9z"/>') + '</svg>';
+      fullscreenBtn.title = document.fullscreenElement ? 'Leave fullscreen' : 'Fullscreen';
+      fullscreenBtn.setAttribute('aria-label', fullscreenBtn.title);
     }
 
     async function sendCommand(command) {
-      fields.message.textContent = '';
       try {
         const response = await fetch('/api/command', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ command, token: '{{COMMAND_TOKEN}}' })
         });
-        if (!response.ok) {
-          const text = await response.text();
-          throw new Error(text || response.statusText);
+        if (response.status === 401 || response.status === 403) {
+          // VTSD has a new code or token since this page was loaded.
+          location.reload();
+          return;
         }
+        if (!response.ok) {
+          const body = await response.json().catch(() => null);
+          showNotice(body?.error || 'Command failed');
+          return;
+        }
+        notice.until = 0;
         await poll();
       } catch (error) {
-        fields.message.textContent = 'Command failed';
+        showNotice('Command failed');
       }
     }
 
@@ -1542,15 +1777,48 @@ public sealed class WebDisplayServer : IAsyncDisposable
       }
 
       drawAirspaces(center, radius);
+      drawAtcSectors(center, radius);
       drawRings(center, radius);
       drawHeadingReadout(center);
       drawFrameCompass(center);
-      if (snapshot.trailsEnabled) {
-        for (const target of snapshot.targets) drawTrail(target, center, radius);
+      drawBullseye(center, radius);
+      const targets = visibleTargets();
+      if (snapshot.trailsEnabled && !snapshot.declutter) {
+        for (const target of targets) drawTrail(target, center, radius);
       }
       drawIntercept(center, radius);
       drawOwnship(center, radius);
-      for (const target of snapshot.targets) drawTarget(target, center, radius);
+      for (const target of targets) drawTarget(target, center, radius);
+      if (snapshot.demoBanner) drawCenteredText(snapshot.demoBanner, center.x, h - 22, '#f0c060', 15, '700');
+      if (snapshot.outdated) drawCenteredText(snapshot.outdated, center.x, center.y + 44, '#ff7878', 15, '700');
+    }
+
+    // Same selection as on the desktop scope.
+    function visibleTargets() {
+      const inRange = snapshot.targets.filter(target => target.rangeNm <= snapshot.rangeNm);
+      return snapshot.declutter
+        ? inRange.filter(target => !target.isStale).sort((a, b) => a.rangeNm - b.rangeNm).slice(0, 12)
+        : inRange;
+    }
+
+    function drawBullseye(center, radius) {
+      const bullseye = snapshot.bullseye;
+      if (!snapshot.showBullseye || !bullseye || bullseye.rangeNm > snapshot.rangeNm) return;
+      const p = projectGeo(snapshot.bullseyeLatitudeDeg, snapshot.bullseyeLongitudeDeg, center, radius, true);
+      ctx.save();
+      ctx.strokeStyle = '#f7c873';
+      ctx.lineWidth = 1.4;
+      circle(p.x, p.y, 8, false);
+      ctx.beginPath();
+      ctx.moveTo(p.x - 12, p.y);
+      ctx.lineTo(p.x + 12, p.y);
+      ctx.moveTo(p.x, p.y - 12);
+      ctx.lineTo(p.x, p.y + 12);
+      ctx.stroke();
+      ctx.font = '600 11px Consolas, monospace';
+      ctx.fillStyle = '#f7c873';
+      ctx.fillText(`BULL ${formatDirection(bullseye.bearingDegTrue)}/${bullseye.rangeNm.toFixed(1)}`, p.x + 12, p.y + 18);
+      ctx.restore();
     }
 
     function drawRings(center, radius) {
@@ -1718,8 +1986,11 @@ public sealed class WebDisplayServer : IAsyncDisposable
       ctx.rect(0, 0, canvas.clientWidth, canvas.clientHeight);
       ctx.clip();
 
+      const upcoming = [];
+      const usedLabelAreas = [];
       for (const airspace of snapshot.airspaces) {
-        if (snapshot.showOnlyActiveAirspaceBoundaries && !airspace.isActive && !airspace.isAdiz) continue;
+        if (airspace.isUpcoming && !snapshot.showUpcomingAirspaceBookings) continue;
+        if (snapshot.showOnlyActiveAirspaceBoundaries && !airspace.isActive && !airspace.isUpcoming && !airspace.isAdiz) continue;
         const style = airspace.isAdiz
           ? {
               stroke: `rgba(255,80,80,${0.86 * opacity})`,
@@ -1727,6 +1998,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
               width: 1.4,
               label: `rgba(255,120,120,${opacity})`
             }
+          : airspace.isUpcoming
+            ? { stroke: `rgba(247,200,115,${0.74 * opacity})`, fill: 'transparent', width: 1, label: `rgba(247,200,115,${0.84 * opacity})` }
           : airspace.isActive
             ? {
                 stroke: `rgba(247,200,115,${0.82 * opacity})`,
@@ -1751,16 +2024,71 @@ public sealed class WebDisplayServer : IAsyncDisposable
           ctx.fillStyle = style.fill;
           ctx.strokeStyle = style.stroke;
           ctx.lineWidth = style.width;
+          ctx.setLineDash(airspace.isUpcoming ? [6, 4] : []);
           ctx.fill();
           ctx.stroke();
         }
 
-        if ((airspace.isActive || airspace.isAdiz) && airspace.label) {
-          drawAirspaceLabel(airspace, center, radius, style.label);
+        ctx.setLineDash([]);
+        if ((airspace.isActive || airspace.isUpcoming || airspace.isAdiz) && airspace.titles?.length) {
+          if (airspace.isUpcoming && !airspace.isAdiz) upcoming.push([airspace, style.label]);
+          else drawAirspaceLabel(airspace, center, radius, style.label, usedLabelAreas);
         }
       }
+      // Bookings that have not started give way to everything else, and the next one to start comes first.
+      upcoming.sort((a, b) => a[0].startUnix - b[0].startUnix);
+      for (const [airspace, color] of upcoming) drawAirspaceLabel(airspace, center, radius, color, usedLabelAreas);
 
       ctx.restore();
+    }
+
+    function drawAtcSectors(center, radius) {
+      if (!snapshot.showAtcSectors) return;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(120,190,255,0.67)';
+      ctx.lineWidth = 1.1;
+      for (const sector of snapshot.atcSectors || []) {
+        ctx.fillStyle = 'rgba(120,190,255,0.1)';
+        for (const polygon of sector.polygons || []) {
+          const points = projectAirspacePolygon(polygon, center, radius);
+          if (points.length < 3 || !intersectsViewport(points)) continue;
+          ctx.beginPath();
+          points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        if (!sector.location) continue;
+        const point = projectGeo(sector.location.latitudeDeg, sector.location.longitudeDeg, center, radius, false);
+        ctx.fillStyle = 'rgb(120,190,255)';
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    let atcListKey = '';
+    function updateAtcList() {
+      const panel = document.getElementById('atcPanel');
+      panel.hidden = !snapshot.showAtcSectors;
+      const key = JSON.stringify([snapshot.unicom, snapshot.atcListNote, snapshot.atcList]);
+      if (key === atcListKey) return;
+      atcListKey = key;
+      const list = document.getElementById('atcList');
+      const row = (className, ...texts) => {
+        const element = document.createElement('div');
+        element.className = className;
+        for (const text of texts) element.appendChild(document.createElement('span')).textContent = text;
+        list.appendChild(element);
+      };
+      list.replaceChildren();
+      row('atc-unicom', snapshot.unicom || '');
+      if (snapshot.atcListNote) row('atc-note', snapshot.atcListNote);
+      for (const group of snapshot.atcList || []) {
+        row('atc-title', group.title);
+        for (const position of group.positions) row('atc-row', position.callsign, position.frequency);
+      }
     }
 
     function projectAirspacePolygon(polygon, center, radius) {
@@ -1772,7 +2100,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       return points;
     }
 
-    function drawAirspaceLabel(airspace, center, radius, color) {
+    function drawAirspaceLabel(airspace, center, radius, color, usedLabelAreas) {
       const coordinates = [];
       for (const polygon of airspace.polygons || []) {
         for (const coordinate of polygon.exterior || []) coordinates.push(coordinate);
@@ -1787,12 +2115,28 @@ public sealed class WebDisplayServer : IAsyncDisposable
       ctx.save();
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(0,8,10,0.92)';
-      ctx.font = '600 11px Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.strokeText(airspace.label, point.x, point.y);
       ctx.fillStyle = color;
-      ctx.fillText(airspace.label, point.x, point.y);
+      ctx.font = '600 11px Consolas, monospace';
+      const lineHeight = 13;
+      const block = airspace.block;
+      // The same limit as AirspaceLabel.EndTimeMinimumPixels on the desktop.
+      const endTimeFits = airspace.extentNm * radius / snapshot.rangeNm >= 130;
+      for (const title of airspace.firstTitleHasEnd && !endTimeFits ? airspace.titles.slice(1) : airspace.titles) {
+        const half = Math.max(ctx.measureText(title).width, block ? ctx.measureText(block).width : 0) / 2;
+        const halfHeight = block ? lineHeight : lineHeight / 2;
+        const area = { left: point.x - half, right: point.x + half, top: point.y - halfHeight, bottom: point.y + halfHeight };
+        if (airspace.isUpcoming && !airspace.isAdiz &&
+            usedLabelAreas.some(used => area.left < used.right && area.right > used.left && area.top < used.bottom && area.bottom > used.top)) continue;
+        const lines = block ? [[title, point.y - lineHeight / 2], [block, point.y + lineHeight / 2]] : [[title, point.y]];
+        for (const [text, y] of lines) {
+          ctx.strokeText(text, point.x, y);
+          ctx.fillText(text, point.x, y);
+        }
+        usedLabelAreas.push(area);
+        break;
+      }
       ctx.restore();
     }
 
@@ -1910,7 +2254,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       const ownSpeed = snapshot.ownship.speedKt || 0;
       const targetSpeed = target.speedKt || 0;
       const targetHeading = target.headingDeg || 0;
-      if (ownSpeed <= 1 || target.rangeNm <= 0) return { hasSolution: false };
+      if (ownSpeed <= 1 || target.rangeNm <= 0 || (target.headingDeg == null && targetSpeed > 1)) return { hasSolution: false };
 
       const bearingRad = target.bearingDegTrue * Math.PI / 180;
       const targetX = target.rangeNm * Math.sin(bearingRad);
@@ -2065,7 +2409,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
     function initMap() {
       if (!window.mapboxgl) {
-        fields.message.textContent = 'Map unavailable';
+        mapError = 'Map unavailable';
         return;
       }
 
@@ -2077,12 +2421,12 @@ public sealed class WebDisplayServer : IAsyncDisposable
           map = null;
           mapReady = false;
         }
-        fields.message.textContent = 'Map unavailable';
+        mapError = 'Map unavailable';
         mapElement.style.opacity = '0';
         return;
       }
 
-      if (map && token === currentMapboxToken && style === currentMapboxStyle) {
+      if (token === currentMapboxToken && style === currentMapboxStyle && (mapError ? Date.now() < mapRetryAt : map)) {
         return;
       }
 
@@ -2094,6 +2438,22 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
       currentMapboxToken = token;
       currentMapboxStyle = style;
+      mapError = '';
+      try {
+        createMap(token, style);
+      } catch (error) {
+        // Without WebGL the map cannot start, but the traffic picture still works.
+        map = null;
+        reportMapError();
+      }
+    }
+
+    function reportMapError() {
+      mapError = 'Map unavailable';
+      mapRetryAt = Date.now() + 30000;
+    }
+
+    function createMap(token, style) {
       mapboxgl.accessToken = token;
       map = new mapboxgl.Map({
         container: 'map',
@@ -2114,12 +2474,13 @@ public sealed class WebDisplayServer : IAsyncDisposable
       map.touchZoomRotate.disable();
       map.on('load', () => {
         mapReady = true;
-        fields.message.textContent = '';
+        mapError = '';
         updateMap();
         draw();
       });
       map.on('error', () => {
-        fields.message.textContent = 'Map unavailable';
+        // One missing tile does not make a loaded map unusable.
+        if (!mapReady) reportMapError();
       });
     }
 
@@ -2301,6 +2662,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
     }
 
     window.addEventListener('resize', resize);
+    // The map gets narrower and wider when the ATC list opens and closes.
+    new ResizeObserver(resize).observe(canvas);
     window.addEventListener('keydown', handleKeyboard);
     canvas.addEventListener('click', handleCanvasClick);
     fullscreenBtn.addEventListener('click', toggleFullscreen);

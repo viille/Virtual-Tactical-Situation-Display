@@ -49,7 +49,8 @@ internal sealed record AarQueueEntryState(
     double? RequestedKg,
     int QueueOrder,
     string Status,
-    string? OperationId);
+    string? OperationId,
+    AarTransferMode TransferMode = AarTransferMode.Fuel);
 
 internal sealed record AarFuelSummaryState(
     double? CurrentFuelKg,
@@ -68,7 +69,8 @@ internal sealed record AarState(
     AarTransferMode TransferMode,
     string? LastEventKind,
     string? LastError,
-    double? MaxAllowedKg)
+    double? MaxAllowedKg,
+    string? LastReason = null)
 {
     public static AarState Empty { get; } = new(false, "Off", null, [], null,
         new Dictionary<string, AarOperationState>(StringComparer.Ordinal), null, AarTransferMode.Fuel, null, null, null);

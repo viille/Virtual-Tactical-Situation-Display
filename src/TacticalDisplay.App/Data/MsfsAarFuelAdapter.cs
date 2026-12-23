@@ -9,10 +9,14 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
     private const string LogSource = "MSFS-AAR";
     public const int SupportedProtocolVersion = 1;
     private const string ClientVersion = "0.16.0";
+    // Bridges up to this version write a tank that is already full as empty when fuel is added.
+    private static readonly Version LastBridgeThatEmptiesFullTanks = new(1, 1, 9);
     private static readonly TimeSpan FuelFreshness = TimeSpan.FromSeconds(5);
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     private readonly object _gate = new();
     private readonly SemaphoreSlim _fuelMutationGate = new(1, 1);
+    private readonly FuelBurnEstimator _burn = new(timeProvider ?? TimeProvider.System);
+    private volatile bool _writingFuel;
     private AarBridgeRuntimeState _runtimeState = AarBridgeRuntimeState.InstalledNotRunning;
     private AarBridgeFuelState? _fuelState;
     private string? _bridgeVersion;
@@ -54,6 +58,7 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
             _preferredWriteMethod = null;
             _writeProfileSignature = null;
         }
+        _burn.Restart(forgetEstimate: true);
         SetRuntime(AarBridgeRuntimeState.Connecting, null);
         DataSourceDebugLog.Info(LogSource, $"MSFS AAR bridge connection attempt started | VTSD={ClientVersion} protocol={SupportedProtocolVersion}");
         try
@@ -139,7 +144,12 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
     {
         await _fuelMutationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try { return await ApplyFuelDeltaCoreAsync(deltaKg, cancellationToken).ConfigureAwait(false); }
-        finally { _fuelMutationGate.Release(); }
+        finally
+        {
+            _writingFuel = false;
+            _burn.Restart();
+            _fuelMutationGate.Release();
+        }
     }
 
     private async Task<AarFuelApplyResult> ApplyFuelDeltaCoreAsync(double deltaKg, CancellationToken cancellationToken)
@@ -176,6 +186,8 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
             {
                 if (!string.Equals(_writeProfileSignature, profileSignature, StringComparison.Ordinal))
                 {
+                    // The first write has no earlier aircraft to compare with, so its burn estimate stays valid.
+                    if (_writeProfileSignature is not null) _burn.Restart(forgetEstimate: true);
                     _preferredWriteMethod = null;
                     _writeProfileSignature = profileSignature;
                 }
@@ -192,15 +204,33 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
                 UpdateWriteMethods(baselineResponse.Diagnostics);
                 var attemptBefore = baselineResponse.FuelState is { } baseline && IsValid(baseline) ? baseline : before;
                 UpdateFuelState(attemptBefore);
+                if (deltaKg > 0 && EmptiesFullTanks(BridgeVersion) && attemptBefore.Tanks.FirstOrDefault(IsFull) is { } fullTank)
+                {
+                    lastError = $"Tank {fullTank.TankId} is full. MSFS AAR Bridge {BridgeVersion ?? "(unknown version)"} would empty it, so no fuel was added. Use Dry Hookup, or fly until no tank is full.";
+                    DataSourceDebugLog.Warn(LogSource, $"Fuel mutation rejected | requestedKg={deltaKg:0.00} reason=full tank with an affected bridge tank={fullTank.TankId}");
+                    return new AarFuelApplyResult(deltaKg, 0, AarFuelApplyStatus.Failed, lastError);
+                }
                 DataSourceDebugLog.Important(LogSource, $"Fuel write strategy | method={method} requestedKg={deltaKg:0.00} beforeKg={attemptBefore.CurrentFuelKg:0.00}");
                 var movementToleranceKg = Math.Max(0.01, Math.Min(0.25, Math.Abs(deltaKg) * 0.001));
                 var requestToleranceKg = Math.Max(0.01, Math.Min(0.25, Math.Abs(deltaKg) * 0.001));
                 var stableToleranceKg = Math.Max(0.05, Math.Min(3, Math.Abs(deltaKg) * 0.01));
                 AarBridgeResponse response;
                 var requestError = (string?)null;
+                var isAircraftNativeMethod = string.Equals(method, "a32nx-native", StringComparison.Ordinal);
+                var burnKgPerSecond = _burn.CurrentKgPerSecond;
+                var baselineTimestamp = _clock.GetTimestamp();
+                // The change caused by the write alone, and how far a changing engine setting can move that result.
+                (double AppliedKg, double UncertaintyKg) Measure(AarBridgeFuelState state, long timestamp)
+                {
+                    var burnedKg = (burnKgPerSecond ?? 0) * _clock.GetElapsedTime(baselineTimestamp, timestamp).TotalSeconds;
+                    return (state.CurrentFuelKg - attemptBefore.CurrentFuelKg + burnedKg, Math.Min(2, burnedKg * 0.25));
+                }
+                double MovementTolerance(double uncertaintyKg) => Math.Max(movementToleranceKg, Math.Min(uncertaintyKg, Math.Abs(deltaKg) * 0.5));
+                _writingFuel = true;
                 try
                 {
-                    response = await SendAsync("APPLY_FUEL_DELTA", cancellationToken, deltaKg,
+                    // From here on fuel may have moved. Cancelling must not lose the result, so only the bridge timeout ends these requests.
+                    response = await SendAsync("APPLY_FUEL_DELTA", CancellationToken.None, deltaKg,
                         allowFailedResponse: true, writeMethod: method).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -220,41 +250,53 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
                 AarBridgeFuelState? lastObservedState = response.FuelState is { } responseState && IsValid(responseState)
                     ? responseState
                     : null;
+                var lastObservedTimestamp = _clock.GetTimestamp();
+                var previousTimestamp = lastObservedTimestamp;
                 var possibleMutationObserved = lastObservedState is not null &&
-                    Math.Abs(lastObservedState.CurrentFuelKg - attemptBefore.CurrentFuelKg) >= movementToleranceKg;
-                var isAircraftNativeMethod = string.Equals(method, "a32nx-native", StringComparison.Ordinal);
+                    Math.Abs(Measure(lastObservedState, lastObservedTimestamp).AppliedKg) >= movementToleranceKg;
                 var sampleCount = isAircraftNativeMethod ? 30 : method == preferredMethod ? 2 : 3;
                 for (var sample = 0; sample < sampleCount; sample++)
                 {
                     await Task.Delay(isAircraftNativeMethod
                         ? TimeSpan.FromMilliseconds(500)
-                        : sample == 0 ? TimeSpan.FromMilliseconds(450) : TimeSpan.FromMilliseconds(650), _clock, cancellationToken).ConfigureAwait(false);
-                    var stateResponse = await SendAsync("GET_FUEL_STATE", cancellationToken).ConfigureAwait(false);
+                        : sample == 0 ? TimeSpan.FromMilliseconds(450) : TimeSpan.FromMilliseconds(650), _clock, CancellationToken.None).ConfigureAwait(false);
+                    var stateResponse = await SendAsync("GET_FUEL_STATE", CancellationToken.None).ConfigureAwait(false);
                     UpdateWriteMethods(stateResponse.Diagnostics);
                     if (stateResponse.FuelState is not { } current || !IsValid(current)) continue;
                     UpdateFuelState(current);
-                    var applied = current.CurrentFuelKg - attemptBefore.CurrentFuelKg;
-                    possibleMutationObserved |= Math.Abs(applied) >= movementToleranceKg;
-                    var directionMatches = Math.Abs(applied) >= movementToleranceKg && Math.Sign(applied) == Math.Sign(deltaKg);
-                    var withinRequest = Math.Abs(applied) <= Math.Abs(deltaKg) + requestToleranceKg;
-                    var stable = previousSample is not null && Math.Abs(current.CurrentFuelKg - previousSample.CurrentFuelKg) <= stableToleranceKg;
-                    DataSourceDebugLog.Debug(LogSource, $"Fuel write verification | method={method} sample={sample + 1} beforeKg={attemptBefore.CurrentFuelKg:0.00} readKg={current.CurrentFuelKg:0.00} appliedKg={applied:0.00} direction={directionMatches} stable={stable}");
+                    var currentTimestamp = _clock.GetTimestamp();
+                    // Without an earlier estimate the slope between the first two samples is the best one available.
+                    // An aircraft that fuels gradually moves on its own, so its slope says nothing about the engines.
+                    if (burnKgPerSecond is null && !isAircraftNativeMethod && previousSample is not null)
+                        burnKgPerSecond = FuelBurnEstimator.ToBurnRate(previousSample.CurrentFuelKg - current.CurrentFuelKg,
+                            _clock.GetElapsedTime(previousTimestamp, currentTimestamp));
+                    var (applied, uncertaintyKg) = Measure(current, currentTimestamp);
+                    possibleMutationObserved |= Math.Abs(applied) >= MovementTolerance(uncertaintyKg);
+                    var directionMatches = Math.Abs(applied) >= MovementTolerance(uncertaintyKg) && Math.Sign(applied) == Math.Sign(deltaKg);
+                    var withinRequest = Math.Abs(applied) <= Math.Abs(deltaKg) + requestToleranceKg + uncertaintyKg;
+                    var stable = previousSample is not null &&
+                        Math.Abs(applied - Measure(previousSample, previousTimestamp).AppliedKg) <= stableToleranceKg + uncertaintyKg;
+                    DataSourceDebugLog.Debug(LogSource, $"Fuel write verification | method={method} sample={sample + 1} beforeKg={attemptBefore.CurrentFuelKg:0.00} readKg={current.CurrentFuelKg:0.00} appliedKg={applied:0.00} burnKgPerSecond={burnKgPerSecond ?? 0:0.000} direction={directionMatches} stable={stable}");
                     previousSample = current;
+                    previousTimestamp = currentTimestamp;
                     lastObservedState = current;
+                    lastObservedTimestamp = currentTimestamp;
                     verifiedState = directionMatches && withinRequest && stable ? current : null;
                     if (verifiedState is not null) break;
+                    // Gradual fuelling continues for up to 15 seconds; a cancelled transfer stops it and reports what was added so far.
+                    if (isAircraftNativeMethod && cancellationToken.IsCancellationRequested) break;
                 }
 
-                if (isAircraftNativeMethod) await FinishFuelOperationAsync(cancellationToken).ConfigureAwait(false);
+                if (isAircraftNativeMethod) await FinishFuelOperationAsync().ConfigureAwait(false);
                 if (verifiedState is null)
                 {
                     lastError = $"{method}: the simulator did not retain a stable change in the requested direction.";
                     DataSourceDebugLog.Warn(LogSource, $"Fuel write strategy not retained | method={method}");
                     if (possibleMutationObserved && lastObservedState is not null)
                     {
-                        var observedDelta = lastObservedState.CurrentFuelKg - attemptBefore.CurrentFuelKg;
-                        var directionMatches = Math.Abs(observedDelta) >= movementToleranceKg && Math.Sign(observedDelta) == Math.Sign(deltaKg);
-                        var withinRequest = Math.Abs(observedDelta) <= Math.Abs(deltaKg) + requestToleranceKg;
+                        var (observedDelta, uncertaintyKg) = Measure(lastObservedState, lastObservedTimestamp);
+                        var directionMatches = Math.Abs(observedDelta) >= MovementTolerance(uncertaintyKg) && Math.Sign(observedDelta) == Math.Sign(deltaKg);
+                        var withinRequest = Math.Abs(observedDelta) <= Math.Abs(deltaKg) + requestToleranceKg + uncertaintyKg;
                         var reconciledStatus = directionMatches && withinRequest ? AarFuelApplyStatus.Partial : AarFuelApplyStatus.Failed;
                         var error = $"{method} changed fuel, but the result did not settle to a verified value; no fallback write was attempted.";
                         DataSourceDebugLog.Warn(LogSource, $"Fuel write strategy reconciled without retry | method={method} observedKg={observedDelta:0.00} status={reconciledStatus}");
@@ -264,10 +306,13 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
                     continue;
                 }
 
-                var actual = verifiedState.CurrentFuelKg - attemptBefore.CurrentFuelKg;
+                var (measuredKg, measurementUncertaintyKg) = Measure(verifiedState, lastObservedTimestamp);
                 lock (_gate) _preferredWriteMethod = method;
-                var status = Math.Abs(actual - deltaKg) <= requestToleranceKg ? AarFuelApplyStatus.Success : AarFuelApplyStatus.Partial;
-                var mutationMessage = $"Fuel mutation verified | method={method} beforeKg={attemptBefore.CurrentFuelKg:0.00} afterKg={verifiedState.CurrentFuelKg:0.00} requestedKg={deltaKg:0.00} appliedKg={actual:0.00} status={status}";
+                var status = Math.Abs(measuredKg - deltaKg) <= requestToleranceKg + measurementUncertaintyKg ? AarFuelApplyStatus.Success : AarFuelApplyStatus.Partial;
+                // A difference within the burn uncertainty is measurement noise. Both aircraft must report the same transferred
+                // mass, so the confirmed amount is the requested one. Without fuel burn the read-back is reported as it is.
+                var actual = status == AarFuelApplyStatus.Success && measurementUncertaintyKg > 0 ? deltaKg : measuredKg;
+                var mutationMessage = $"Fuel mutation verified | method={method} beforeKg={attemptBefore.CurrentFuelKg:0.00} afterKg={verifiedState.CurrentFuelKg:0.00} requestedKg={deltaKg:0.00} appliedKg={actual:0.00} measuredKg={measuredKg:0.00} burnKgPerSecond={burnKgPerSecond ?? 0:0.000} status={status}";
                 if (status == AarFuelApplyStatus.Success) DataSourceDebugLog.Important(LogSource, mutationMessage);
                 else DataSourceDebugLog.Warn(LogSource, mutationMessage);
                 LogFuelState(verifiedState, logTanks: true);
@@ -279,12 +324,12 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            await FinishFuelOperationAsync(CancellationToken.None).ConfigureAwait(false);
+            await FinishFuelOperationAsync().ConfigureAwait(false);
             throw;
         }
         catch (Exception ex)
         {
-            await FinishFuelOperationAsync(CancellationToken.None).ConfigureAwait(false);
+            await FinishFuelOperationAsync().ConfigureAwait(false);
             DataSourceDebugLog.Error(LogSource, $"Fuel mutation failed | requestedKg={deltaKg:0.00} beforeKg={before.CurrentFuelKg:0.00} afterKg=unknown appliedKg=unknown", ex);
             return new AarFuelApplyResult(deltaKg, 0, AarFuelApplyStatus.Failed, ex.Message);
         }
@@ -300,7 +345,7 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
         SetRuntime(AarBridgeRuntimeState.InstalledNotRunning, "Bridge installed. Restart Microsoft Flight Simulator to activate it.");
     }
 
-    private async Task FinishFuelOperationAsync(CancellationToken cancellationToken)
+    private async Task FinishFuelOperationAsync()
     {
         try { await SendAsync("FINISH_FUEL_OPERATION", CancellationToken.None, allowFailedResponse: true).ConfigureAwait(false); }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -342,6 +387,7 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
     private void UpdateFuelState(AarBridgeFuelState state)
     {
         lock (_gate) _fuelState = state;
+        if (!_writingFuel && IsValid(state)) _burn.AddReading(state.CurrentFuelKg);
         if (IsValid(state) && state.SampledAtUtc != default)
             FuelSampled?.Invoke(this, new AarFuelReading(state.CurrentFuelKg, state.CapacityKg, state.SampledAtUtc));
     }
@@ -399,6 +445,12 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
         }
         if (changed) RuntimeStateChanged?.Invoke(this, state);
     }
+
+    private static bool EmptiesFullTanks(string? bridgeVersion) =>
+        !Version.TryParse(bridgeVersion, out var version) || version <= LastBridgeThatEmptiesFullTanks;
+
+    // Wider than the bridge's own limit, because the simulator rounds quantities and fuel keeps moving between tanks.
+    private static bool IsFull(AarBridgeFuelTank tank) => tank.CapacityKg > 0 && tank.CapacityKg - tank.CurrentKg <= 0.05;
 
     private static bool IsValid(AarBridgeFuelState state) =>
         double.IsFinite(state.CurrentFuelKg) && double.IsFinite(state.CapacityKg) &&

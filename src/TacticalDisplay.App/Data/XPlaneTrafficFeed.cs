@@ -10,6 +10,7 @@ public sealed class XPlaneTrafficFeed : ITrafficDataFeed
     private const string LogSource = "XPlane";
     private readonly TacticalDisplaySettings _settings;
     private readonly TimeSpan _reconnectDelay = TimeSpan.FromSeconds(3);
+    private readonly GroundTrackEstimator _groundTrack = new();
     private CancellationTokenSource? _loopCts;
     private Task? _loopTask;
     private bool _isRunning;
@@ -134,14 +135,17 @@ public sealed class XPlaneTrafficFeed : ITrafficDataFeed
             "ownship-sample",
             TimeSpan.FromSeconds(2),
             () => $"Ownship sample | lat={snapshot.Location.Latitude.DecimalDegrees:F5} lon={snapshot.Location.Longitude.DecimalDegrees:F5} altFt={snapshot.Altitude.Feet:F0} hdg={NormalizeDegrees(snapshot.HeadingDegreesTrue):F1} iasKt={snapshot.IndicatedAirspeedKnots:F0}");
+        var (groundSpeedKt, trackDeg) = _groundTrack.Add(
+            snapshot.Location.Latitude.DecimalDegrees, snapshot.Location.Longitude.DecimalDegrees, now);
         return new OwnshipState(
             "OWN",
             snapshot.Location.Latitude.DecimalDegrees,
             snapshot.Location.Longitude.DecimalDegrees,
             snapshot.Altitude.Feet,
             NormalizeDegrees(snapshot.HeadingDegreesTrue),
-            snapshot.IndicatedAirspeedKnots,
-            now);
+            groundSpeedKt,
+            now,
+            GroundTrackDeg: trackDeg);
     }
 
     private void RefreshTrafficIfDue(DateTimeOffset now)

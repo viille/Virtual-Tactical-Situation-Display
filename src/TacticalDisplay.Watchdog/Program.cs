@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using TacticalDisplay.Watchdog;
 using VirtualTacticalSituationDisplay;
 
 const string watchdogEnvironmentVariable = "TACTICALDISPLAY_WATCHDOG_ACTIVE";
@@ -25,21 +26,28 @@ try
 
     WaitForProcessExit(parentProcessId);
 
-    using var appProcess = StartApp(appExePath, args.Skip(2));
-    if (appProcess is null)
+    var restartPolicy = new CrashRestartPolicy();
+    while (true)
     {
-        WriteCrashLog($"Failed to start watched app | app={appExePath}");
-        return 5;
-    }
+        using var appProcess = StartApp(appExePath, args.Skip(2));
+        if (appProcess is null)
+        {
+            WriteCrashLog($"Failed to start watched app | app={appExePath}");
+            return 5;
+        }
 
-    appProcess.WaitForExit();
-    if (appProcess.ExitCode != 0)
-    {
+        appProcess.WaitForExit();
+        var exitCode = appProcess.ExitCode;
+        if (exitCode == 0) return 0;
+
+        var restart = restartPolicy.ShouldRestart(exitCode, DateTimeOffset.UtcNow);
         WriteCrashLog(
-            $"Watched app exited unexpectedly | app={appExePath} pid={appProcess.Id} exitCode={appProcess.ExitCode} exitTime={appProcess.ExitTime:yyyy-MM-dd HH:mm:ss.fff zzz}");
-    }
+            $"Watched app exited unexpectedly | app={appExePath} pid={appProcess.Id} exitCode={exitCode} exitTime={appProcess.ExitTime:yyyy-MM-dd HH:mm:ss.fff zzz} restarting={restart}");
+        if (!restart) return exitCode;
 
-    return appProcess.ExitCode;
+        // Let Windows finish the crash dump and release the web display port.
+        Thread.Sleep(TimeSpan.FromSeconds(2));
+    }
 }
 catch (Exception ex)
 {

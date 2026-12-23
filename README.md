@@ -2,7 +2,7 @@
 
 # Virtual Tactical Situation Display
 
-Virtual Tactical Situation Display (VTSD) is a Windows app that shows a simple tactical air picture around your own simulator aircraft.
+Virtual Tactical Situation Display (VTSD) is a Windows app that shows a simple tactical air picture around your own simulator aircraft. It is the official tactical display of vFiAF, and anyone can use it.
 
 **Simulator use only. Not for real-world aviation, air traffic control, or operational decision-making.**
 
@@ -34,13 +34,13 @@ SimConnect is bundled for Microsoft Flight Simulator. X-Plane 12 uses its local 
 1. Download and extract the latest VTSD release.
 2. Start `TacticalDisplay.App.exe`.
 3. Use `Demo` first to check that the display works.
-4. Open `SET`.
+4. Open the settings with the gear in the top right corner.
 5. Select `MSFS`, `XPlane 12`, or `Xplane Legacy (XPUIPC)`.
 6. Click `Apply Source`.
 
 ## VTSD Cloud
 
-Open `SET` > `VTSD Cloud` to sign in with VATSIM.
+Open the settings > `VTSD Cloud` to sign in with VATSIM.
 
 Cloud can sync authorized collections, redeem share codes, cache content for offline use, and show synced kneepad pages or map features in VTSD.
 
@@ -48,29 +48,51 @@ Cloud can sync authorized collections, redeem share codes, cache content for off
 
 Press `?` in the display for the in-app guide to setup, scope controls, traffic labels, TacticalLink and AAR, kneepad, tablet display, and settings.
 
-- `RNG +` / `RNG -`: change range
-- `N/HDG`: switch north-up / heading-up
-- `MAP`: show or hide the map
-- `DCLR`: reduce clutter
-- `TRAIL`: show or hide trails
-- `BE`: show or hide bullseye
-- `LARA`: show or hide active V-LARA airspace
-- `AREA`: show or hide controlled airspace map style
-- `INT`: select or clear an intercept target
-- `LBL`: cycle label detail
-- `KNEE`: show or hide kneepad
-- `WEB`: show or hide tablet web display
-- `TAC`: open TacticalLink; Connect starts location sharing and Disconnect stops it
-- `SET`: show or hide settings
-- `PIN`: keep the window on top
+The tablet has the same buttons in the same places, without `TAC`, `WEB`, settings, and pin, which belong to the computer.
 
-Click a target to cycle its affiliation. Right click a target or label to rename it. Drag a label to move it. Middle click a target or label to hide or show that label.
+**Left: range and traffic**
+- `RNG` + and −: see farther or closer
+- `TGT` + and −: larger or smaller target symbols
+- `LBL`: change how much is shown next to each target
+- `TRAIL`: show or hide trails
+- `DCLR`: show only the nearest traffic
+- `INT`: select or clear an intercept target
+
+**Right: what the map shows**
+- `MAP`: standard map (`STD`), tactical map with controlled airspace (`TAC`), or no map (`OFF`)
+- `LARA`: reserved military airspace from V-LARA. Active reservations are filled in yellow, and upcoming ones have a dashed yellow outline
+- `ATC`: open VATSIM ATC and its frequencies
+- `BE`: bullseye
+
+**Top: how it looks**
+- `N/HDG`: north up or your heading up
+- `MAP` + and −: brightness of the map, down to hidden
+- `LBL` + and −: background of the labels
+
+**Bottom: windows**
+- `KNEE`: kneepad
+- `TAC`: TacticalLink and refueling; Connect starts location sharing and Disconnect stops it
+- `WEB`: start or stop the tablet display
+
+**Top right corner**
+- Pin: keep the window on top
+- Gear: settings
+- `?`: help
+- Minimize, fullscreen, and close, in the usual Windows order
+
+Click a target to cycle its affiliation. Right click a target or label to correct its callsign or to give it a name of your own. A name such as `HAWK 1-4` means that the flight is known, but not which member the aircraft is. Drag a label to move it. Middle click a target or label to hide or show that label.
 
 TacticalLink is opt-in. VTSD Cloud sign-in alone does not connect or share location. TacticalLink uses the active VATSIM callsign to identify a connected simulator participant and sends direct simulator telemetry only to nearby TacticalLink peers. It is a simulator feature and is not a public tracking service.
 
+## VATSIM ATC
+
+`ATC` colors the sectors and airports that have open VATSIM ATC in blue on the map. A column beside the scope lists the frequencies: UNICOM first, then the sector you are in, the airports in range from the nearest, and the other sectors. Click its header to fold it. Sectors are found from the controller's callsign, so the drawn area can differ from the one the controller really covers. Altitude limits are not shown, and positions without a known location are listed under `Settings`.
+
+Sector boundaries come from the [VAT-Spy Data Project](https://github.com/vatsimnetwork/vatspy-data-project), licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
 ## Tablet Display
 
-Turn on `WEB`, then open the `Web: http://...:8787/` address shown in the app footer from a tablet or another device on the same local network.
+Turn on `WEB`, then open the `Web: http://...:8787/` address shown in the app footer from a tablet or another device on the same local network. The tablet asks once for a code, which VTSD shows under `Settings > Online`. A browser on the same computer needs no code when it is opened through `localhost`.
 
 If the tablet cannot connect, allow VTSD through Windows Firewall for private networks and check that both devices are on the same network.
 
@@ -82,7 +104,7 @@ Kneepad pages can contain mission text, imported images, URL pages, and synced V
 
 ## Hotkeys
 
-Open `SET` > `Hotkeys` > `Configure Hotkeys` to change keyboard and XInput gamepad bindings.
+Open the settings > `Hotkeys` > `Configure Hotkeys` to change keyboard and XInput gamepad bindings.
 
 Common default keyboard bindings:
 
@@ -100,7 +122,75 @@ For X-Plane 12, check that the local Web API is available at `http://localhost:8
 
 If the map says `Map unavailable`, install or repair Microsoft Edge WebView2 Runtime.
 
-Debug logs are written to `%APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log` when Debug is enabled in settings.
+Debug logs are written to `%APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log` when Debug is enabled in settings. Debug turns itself off after 30 minutes.
+
+## Roadmap
+
+The goal is one tool for vFiAF and other groups that fly together. VTSD works alongside the tools that are already in use: a planning dashboard with PDF briefings, JoinFS for shared traffic, and Tacview for the debrief. This is the current plan. It has no fixed dates, and the order can change. Finished changes are listed in the [changelog](CHANGELOG.md).
+
+### 0.16.4: reliability
+
+- [x] show open VATSIM sectors and their frequencies on the scope and tablet
+- [x] ship MSFS AAR Bridge 1.1.10, which no longer empties full tanks when fuel is added
+- [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway
+- [ ] test updates, recovery after crashes, the tablet, and long flights on Windows
+
+### 0.17: air-to-air refueling, briefings, and an easier start
+
+In planned order:
+
+- [ ] open a briefing PDF in the kneepad, on the desktop and the tablet
+- [ ] smoother refueling for both crews: `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling
+- [ ] tanker view on the scope and tablet: the receiver's position and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAKAWAY` always in the same place
+- [ ] receiver guidance on the scope and tablet: distance, lateral and vertical offset, closure rate, and contact state
+- [ ] rendezvous help for both: heading and time to the selected tanker, and for the tanker the distance and arrival time of each receiver
+- [ ] tanker track on the map, shared with the receivers, with altitude, speed, and time to the next turn
+- [ ] sounds for a new request, contact, disconnect, breakaway, and completed transfer
+- [ ] separate contact areas for boom and drogue refueling, by aircraft type
+- [ ] bingo fuel: when to leave for the selected airport or tanker
+- [ ] your own colors for active reservations, upcoming reservations, and open ATC, with a button that brings the defaults back; red stays the same for everyone
+- [ ] practice mode with a simulated tanker or receiver, for training either role without another pilot
+- [ ] first-start guide in three steps: simulator, sign-in, and connection test
+- [ ] ready-for-flight list: simulator, VATSIM callsign, TacticalLink, AAR bridge, and tablet, each with a link to the fix
+- [ ] push numbers for the open ATC frequencies around the aircraft on TacticalLink, anywhere in the world, given out by the server so that everyone in the group has the same ones and a flight can call "push 4" instead of a frequency; ATIS is listed without a number
+- [ ] basic mode with only the most important buttons
+
+### 0.18: shared tactical picture
+
+- [ ] groups that are joined with a code, so that shared data stays inside the group
+- [ ] shared target classifications, bullseye, marked points, and intercept assignments
+- [ ] flight overview: distance, altitude, fuel, and state of every member
+- [ ] grouping of close targets into one symbol with count and altitude
+- [ ] picture call: the situation as one line to read on the radio or hear as speech
+
+### 0.19: from plan to debrief
+
+- [ ] pick coordinates, times, and frequencies from the briefing, and draw them on the scope after the pilot has checked them
+- [ ] share the mission points with the group
+- [ ] save the flight as a Tacview file, with callsigns, target classifications, and refueling events
+- [ ] controller view without an own aircraft
+
+### Under the hood
+
+- [ ] record simulator data from real flights and replay it in automated tests
+- [ ] move the tablet page into its own files and test it in a browser on every change
+- [ ] alert the maintainers when the TacticalLink server stops responding
+
+### Later
+
+These are not planned for a specific version:
+
+- refueling several receivers from one tanker at the same time
+- hose physics and manual boom control
+- CAP and refueling tracks, and speed for a time on target
+- alerts for target distance and reserved airspace
+- wind and METAR for the selected airport
+- settings profiles by aircraft role
+- a different range on the tablet than on the desktop
+- Stream Deck support
+- an open interface for add-ons
+
+Ideas and bug reports are welcome in [GitHub issues](https://github.com/viille/Virtual-Tactical-Situation-Display/issues).
 
 ## License
 
