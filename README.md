@@ -111,7 +111,7 @@ Debug logs are written to `%APPDATA%\VirtualTacticalSituationDisplay\logs\debug.
 
 ## Roadmap
 
-The goal is one tool for vFiAF and other groups that fly together. VTSD works alongside the tools that are already in use: a planning dashboard that files flight plans to VATSIM, JoinFS for shared traffic, and Tacview for the debrief. This is the current plan. It has no fixed dates, and the order can change. Finished changes are listed in the [changelog](CHANGELOG.md).
+The goal is one tool for vFiAF and other groups that fly together. VTSD works alongside the tools that are already in use: a planning dashboard with PDF briefings, JoinFS for shared traffic, and Tacview for the debrief. This is the current plan. It has no fixed dates, and the order can change. Finished changes are listed in the [changelog](CHANGELOG.md).
 
 ### 0.16.4: reliability
 
@@ -120,10 +120,11 @@ The goal is one tool for vFiAF and other groups that fly together. VTSD works al
 - [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway
 - [ ] test updates, recovery after crashes, the tablet, and long flights on Windows
 
-### 0.17: air-to-air refueling
+### 0.17: air-to-air refueling and briefings
 
 In planned order:
 
+- [ ] open a briefing PDF in the kneepad, on the desktop and the tablet
 - [ ] receiver guidance on the scope and tablet: distance, lateral and vertical offset, closure rate, and contact state
 - [ ] rendezvous help: heading and time to the selected tanker
 - [ ] sounds for contact, disconnect, breakaway, and completed transfer
@@ -141,8 +142,8 @@ In planned order:
 
 ### 0.19: from plan to debrief
 
-- [ ] read your own flight plan from VATSIM and draw its route on the scope and tablet
-- [ ] mission points and times that are shared with the group
+- [ ] pick coordinates, times, and frequencies from the briefing, and draw them on the scope after the pilot has checked them
+- [ ] share the mission points with the group
 - [ ] save the flight as a Tacview file, with callsigns, target classifications, and refueling events
 - [ ] controller view without an own aircraft
 
