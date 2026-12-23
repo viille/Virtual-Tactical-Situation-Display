@@ -34,13 +34,13 @@ SimConnect is bundled for Microsoft Flight Simulator. X-Plane 12 uses its local 
 1. Download and extract the latest VTSD release.
 2. Start `TacticalDisplay.App.exe`.
 3. Use `Demo` first to check that the display works.
-4. Open `SET`.
+4. Open the settings with the gear in the top right corner.
 5. Select `MSFS`, `XPlane 12`, or `Xplane Legacy (XPUIPC)`.
 6. Click `Apply Source`.
 
 ## VTSD Cloud
 
-Open `SET` > `VTSD Cloud` to sign in with VATSIM.
+Open the settings > `VTSD Cloud` to sign in with VATSIM.
 
 Cloud can sync authorized collections, redeem share codes, cache content for offline use, and show synced kneepad pages or map features in VTSD.
 
@@ -48,7 +48,7 @@ Cloud can sync authorized collections, redeem share codes, cache content for off
 
 Press `?` in the display for the in-app guide to setup, scope controls, traffic labels, TacticalLink and AAR, kneepad, tablet display, and settings.
 
-The tablet has the same buttons in the same places, without `TAC`, `WEB`, `SET`, and `PIN`, which belong to the computer.
+The tablet has the same buttons in the same places, without `TAC`, `WEB`, settings, and pin, which belong to the computer.
 
 **Left: range and traffic**
 - `RNG` + and −: see farther or closer
@@ -73,12 +73,12 @@ The tablet has the same buttons in the same places, without `TAC`, `WEB`, `SET`,
 - `KNEE`: kneepad
 - `TAC`: TacticalLink and refueling; Connect starts location sharing and Disconnect stops it
 - `WEB`: start or stop the tablet display
-- `PIN`: keep the window on top
 
 **Top right corner**
-- `SET`: settings
-- `FULL`: fullscreen
+- Pin: keep the window on top
+- Gear: settings
 - `?`: help
+- Minimize, fullscreen, and close, in the usual Windows order
 
 Click a target to cycle its affiliation. Right click a target or label to correct its callsign or to give it a name of your own. A name such as `HAWK 1-4` means that the flight is known, but not which member the aircraft is. Drag a label to move it. Middle click a target or label to hide or show that label.
 
@@ -104,7 +104,7 @@ Kneepad pages can contain mission text, imported images, URL pages, and synced V
 
 ## Hotkeys
 
-Open `SET` > `Hotkeys` > `Configure Hotkeys` to change keyboard and XInput gamepad bindings.
+Open the settings > `Hotkeys` > `Configure Hotkeys` to change keyboard and XInput gamepad bindings.
 
 Common default keyboard bindings:
 

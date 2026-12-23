@@ -1367,7 +1367,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       </div>
     </div>
     <div class="fullscreen-controls">
-      <button type="button" id="fullscreenBtn">FULL</button>
+      <button type="button" id="fullscreenBtn" title="Fullscreen" aria-label="Fullscreen"></button>
     </div>
     <div class="left-controls">
       <div class="side-tick"></div>
@@ -1721,7 +1721,11 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
     function updateFullscreenButton() {
       fullscreenBtn.classList.toggle('active', !!document.fullscreenElement);
-      fullscreenBtn.textContent = document.fullscreenElement ? 'EXIT' : 'FULL';
+      // The same square and overlapping squares as on the desktop window buttons.
+      fullscreenBtn.innerHTML = '<svg viewBox="0 0 12 12" width="13" height="13" fill="none" stroke="currentColor" aria-hidden="true">'
+        + (document.fullscreenElement ? '<path d="M1.5 3.5h7v7h-7zM3.5 3.5v-2h7v7h-2"/>' : '<path d="M1.5 1.5h9v9h-9z"/>') + '</svg>';
+      fullscreenBtn.title = document.fullscreenElement ? 'Leave fullscreen' : 'Fullscreen';
+      fullscreenBtn.setAttribute('aria-label', fullscreenBtn.title);
     }
 
     async function sendCommand(command) {

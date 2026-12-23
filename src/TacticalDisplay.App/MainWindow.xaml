@@ -115,16 +115,17 @@
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="#D9F2EC" />
         </Style>
+        <!-- The window buttons use the symbol font of Windows. -->
         <Style x:Key="MfdWindowButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="26" />
+            <Setter Property="Width" Value="28" />
             <Setter Property="Height" Value="22" />
             <Setter Property="Margin" Value="1" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
             <Setter Property="FontSize" Value="11" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontWeight" Value="Normal" />
             <Setter Property="Foreground" Value="#D9F2EC" />
             <Setter Property="Background" Value="#24343E" />
             <Setter Property="BorderBrush" Value="#5F747F" />
@@ -188,12 +189,13 @@
             </Setter>
         </Style>
         <Style x:Key="MfdWindowToggleButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource MfdToggleButtonStyle}">
-            <Setter Property="Width" Value="40" />
+            <Setter Property="Width" Value="28" />
             <Setter Property="MinWidth" Value="0" />
             <Setter Property="Height" Value="22" />
             <Setter Property="Margin" Value="1" />
             <Setter Property="Padding" Value="0" />
-            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+            <Setter Property="FontWeight" Value="Normal" />
             <Setter Property="Background" Value="#24343E" />
             <Setter Property="BorderBrush" Value="#5F747F" />
         </Style>
@@ -266,40 +268,52 @@
                                 Orientation="Horizontal"
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Center">
-                        <ToggleButton Content="SET"
+                        <ToggleButton Content="&#xE718;"
+                                      ToolTip="Pin: keep the window on top of other windows"
+                                      AutomationProperties.Name="Pin"
+                                      Command="{Binding ToggleAlwaysOnTopCommand}"
+                                      IsChecked="{Binding IsAlwaysOnTop, Mode=OneWay}"
+                                      WindowChrome.IsHitTestVisibleInChrome="True"
+                                      Style="{StaticResource MfdWindowToggleButtonStyle}" />
+                        <ToggleButton Content="&#xE713;"
                                       ToolTip="Settings"
+                                      AutomationProperties.Name="Settings"
                                       Command="{Binding ToggleSettingsCommand}"
                                       IsChecked="{Binding ShowSettings, Mode=OneWay}"
                                       WindowChrome.IsHitTestVisibleInChrome="True"
                                       Style="{StaticResource MfdWindowToggleButtonStyle}" />
-                        <Button x:Name="ExitFullscreenButton"
-                                Content="EXIT"
-                                ToolTip="Leave fullscreen (Esc)"
-                                Width="46"
-                                Visibility="Collapsed"
-                                Click="OnExitFullscreenButtonClick"
+                        <Button Content="&#xE897;"
+                                ToolTip="Help: symbols, colors, and controls"
+                                AutomationProperties.Name="Help"
+                                Click="OnHelpButtonClick"
+                                WindowChrome.IsHitTestVisibleInChrome="True"
+                                Style="{StaticResource MfdWindowButtonStyle}" />
+                        <Border Width="8" />
+                        <Button Content="&#xE921;"
+                                ToolTip="Minimize"
+                                AutomationProperties.Name="Minimize"
+                                Click="OnMinimizeButtonClick"
                                 WindowChrome.IsHitTestVisibleInChrome="True"
                                 Style="{StaticResource MfdWindowButtonStyle}" />
                         <Button x:Name="FullscreenButton"
-                                Content="FULL"
+                                Content="&#xE922;"
                                 ToolTip="Fullscreen"
-                                Width="46"
+                                AutomationProperties.Name="Fullscreen"
                                 Visibility="Visible"
                                 Click="OnFullscreenButtonClick"
                                 WindowChrome.IsHitTestVisibleInChrome="True"
                                 Style="{StaticResource MfdWindowButtonStyle}" />
-                        <Button Content="?"
-                                ToolTip="Help: symbols, colors, and controls"
-                                Click="OnHelpButtonClick"
+                        <Button x:Name="ExitFullscreenButton"
+                                Content="&#xE923;"
+                                ToolTip="Leave fullscreen (Esc)"
+                                AutomationProperties.Name="Leave fullscreen"
+                                Visibility="Collapsed"
+                                Click="OnExitFullscreenButtonClick"
                                 WindowChrome.IsHitTestVisibleInChrome="True"
                                 Style="{StaticResource MfdWindowButtonStyle}" />
-                        <Button Content="-"
-                                ToolTip="Minimize"
-                                Click="OnMinimizeButtonClick"
-                                WindowChrome.IsHitTestVisibleInChrome="True"
-                                Style="{StaticResource MfdWindowButtonStyle}" />
-                        <Button Content="X"
+                        <Button Content="&#xE8BB;"
                                 ToolTip="Close VTSD"
+                                AutomationProperties.Name="Close"
                                 Click="OnCloseButtonClick"
                                 WindowChrome.IsHitTestVisibleInChrome="True"
                                 Style="{StaticResource MfdWindowButtonStyle}" />
@@ -315,8 +329,6 @@
                         <ToggleButton Content="TAC" ToolTip="TacticalLink and refueling: share your position with other VTSD pilots" Command="{Binding ToggleTacticalLinkMenuCommand}" IsChecked="{Binding ShowTacticalLinkMenu, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdTickStyle}" />
                         <ToggleButton Content="WEB" ToolTip="Tablet display: start or stop. The address is at the bottom of the window" IsChecked="{Binding WebServerEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource MfdToggleButtonStyle}" />
-                        <Border Style="{StaticResource MfdTickStyle}" />
-                        <ToggleButton Content="PIN" ToolTip="Pin: keep the window on top of other windows" Command="{Binding ToggleAlwaysOnTopCommand}" IsChecked="{Binding IsAlwaysOnTop, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
                     </StackPanel>
                     <!-- Range and traffic. -->
                     <StackPanel Grid.Row="1" Grid.Column="0" VerticalAlignment="Center">
@@ -555,17 +567,17 @@
                                             </StackPanel>
                                             <TextBlock Text="The line from a symbol points where the target is heading. Your own aircraft is in the middle. Click a target to change it between friend, enemy, and unknown. Rest the pointer on a button to see what it does." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,4,0,8" />
                                             <TextBlock Text="GET STARTED" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
-                                            <TextBlock Text="Choose SET in the top right corner, select a source under Data Source, then press Apply Source. Use Demo to explore without a simulator. The footer shows source and connection status." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
+                                            <TextBlock Text="Choose Settings, the gear in the top right corner, select a source under Data Source, then press Apply Source. Use Demo to explore without a simulator. The footer shows source and connection status." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
                                             <TextBlock Text="MSFS uses bundled SimConnect. X-Plane 12 uses its local Web API (default http://localhost:8086/). Xplane Legacy requires XPUIPC in the simulator's Resources/plugins folder." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="SCOPE AND MAP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="RNG + and &#x2212; change range. The four rings mark 25%, 50%, 75% and 100% of that range. N/HDG switches north-up and heading-up. MAP goes around the standard map (STD), the tactical map with controlled airspace (TAC), and no map (OFF)." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="The buttons on the left are for range and traffic, the ones on the right choose what the map shows, the ones at the top change how it looks, and the ones at the bottom open windows. The settings, fullscreen and this help are in the top right corner. At the top, MAP + and &#x2212; change the brightness of the map, and LBL + and &#x2212; the background of the labels. DCLR reduces clutter. TRAIL toggles target trails. TGT + and &#x2212; resize target symbols." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="LARA shows reserved military airspace: active reservations are filled in yellow, and upcoming ones have a dashed yellow outline and a start time. ATC colors the areas and airports that have open VATSIM ATC in blue, and opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. PIN keeps the window above other windows. FULL toggles fullscreen; Esc exits fullscreen." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
+                                            <TextBlock Text="The buttons on the left are for range and traffic, the ones on the right choose what the map shows, the ones at the top change how it looks, and the ones at the bottom open windows. The top right corner has pin, settings, help, minimize, fullscreen, and close. At the top, MAP + and &#x2212; change the brightness of the map, and LBL + and &#x2212; the background of the labels. DCLR reduces clutter. TRAIL toggles target trails. TGT + and &#x2212; resize target symbols." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
+                                            <TextBlock Text="LARA shows reserved military airspace: active reservations are filled in yellow, and upcoming ones have a dashed yellow outline and a start time. ATC colors the areas and airports that have open VATSIM ATC in blue, and opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. The pin keeps the window above other windows. The square switches to fullscreen; Esc leaves it." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="TRAFFIC AND LABELS" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Click a target to cycle its affiliation. Right-click a target or label to correct its callsign or to give it a name of your own. A name such as HAWK 1-4 means that the flight is known, but not which member the aircraft is. Drag a label to move it. Middle-click a target or label to hide or show its label. LBL cycles label detail." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="Labels show callsign/name, range and altitude difference; detailed labels can also show aspect, heading and closure. Enable Use VATSIM callsigns in SET to enrich simulator contacts with matching VATSIM callsigns. Set your own callsign there if you fly without a signed-in VATSIM identity." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
+                                            <TextBlock Text="Labels show callsign/name, range and altitude difference; detailed labels can also show aspect, heading and closure. Enable Use VATSIM callsigns in the settings to enrich simulator contacts with matching VATSIM callsigns. Set your own callsign there if you fly without a signed-in VATSIM identity." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="INT arms intercept selection. Then click a target to show or clear intercept guidance. BE sets a bullseye by coordinates or clears the active bullseye." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="TACTICAL LINK AND AAR" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
@@ -578,7 +590,7 @@
                                             <TextBlock Text="WEB starts or stops the tablet display. When enabled, open the Web address in the footer on a device on the same local network and enter the tablet code shown under Settings, Online. Sign in through VTSD Cloud to sync authorized collections, share codes, kneepad pages and map features." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="SETTINGS AND HELP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
-                                            <TextBlock Text="Open SET to adjust the map, traffic filters, and V-LARA under Display. Use Simulator for the data source and AAR Bridge, Online for VATSIM, TacticalLink, Cloud, and Tablet Web, and Hotkeys for input bindings. Privacy and debug tools are under Support." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
+                                            <TextBlock Text="Open the settings to adjust the map, traffic filters, and V-LARA under Display. Use Simulator for the data source and AAR Bridge, Online for VATSIM, TacticalLink, Cloud, and Tablet Web, and Hotkeys for input bindings. Privacy and debug tools are under Support." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="Ctrl+H opens settings. Ctrl+D toggles declutter. Ctrl+T pins the window. Ctrl+K opens the kneepad. ? opens this guide. Click anywhere here to close it." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
                                             <TextBlock Text="VTSD is for simulator use only. It is not for real-world aviation, air traffic control or operational decision-making." TextWrapping="Wrap" Foreground="#9AFAD7" FontWeight="SemiBold" Margin="0,4,0,4" />
                                         </StackPanel>
