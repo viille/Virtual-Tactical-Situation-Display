@@ -59,7 +59,12 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private readonly CancellationTokenSource _runCts = new();
     private TacticalPicture? _picture;
     private IReadOnlyList<AirspaceArea> _airspaces = [];
-    private string _connectionText = "Disconnected";
+    // MSFS needs minutes to load, so failing to connect before this is normal and needs no diagnostics.
+    private static readonly TimeSpan MsfsConnectionPatience = TimeSpan.FromSeconds(90);
+    private string _connectionText = "Waiting for simulator";
+    private string _connectionGuidance = string.Empty;
+    private bool _msfsRunning;
+    private DateTimeOffset _msfsCheckedAt = DateTimeOffset.MinValue;
     private string _simConnectText = "N/A";
     private string _trafficText = "0 contacts";
     private string _sourceText = string.Empty;
@@ -206,7 +211,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _airspaceTimer.Start();
         _ = LoadAirspacesAsync();
         _atcTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _atcTimer.Tick += (_, _) => UpdateAtcSectors();
+        _atcTimer.Tick += (_, _) =>
+        {
+            UpdateAtcSectors();
+            UpdateConnectionGuidance();
+        };
         _atcTimer.Start();
         UpdateAtcSectors();
         InitializeBullseyeText();
@@ -237,6 +246,20 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         get => _connectionText;
         private set => SetField(ref _connectionText, value);
     }
+
+    /// <summary>What the pilot has to do next to see live traffic. Empty when nothing needs doing.</summary>
+    public string ConnectionGuidanceText
+    {
+        get => _connectionGuidance;
+        private set
+        {
+            SetField(ref _connectionGuidance, value);
+            Raise(nameof(HasConnectionGuidance));
+        }
+    }
+    public bool HasConnectionGuidance => ConnectionGuidanceText.Length > 0;
+    public bool IsDemo => !DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode);
+    public string DemoBannerText => ConnectionGuidance.DemoBanner;
 
     public string TrafficText
     {
@@ -280,10 +303,16 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         private set => SetField(ref _ownAtcText, value);
     }
 
+    public string AtcToolTipText => $"Open VATSIM ATC positions and their frequencies\n{AtcText}";
+
     public string AtcText
     {
         get => _atcText;
-        private set => SetField(ref _atcText, value);
+        private set
+        {
+            SetField(ref _atcText, value);
+            Raise(nameof(AtcToolTipText));
+        }
     }
 
     public string AirspaceText
@@ -1325,7 +1354,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         OwnAtcText = string.Join("\n", AtcSectorLayout.FindPositionsAt(_openAtcSectors, ownship.LatitudeDeg, ownship.LongitudeDeg)
-            .Take(4).Select(position => position.Label));
+            .Take(4).Select(position => position.Label).Append(VatsimAtcService.Unicom));
         // The cut sectors reach well past the scope, so a new cut is needed only after flying a part of the range.
         if (_atcLayout is { } layout && ReferenceEquals(layout.Source, _openAtcSectors) && layout.RangeNm == Settings.SelectedRangeNm &&
             GeoMath.DistanceNm(layout.LatitudeDeg, layout.LongitudeDeg, ownship.LatitudeDeg, ownship.LongitudeDeg) < layout.RangeNm * 0.1)
@@ -1339,10 +1368,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _atcLoading = true;
         if (_openAtcSectors.Count == 0) AtcText = "ATC: loading";
         var failed = false;
-        IReadOnlyList<AtcSector> sectors = [];
+        var overview = new AtcOverview([], []);
         try
         {
-            sectors = await Task.Run(() => _atcService.LoadAsync(Settings.VatsimDataFeedUrl, _runCts.Token), _runCts.Token);
+            overview = await Task.Run(() => _atcService.LoadAsync(Settings.VatsimDataFeedUrl, _runCts.Token), _runCts.Token);
         }
         catch (OperationCanceledException) when (_runCts.IsCancellationRequested)
         {
@@ -1359,8 +1388,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         if (!Settings.ShowAtcSectors) return;
-        _openAtcSectors = sectors;
-        AtcText = failed ? "ATC: unavailable, trying again" : $"ATC: {sectors.SelectMany(sector => sector.Positions).DistinctBy(position => position.Callsign).Count()} open positions on VATSIM";
+        _openAtcSectors = overview.Sectors;
+        var placed = overview.Sectors.SelectMany(sector => sector.Positions).DistinctBy(position => position.Callsign).Count();
+        AtcText = failed ? "ATC: unavailable, trying again" :
+            $"ATC: {placed} open positions" + (overview.Unplaced.Count == 0 ? string.Empty :
+                $"\nNot on the map: {string.Join(", ", overview.Unplaced.Select(position => position.Label))}");
         UpdateAtcSectors();
     }
 
@@ -1869,9 +1901,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         SimConnected = connected;
         Raise(nameof(XPlane12AarStatusText));
         Aar.NotifyContextChanged();
-        ConnectionText = connected ? "Connected" : "Disconnected";
+        ConnectionText = ConnectionGuidance.DescribeStatus(Settings.DataSourceMode, connected);
+        UpdateConnectionGuidance();
         var simMode = DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode);
-        SimConnectText = simMode ? (connected ? "Connected" : "Disconnected") : "N/A (Demo)";
+        SimConnectText = simMode ? (connected ? "Connected" : "Not connected") : "Not used in Demo";
         if (IsTacticalLinkConnected)
             TacticalLinkMessage = connected
                 ? "Connected. Ownship sharing is active."
@@ -1893,7 +1926,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             return;
         }
 
-        if (_showSimConnectDebugOnFailure)
+        if (_showSimConnectDebugOnFailure && _msfsRunning &&
+            DateTimeOffset.UtcNow - (_simConnectCheckingStartedAt ?? DateTimeOffset.UtcNow) >= MsfsConnectionPatience)
         {
             if (SuppressModalDialogs)
             {
@@ -2048,28 +2082,56 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             return;
         }
 
-        if (_simConnectCheckingStartedAt is null)
+        // A simulator that is not running is not a fault: the display tells to start it.
+        if (_simConnectCheckingStartedAt is null || !_msfsRunning)
         {
             _simConnectCheckingStartedAt = DateTimeOffset.UtcNow;
             return;
         }
 
-        if ((DateTimeOffset.UtcNow - _simConnectCheckingStartedAt.Value).TotalSeconds < 8)
+        if ((DateTimeOffset.UtcNow - _simConnectCheckingStartedAt.Value) < MsfsConnectionPatience)
         {
             return;
         }
 
-        SimConnectText = "Disconnected (timeout)";
-        ConnectionText = "Disconnected";
+        SimConnectText = "No answer";
         if (_showSimConnectDebugOnFailure)
         {
             _showSimConnectDebugOnFailure = false;
             MessageBox.Show(
-                "SimConnect stayed in checking state too long.\n\n" +
+                "MSFS is running, but VTSD could not connect to it. VTSD keeps trying.\n\nIf this does not help, restart MSFS and VTSD. The details below are for support.\n\n" +
                 SimConnectTrafficFeed.BuildDiagnosticReport(Settings),
-                "SimConnect Timeout Debug",
+                "No Connection to MSFS",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
+        }
+    }
+
+    private void UpdateConnectionGuidance()
+    {
+        if (DataSourceModes.IsMsfs(Settings.DataSourceMode) && !SimConnected && DateTimeOffset.UtcNow - _msfsCheckedAt >= TimeSpan.FromSeconds(5))
+        {
+            _msfsCheckedAt = DateTimeOffset.UtcNow;
+            _msfsRunning = IsProcessRunning("FlightSimulator2024") || IsProcessRunning("FlightSimulator");
+            // Starting MSFS later must not count the time before it against the connection.
+            if (!_msfsRunning) _simConnectCheckingStartedAt = DateTimeOffset.UtcNow;
+        }
+
+        var text = ConnectionGuidance.Describe(Settings.DataSourceMode, SimConnected, Picture is not null, _msfsRunning) ?? string.Empty;
+        if (text != ConnectionGuidanceText) ConnectionGuidanceText = text;
+
+        static bool IsProcessRunning(string name)
+        {
+            try
+            {
+                var processes = System.Diagnostics.Process.GetProcessesByName(name);
+                foreach (var process in processes) process.Dispose();
+                return processes.Length > 0;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
         }
     }
 
@@ -2614,6 +2676,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Settings.DataSourceMode = DataSourceModes.Normalize(sourceMode);
         SelectedDataSource = Settings.DataSourceMode;
         SourceText = $"Source: {Settings.DataSourceMode}";
+        ConnectionText = ConnectionGuidance.DescribeStatus(Settings.DataSourceMode, connected: false);
+        Raise(nameof(IsDemo));
+        _msfsCheckedAt = DateTimeOffset.MinValue;
+        UpdateConnectionGuidance();
         Raise(nameof(SimulatorStatusLabel));
         Raise(nameof(SimulatorFooterText));
         Raise(nameof(DataSourceDebugLoggingEnabled));
@@ -2623,7 +2689,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
         if (!DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode))
         {
-            SimConnectText = "N/A (Demo)";
+            SimConnectText = "Not used in Demo";
             _showSimConnectDebugOnFailure = false;
             _simConnectCheckingStartedAt = null;
             return;

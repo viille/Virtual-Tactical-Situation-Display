@@ -8,6 +8,8 @@ public static class AtcSectorLayout
     // Wider than the scope, so that the cut edges stay outside a wide window.
     private const double DrawnRanges = 4;
     private const double LabelRanges = 0.75;
+    // Farther out, the airports are so close to each other that their frequencies would cover the traffic.
+    private const double AirportFrequencyRangeNm = 80;
 
     public static IReadOnlyList<AtcSector> Arrange(IReadOnlyList<AtcSector> sectors, double latitudeDeg, double longitudeDeg, double rangeNm)
     {
@@ -18,7 +20,7 @@ public static class AtcSectorLayout
             if (sector.Polygons.Count == 0)
             {
                 if (sector.LabelPosition is { } position && frame.ToLocal(position) is var (x, y) && System.Math.Sqrt(x * x + y * y) <= rangeNm)
-                    arranged.Add(sector);
+                    arranged.Add(rangeNm > AirportFrequencyRangeNm ? sector with { Lines = [Summarize(sector)] } : sector);
                 continue;
             }
 
@@ -42,6 +44,9 @@ public static class AtcSectorLayout
         }
         return arranged;
     }
+
+    private static string Summarize(AtcSector airport) =>
+        $"{airport.Id} {string.Join(' ', airport.Positions.Select(position => position.Station).Distinct())}";
 
     /// <summary>Positions whose sector the ownship is in. Altitude limits are not part of the data.</summary>
     public static IReadOnlyList<AtcPosition> FindPositionsAt(IReadOnlyList<AtcSector> sectors, double latitudeDeg, double longitudeDeg)

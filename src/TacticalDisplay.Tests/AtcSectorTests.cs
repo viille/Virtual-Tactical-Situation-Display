@@ -35,7 +35,8 @@ public sealed class AtcSectorTests : IDisposable
         {"callsign":"EFHK_APP","frequency":"119.100","facility":5},
         {"callsign":"EFIN_CTR","frequency":"199.998","facility":6},
         {"callsign":"XX_OBS","frequency":"122.800","facility":0},
-        {"callsign":null,"frequency":"122.800"}]}
+        {"callsign":null,"frequency":"122.800"}],
+        "atis":[{"callsign":"EFHK_ATIS","frequency":"135.075","facility":4}]}
         """;
     private readonly string _directory = Path.Combine(Path.GetTempPath(), $"vtsd-atc-{Guid.NewGuid():N}");
 
@@ -53,8 +54,8 @@ public sealed class AtcSectorTests : IDisposable
     [InlineData("LON_S_CTR", "EGTT")]
     [InlineData("BALT_CTR", "EETT,EFIN")]
     [InlineData("EFHK_E_APP", "EFHK")]
-    [InlineData("HEL_DEP", "HEL")]
-    [InlineData("EFHK_TWR", "")]
+    [InlineData("HEL_DEP", "EFHK")]
+    [InlineData("EFHK_TWR", "EFHK")]
     [InlineData("ZZZZ_CTR", "")]
     [InlineData("CTR", "")]
     public void CallsignFindsItsArea(string callsign, string expected)
@@ -116,6 +117,22 @@ public sealed class AtcSectorTests : IDisposable
     }
 
     [Fact]
+    public void EveryPositionOfAnAirportIsShownInOnePlace()
+    {
+        AtcPosition[] open = [new("EFHK_APP", "119.100"), new("HEL_GND", "121.800"), new("EFHK_E_TWR", "118.600"), new("EFHK_DEL", "121.850"),
+            new("EFHK_ATIS", "135.075"), new("EFHK_GCA", "123.300"), new("NOWHERE_TWR", "118.000"), new("XX_CTR", "130.000")];
+
+        var overview = Catalog().Locate(open);
+
+        var airport = Assert.Single(overview.Sectors);
+        Assert.Equal("EFHK", airport.Id);
+        Assert.Equal(["EFHK_ATIS 135.075", "EFHK_DEL 121.850", "HEL_GND 121.800", "EFHK_E_TWR 118.600", "EFHK_GCA 123.300", "EFHK_APP 119.100"], airport.Lines);
+        Assert.Equal(["NOWHERE_TWR", "XX_CTR"], overview.Unplaced.Select(position => position.Callsign));
+        Assert.Equal(airport.Lines, Assert.Single(AtcSectorLayout.Arrange(overview.Sectors, 60.5, 25, 80)).Lines);
+        Assert.Equal(["EFHK ATIS DEL GND TWR GCA APP"], Assert.Single(AtcSectorLayout.Arrange(overview.Sectors, 60.5, 25, 120)).Lines);
+    }
+
+    [Fact]
     public void SectorAcrossTheDateLineStaysInOnePiece()
     {
         var sector = new AtcSector("PAC", [new("PAC_CTR", "121.300")],
@@ -134,16 +151,16 @@ public sealed class AtcSectorTests : IDisposable
         var handler = new Handler();
         using var service = new VatsimAtcService(new HttpClient(handler), _directory, clock);
 
-        var sectors = await service.LoadAsync("https://feed.test/data.json", CancellationToken.None);
-        Assert.Equal(["EFHK_APP 119.100", "EFIN_C_CTR 121.300"], sectors.SelectMany(sector => sector.Positions).Select(position => position.Label));
+        var sectors = (await service.LoadAsync("https://feed.test/data.json", CancellationToken.None)).Sectors;
+        Assert.Equal(["EFHK_ATIS 135.075", "EFHK_APP 119.100", "EFIN_C_CTR 121.300"], sectors.SelectMany(sector => sector.Positions).Select(position => position.Label));
 
         handler.FeedWorks = false;
         clock.Advance(TimeSpan.FromMinutes(4));
-        Assert.Equal(2, (await service.LoadAsync("https://feed.test/data.json", CancellationToken.None)).Count);
+        Assert.Equal(2, (await service.LoadAsync("https://feed.test/data.json", CancellationToken.None)).Sectors.Count);
         clock.Advance(TimeSpan.FromMinutes(2));
         await Assert.ThrowsAsync<InvalidDataException>(() => service.LoadAsync("https://feed.test/data.json", CancellationToken.None));
         handler.FeedWorks = true;
-        Assert.Equal(2, (await service.LoadAsync("https://feed.test/data.json", CancellationToken.None)).Count);
+        Assert.Equal(2, (await service.LoadAsync("https://feed.test/data.json", CancellationToken.None)).Sectors.Count);
         Assert.Equal(1, handler.BoundaryRequests);
     }
 
@@ -156,7 +173,7 @@ public sealed class AtcSectorTests : IDisposable
         var handler = new Handler { Boundaries = "<html>login</html>" };
         using var second = new VatsimAtcService(new HttpClient(handler), _directory, clock);
 
-        Assert.Equal(2, (await second.LoadAsync(null, CancellationToken.None)).Count);
+        Assert.Equal(2, (await second.LoadAsync(null, CancellationToken.None)).Sectors.Count);
         Assert.Equal(1, handler.BoundaryRequests);
     }
 

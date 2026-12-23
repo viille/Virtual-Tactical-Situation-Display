@@ -462,7 +462,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         {
             return (new WebSnapshot(
                 false,
-                "Waiting for ownship data",
+                _viewModel.HasConnectionGuidance ? _viewModel.ConnectionGuidanceText : "Waiting for ownship data",
                 _viewModel.ConnectionText,
                 _viewModel.SourceText,
                 _viewModel.TrafficText,
@@ -566,6 +566,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                     GeoMath.InitialBearingDeg(ownship.LatitudeDeg, ownship.LongitudeDeg, bullLat, bullLon))
                 : null)
         {
+            DemoBanner = _viewModel.IsDemo ? _viewModel.DemoBannerText : "",
             ShowAtcSectors = settings.ShowAtcSectors,
             AtcSectors = _viewModel.AtcSectors,
             OwnAtc = _viewModel.OwnAtcText
@@ -913,6 +914,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         WebBullseye? Bullseye = null,
         string AirspacesVersion = "")
     {
+        public string DemoBanner { get; init; } = "";
         public bool ShowAtcSectors { get; init; }
         public IReadOnlyList<AtcSector>? AtcSectors { get; init; } = [];
         public string AtcVersion { get; init; } = "";
@@ -1715,6 +1717,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       drawIntercept(center, radius);
       drawOwnship(center, radius);
       for (const target of targets) drawTarget(target, center, radius);
+      if (snapshot.demoBanner) drawCenteredText(snapshot.demoBanner, center.x, h - 22, '#f0c060', 15, '700');
       if (snapshot.outdated) drawCenteredText(snapshot.outdated, center.x, center.y + 44, '#ff7878', 15, '700');
     }
 
@@ -1984,8 +1987,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
           ctx.stroke();
           y += 13;
         }
-        for (const position of sector.positions || []) {
-          drawAtcText(position.label, point.x, y, 11, 'center');
+        for (const line of sector.lines || []) {
+          drawAtcText(line, point.x, y, 11, 'center');
           y += 14;
         }
       }

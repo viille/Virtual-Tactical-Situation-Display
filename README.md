@@ -71,7 +71,7 @@ TacticalLink is opt-in. VTSD Cloud sign-in alone does not connect or share locat
 
 ## VATSIM ATC
 
-`ATC` shows the center sectors and approach positions that are open on VATSIM, and names the sector you are in. Sectors are found from the controller's callsign, so the drawn area can differ from the one the controller really covers. Altitude limits are not shown, and some approach positions, mainly in the United States, have no known location.
+`ATC` shows every position that is open on VATSIM: center sectors with their boundaries, and ATIS, clearance delivery, ground, tower, and approach at their airport. The lower left corner names the sector you are in, and UNICOM. Airport frequencies are shown at ranges up to 80 NM; farther out, only the names of the open positions fit. Sectors are found from the controller's callsign, so the drawn area can differ from the one the controller really covers. Altitude limits are not shown, and positions without a known location are listed under `Settings`.
 
 Sector boundaries come from the [VAT-Spy Data Project](https://github.com/vatsimnetwork/vatspy-data-project), licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
@@ -120,7 +120,7 @@ The goal is one tool for vFiAF and other groups that fly together. VTSD works al
 - [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway
 - [ ] test updates, recovery after crashes, the tablet, and long flights on Windows
 
-### 0.17: air-to-air refueling and briefings
+### 0.17: air-to-air refueling, briefings, and an easier start
 
 In planned order:
 
@@ -131,6 +131,10 @@ In planned order:
 - [ ] separate contact areas for boom and drogue refueling, by aircraft type
 - [ ] bingo fuel: when to leave for the selected airport or tanker
 - [ ] practice mode with a simulated tanker, for training without another pilot
+- [ ] first-start guide in three steps: simulator, sign-in, and connection test
+- [ ] ready-for-flight list: simulator, VATSIM callsign, TacticalLink, AAR bridge, tablet, and JoinFS (through its local WebSocket server), each with a link to the fix
+- [ ] numbered push list, the same for everyone in the group, so that a flight can call "push 4" instead of a frequency
+- [ ] basic mode with only the most important buttons
 
 ### 0.18: shared tactical picture
 
@@ -162,10 +166,9 @@ These are not planned for a specific version:
 - CAP and refueling tracks, and speed for a time on target
 - alerts for target distance and reserved airspace
 - wind and METAR for the selected airport
-- settings profiles by aircraft role, and a first-start guide
+- settings profiles by aircraft role
 - a different range on the tablet than on the desktop
 - Stream Deck support
-- Finnish user interface
 - an open interface for add-ons
 
 Ideas and bug reports are welcome in [GitHub issues](https://github.com/viille/Virtual-Tactical-Situation-Display/issues).

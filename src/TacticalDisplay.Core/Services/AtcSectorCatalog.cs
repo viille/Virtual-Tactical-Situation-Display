@@ -7,7 +7,7 @@ namespace TacticalDisplay.Core.Services;
 /// <summary>Finds the area of a VATSIM controller from its callsign, using the files of the VAT-Spy Data Project.</summary>
 public sealed class AtcSectorCatalog
 {
-    private readonly Dictionary<string, AirspaceCoordinate> _airports = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (string Id, AirspaceCoordinate Location)> _airports = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _boundaryIdsByPrefix = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _boundaryIdsByIcao = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string[]> _upperRegions = new(StringComparer.OrdinalIgnoreCase);
@@ -26,30 +26,38 @@ public sealed class AtcSectorCatalog
         return catalog;
     }
 
-    /// <summary>Groups the positions by area. Positions whose area is unknown are left out.</summary>
-    public IReadOnlyList<AtcSector> Resolve(IEnumerable<AtcPosition> positions)
+    public IReadOnlyList<AtcSector> Resolve(IEnumerable<AtcPosition> positions) => Locate(positions).Sectors;
+
+    /// <summary>Groups center positions by sector and all others, from clearance delivery to approach, by airport.</summary>
+    public AtcOverview Locate(IEnumerable<AtcPosition> positions)
     {
         var sectors = new Dictionary<string, List<AtcPosition>>(StringComparer.OrdinalIgnoreCase);
-        var approaches = new Dictionary<string, List<AtcPosition>>(StringComparer.OrdinalIgnoreCase);
+        var airports = new Dictionary<string, List<AtcPosition>>(StringComparer.OrdinalIgnoreCase);
+        var unplaced = new List<AtcPosition>();
         foreach (var position in positions.OrderBy(position => position.Callsign, StringComparer.Ordinal))
         {
             var parts = position.Callsign.Split('_', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (parts.Length < 2) continue;
-            switch (parts[^1].ToUpperInvariant())
+            if (parts.Length >= 2 && parts[^1].ToUpperInvariant() is "CTR" or "FSS")
             {
-                case "CTR" or "FSS":
-                    foreach (var id in FindBoundaryIds(parts[..^1])) Add(sectors, id, position);
-                    break;
-                case "APP" or "DEP" when _airports.ContainsKey(parts[0]):
-                    Add(approaches, parts[0], position);
-                    break;
+                var ids = FindBoundaryIds(parts[..^1]);
+                foreach (var id in ids) Add(sectors, id, position);
+                if (ids.Count == 0) unplaced.Add(position);
+            }
+            else if (parts.Length >= 2 && _airports.TryGetValue(parts[0], out var airport))
+            {
+                Add(airports, airport.Id, position);
+            }
+            else
+            {
+                unplaced.Add(position);
             }
         }
 
-        return sectors.Select(pair => new AtcSector(pair.Key, pair.Value, _boundaries[pair.Key], null))
-            .Concat(approaches.Select(pair => new AtcSector(pair.Key, pair.Value, [], _airports[pair.Key])))
+        var located = sectors.Select(pair => new AtcSector(pair.Key, pair.Value, _boundaries[pair.Key], null))
+            .Concat(airports.Select(pair => new AtcSector(pair.Key, pair.Value.OrderBy(StationOrder).ToArray(), [], _airports[pair.Key].Location)))
             .OrderBy(sector => sector.Id, StringComparer.Ordinal)
             .ToArray();
+        return new AtcOverview(located, unplaced);
 
         static void Add(Dictionary<string, List<AtcPosition>> target, string id, AtcPosition position)
         {
@@ -57,6 +65,18 @@ public sealed class AtcSectorCatalog
             list.Add(position);
         }
     }
+
+    /// <summary>The order in which a departing pilot needs them.</summary>
+    private static int StationOrder(AtcPosition position) => position.Station switch
+    {
+        "ATIS" => 0,
+        "DEL" => 1,
+        "GND" => 2,
+        "TWR" => 3,
+        "DEP" => 5,
+        "APP" => 6,
+        _ => 4
+    };
 
     /// <summary>The longest known prefix wins: EFIN_C_CTR is sector C, and an unknown EFIN_X_CTR is the whole region.</summary>
     private IReadOnlyList<string> FindBoundaryIds(string[] parts)
@@ -93,9 +113,10 @@ public sealed class AtcSectorCatalog
                 // ICAO|Name|Latitude|Longitude|IATA/LID|FIR|IsPseudo
                 case "AIRPORTS" when fields.Length >= 5 &&
                     TryReadCoordinate(fields[2], 90, out var latitude) && TryReadCoordinate(fields[3], 180, out var longitude):
-                    var coordinate = new AirspaceCoordinate(latitude, longitude);
-                    _airports.TryAdd(fields[0], coordinate);
-                    if (fields[4].Length > 0) _airports.TryAdd(fields[4], coordinate);
+                    // Both EFHK and HEL lead to the same airport.
+                    var airport = (fields[0], new AirspaceCoordinate(latitude, longitude));
+                    _airports.TryAdd(fields[0], airport);
+                    if (fields[4].Length > 0) _airports.TryAdd(fields[4], airport);
                     break;
                 // ICAO|Name|Callsign prefix|Boundary
                 case "FIRS" when fields.Length >= 4 && fields[3].Length > 0:

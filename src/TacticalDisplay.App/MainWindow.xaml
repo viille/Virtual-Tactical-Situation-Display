@@ -198,14 +198,14 @@
                                 Orientation="Horizontal"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center">
-                        <Button Content="N/HDG" Command="{Binding ToggleOrientationCommand}" Style="{StaticResource MfdButtonStyle}" />
+                        <Button Content="N/HDG" ToolTip="Turn the display: north up or your heading up" Command="{Binding ToggleOrientationCommand}" Style="{StaticResource MfdButtonStyle}" />
                         <Border Style="{StaticResource MfdTickStyle}" />
                         <StackPanel VerticalAlignment="Center" Margin="10,0">
-                            <Button Content="&#x2191;" Command="{Binding IncreaseMapOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
-                            <Button Content="&#x2193;" Command="{Binding DecreaseMapOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
+                            <Button Content="&#x2191;" ToolTip="Map: brighter" Command="{Binding IncreaseMapOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
+                            <Button Content="&#x2193;" ToolTip="Map: dimmer" Command="{Binding DecreaseMapOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
                         </StackPanel>
                         <Border Style="{StaticResource MfdTickStyle}" />
-                        <ToggleButton Content="MAP" Command="{Binding ToggleMapCommand}" IsChecked="{Binding Settings.ShowMapLayer, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
+                        <ToggleButton Content="MAP" ToolTip="Show or hide the map" Command="{Binding ToggleMapCommand}" IsChecked="{Binding Settings.ShowMapLayer, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
                     </StackPanel>
                     <StackPanel Grid.Row="0"
                                 Grid.Column="0"
@@ -215,6 +215,7 @@
                                 VerticalAlignment="Center">
                         <Button x:Name="ExitFullscreenButton"
                                 Content="EXIT"
+                                ToolTip="Leave fullscreen (Esc)"
                                 Width="46"
                                 Visibility="Collapsed"
                                 Click="OnExitFullscreenButtonClick"
@@ -222,20 +223,24 @@
                                 Style="{StaticResource MfdWindowButtonStyle}" />
                         <Button x:Name="FullscreenButton"
                                 Content="FULL"
+                                ToolTip="Fullscreen"
                                 Width="46"
                                 Visibility="Visible"
                                 Click="OnFullscreenButtonClick"
                                 WindowChrome.IsHitTestVisibleInChrome="True"
                                 Style="{StaticResource MfdWindowButtonStyle}" />
                         <Button Content="?"
+                                ToolTip="Help: symbols, colors, and controls"
                                 Click="OnHelpButtonClick"
                                 WindowChrome.IsHitTestVisibleInChrome="True"
                                 Style="{StaticResource MfdWindowButtonStyle}" />
                         <Button Content="-"
+                                ToolTip="Minimize"
                                 Click="OnMinimizeButtonClick"
                                 WindowChrome.IsHitTestVisibleInChrome="True"
                                 Style="{StaticResource MfdWindowButtonStyle}" />
                         <Button Content="X"
+                                ToolTip="Close VTSD"
                                 Click="OnCloseButtonClick"
                                 WindowChrome.IsHitTestVisibleInChrome="True"
                                 Style="{StaticResource MfdWindowButtonStyle}" />
@@ -245,31 +250,31 @@
                                 Orientation="Horizontal"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Top">
-                        <ToggleButton Content="WEB" IsChecked="{Binding WebServerEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource MfdToggleButtonStyle}" />
+                        <ToggleButton Content="WEB" ToolTip="Tablet display: start or stop. The address is at the bottom of the window" IsChecked="{Binding WebServerEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource MfdToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdTickStyle}" />
-                        <ToggleButton Content="KNEE" Command="{Binding ToggleKneepadCommand}" IsChecked="{Binding ShowKneepad, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
+                        <ToggleButton Content="KNEE" ToolTip="Kneepad: briefing text, images, and web pages" Command="{Binding ToggleKneepadCommand}" IsChecked="{Binding ShowKneepad, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdTickStyle}" />
                         <StackPanel VerticalAlignment="Center" Margin="10,0">
-                            <Button Content="&#x2191;" Command="{Binding IncreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
-                            <Button Content="&#x2193;" Command="{Binding DecreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
+                            <Button Content="&#x2191;" ToolTip="Label background: stronger" Command="{Binding IncreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
+                            <Button Content="&#x2193;" ToolTip="Label background: fainter" Command="{Binding DecreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdArrowButtonStyle}" />
                         </StackPanel>
                         <Border Style="{StaticResource MfdTickStyle}" />
-                        <ToggleButton Content="SET" Command="{Binding ToggleSettingsCommand}" IsChecked="{Binding ShowSettings, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
+                        <ToggleButton Content="SET" ToolTip="Settings" Command="{Binding ToggleSettingsCommand}" IsChecked="{Binding ShowSettings, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdTickStyle}" />
-                        <ToggleButton Content="TAC" Command="{Binding ToggleTacticalLinkMenuCommand}" IsChecked="{Binding ShowTacticalLinkMenu, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
+                        <ToggleButton Content="TAC" ToolTip="TacticalLink and refueling: share your position with other VTSD pilots" Command="{Binding ToggleTacticalLinkMenuCommand}" IsChecked="{Binding ShowTacticalLinkMenu, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
                     </StackPanel>
                     <StackPanel Grid.Row="1" Grid.Column="0" VerticalAlignment="Center">
-                        <Button Content="RNG +" Command="{Binding IncreaseRangeCommand}" Style="{StaticResource MfdSideButtonStyle}" />
+                        <Button Content="RNG +" ToolTip="Range: see farther" Command="{Binding IncreaseRangeCommand}" Style="{StaticResource MfdSideButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <Button Content="RNG -" Command="{Binding DecreaseRangeCommand}" Style="{StaticResource MfdSideButtonStyle}" />
+                        <Button Content="RNG -" ToolTip="Range: see closer" Command="{Binding DecreaseRangeCommand}" Style="{StaticResource MfdSideButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="DCLR" Command="{Binding ToggleDeclutterCommand}" IsChecked="{Binding Settings.Declutter, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                        <ToggleButton Content="DCLR" ToolTip="Declutter: show only the nearest traffic" Command="{Binding ToggleDeclutterCommand}" IsChecked="{Binding Settings.Declutter, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="TRAIL" Command="{Binding ToggleTrailsCommand}" IsChecked="{Binding Settings.TrailsEnabled, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                        <ToggleButton Content="TRAIL" ToolTip="Trails: show where the traffic has been" Command="{Binding ToggleTrailsCommand}" IsChecked="{Binding Settings.TrailsEnabled, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="BE" Command="{Binding ToggleBullseyeCommand}" IsChecked="{Binding BullseyeButtonActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                        <ToggleButton Content="BE" ToolTip="Bullseye: set or clear the reference point" Command="{Binding ToggleBullseyeCommand}" IsChecked="{Binding BullseyeButtonActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Command="{Binding ToggleInterceptCommand}" IsChecked="{Binding InterceptModeActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}">
+                        <ToggleButton ToolTip="Intercept: press this, then click a target to get a heading to it" Command="{Binding ToggleInterceptCommand}" IsChecked="{Binding InterceptModeActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}">
                             <TextBlock Text="{Binding InterceptToggleText}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
@@ -289,19 +294,19 @@
                     </StackPanel>
 
                     <StackPanel Grid.Row="1" Grid.Column="2" VerticalAlignment="Center">
-                        <ToggleButton Content="PIN" Command="{Binding ToggleAlwaysOnTopCommand}" IsChecked="{Binding IsAlwaysOnTop, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                        <ToggleButton Content="PIN" ToolTip="Pin: keep the window on top of other windows" Command="{Binding ToggleAlwaysOnTopCommand}" IsChecked="{Binding IsAlwaysOnTop, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="LARA" Command="{Binding ToggleAirspaceCommand}" IsChecked="{Binding Settings.ShowAirspaceBoundaries, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                        <ToggleButton Content="LARA" ToolTip="Reserved military airspace from V-LARA" Command="{Binding ToggleAirspaceCommand}" IsChecked="{Binding Settings.ShowAirspaceBoundaries, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="AREA" Command="{Binding ToggleControlledAirspaceCommand}" IsChecked="{Binding Settings.ShowControlledAirspaceLayer, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                        <ToggleButton Content="AREA" ToolTip="Controlled airspace on the map" Command="{Binding ToggleControlledAirspaceCommand}" IsChecked="{Binding Settings.ShowControlledAirspaceLayer, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="ATC" Command="{Binding ToggleAtcSectorsCommand}" IsChecked="{Binding Settings.ShowAtcSectors, Mode=OneWay}" ToolTip="{Binding AtcText}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                        <ToggleButton Content="ATC" Command="{Binding ToggleAtcSectorsCommand}" IsChecked="{Binding Settings.ShowAtcSectors, Mode=OneWay}" ToolTip="{Binding AtcToolTipText}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <Button Content="LBL" Command="{Binding ToggleLabelsCommand}" Style="{StaticResource MfdSideButtonStyle}" />
+                        <Button Content="LBL" ToolTip="Labels: change how much is shown next to each target" Command="{Binding ToggleLabelsCommand}" Style="{StaticResource MfdSideButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <Button Content="TGT +" Command="{Binding IncreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdSideButtonStyle}" />
+                        <Button Content="TGT +" ToolTip="Target symbols: larger" Command="{Binding IncreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdSideButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <Button Content="TGT -" Command="{Binding DecreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdSideButtonStyle}" />
+                        <Button Content="TGT -" ToolTip="Target symbols: smaller" Command="{Binding DecreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdSideButtonStyle}" />
                     </StackPanel>
 
                     <Border x:Name="DisplaySurface"
@@ -341,6 +346,17 @@
                                            FontWeight="SemiBold"
                                            Foreground="#9AFAD7" />
                             </Border>
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,14" IsHitTestVisible="False">
+                                <Border Background="#D0071015" BorderBrush="#F0C060" BorderThickness="1" Padding="12,5"
+                                        Visibility="{Binding IsDemo, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <TextBlock Text="{Binding DemoBannerText}" FontFamily="Consolas" FontSize="15" FontWeight="Bold" Foreground="#F0C060" />
+                                </Border>
+                                <Border Background="#D0071015" BorderBrush="#F0C060" BorderThickness="1" Padding="12,5"
+                                        Visibility="{Binding HasConnectionGuidance, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <TextBlock Text="{Binding ConnectionGuidanceText}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="520"
+                                               FontSize="14" FontWeight="SemiBold" Foreground="#F0C060" />
+                                </Border>
+                            </StackPanel>
                             <Border x:Name="HelpOverlay"
                                     Background="#E0071015"
                                     BorderBrush="#9AFAD7"
@@ -363,6 +379,50 @@
                                                Margin="0,0,0,8" />
                                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                                         <StackPanel>
+                                            <TextBlock Text="SYMBOLS AND COLORS" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                                                <Grid Width="28" Height="18">
+                                                    <Ellipse Width="10" Height="10" Stroke="#78DCFF" StrokeThickness="1.5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Grid>
+                                                <TextBlock Text="Blue circle: friend" Foreground="#D9F2EC" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                                                <Grid Width="28" Height="18">
+                                                    <Path Data="M 6,0 L 12,6 L 6,12 L 0,6 Z" Stroke="#50F0AA" StrokeThickness="1.5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Grid>
+                                                <TextBlock Text="Green diamond: your own package" Foreground="#D9F2EC" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                                                <Grid Width="28" Height="18">
+                                                    <Rectangle Width="8" Height="8" Stroke="#F0C864" StrokeThickness="1.5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Grid>
+                                                <TextBlock Text="Yellow square: support, such as a tanker" Foreground="#D9F2EC" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                                                <Grid Width="28" Height="18">
+                                                    <Path Data="M 0,0 L 10,10 M 0,10 L 10,0" Stroke="#FF5F5F" StrokeThickness="1.5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Grid>
+                                                <TextBlock Text="Red cross: enemy" Foreground="#D9F2EC" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                                                <Grid Width="28" Height="18">
+                                                    <Ellipse Width="5" Height="5" Fill="#FF6464" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Grid>
+                                                <TextBlock Text="Red dot: unknown. This is how most traffic starts; it does not mean enemy" Foreground="#D9F2EC" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                                                <Grid Width="28" Height="18">
+                                                    <Ellipse Width="5" Height="5" Fill="#B4B4B4" Opacity="0.5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Grid>
+                                                <TextBlock Text="Dim gray dot: old position, no fresh data" Foreground="#D9F2EC" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                                                <Grid Width="28" Height="18">
+                                                    <Rectangle Width="16" Height="16" Stroke="#FFD25A" StrokeThickness="1.4" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Grid>
+                                                <TextBlock Text="Large yellow square around a target: selected for intercept" Foreground="#D9F2EC" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock Text="The line from a symbol points where the target is heading. Your own aircraft is in the middle. Click a target to change it between friend, enemy, and unknown. Rest the pointer on a button to see what it does." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,4,0,8" />
                                             <TextBlock Text="GET STARTED" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Choose SET, select a source under Data Source, then press Apply Source. Use Demo to explore without a simulator. The footer shows source and connection status." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
                                             <TextBlock Text="MSFS uses bundled SimConnect. X-Plane 12 uses its local Web API (default http://localhost:8086/). Xplane Legacy requires XPUIPC in the simulator's Resources/plugins folder." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
@@ -370,7 +430,7 @@
                                             <TextBlock Text="SCOPE AND MAP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="RNG + / RNG - change range. The four rings mark 25%, 50%, 75% and 100% of that range. N/HDG switches north-up and heading-up. MAP toggles the map." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="Top arrows change map opacity; bottom arrows change overlay and label-background opacity. DCLR reduces clutter. TRAIL toggles target trails. TGT + / TGT - resize target symbols." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="LARA shows active V-LARA boundaries. AREA switches the map to the controlled-airspace style. ATC shows open VATSIM center sectors and approach positions with their frequencies; the sector you are in is named in the lower left corner. PIN keeps the window above other windows. FULL toggles fullscreen; Esc exits fullscreen." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
+                                            <TextBlock Text="LARA shows active V-LARA boundaries. AREA switches the map to the controlled-airspace style. ATC shows every open VATSIM position with its frequency, from ATIS and clearance delivery to center; ranges over 80 NM show only which airport positions are open. The lower left corner names the sector you are in and UNICOM. PIN keeps the window above other windows. FULL toggles fullscreen; Esc exits fullscreen." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="TRAFFIC AND LABELS" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Click a target to cycle its affiliation. Right-click a target or label to rename it. Drag a label to move it. Middle-click a target or label to hide or show its label. LBL cycles label detail." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
@@ -1291,8 +1351,8 @@
 
                                     <GroupBox Header="VATSIM ATC" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
                                         <StackPanel>
-                                            <TextBlock Text="{Binding AtcText}" Foreground="#9AFAD7" />
-                                            <TextBlock Text="ATC on the display shows open center sectors and approach positions. A sector is drawn from the controller's callsign, so it can differ from the area the controller really covers. Altitude limits are not shown."
+                                            <TextBlock Text="{Binding AtcText}" Foreground="#9AFAD7" TextWrapping="Wrap" />
+                                            <TextBlock Text="ATC on the display shows all open positions: center sectors with their boundaries, and other positions at their airport. A sector is drawn from the controller's callsign, so it can differ from the area the controller really covers. Altitude limits are not shown."
                                                        Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,4,0,0" />
                                             <TextBlock Text="Sector boundaries: VAT-Spy Data Project, CC BY-SA 4.0"
                                                        Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,4,0,0" />

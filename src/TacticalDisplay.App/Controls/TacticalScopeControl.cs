@@ -462,9 +462,9 @@ public sealed class TacticalScopeControl : FrameworkElement
                     dc.DrawEllipse(null, AtcSectorPen, new Point(point.x, point.y), 4, 4);
                     y += 13;
                 }
-                foreach (var atcPosition in sector.Positions)
+                foreach (var line in sector.Lines)
                 {
-                    DrawCenteredHaloText(dc, atcPosition.Label, point.x, y, AtcColor, 11, FontWeights.SemiBold);
+                    DrawCenteredHaloText(dc, line, point.x, y, AtcColor, 11, FontWeights.SemiBold);
                     y += 14;
                 }
             }

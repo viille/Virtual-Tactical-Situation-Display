@@ -7,13 +7,16 @@ using TacticalDisplay.Core.Services;
 
 namespace TacticalDisplay.App.Services;
 
-/// <summary>Loads the open VATSIM sectors and approach positions.</summary>
+/// <summary>Loads the open VATSIM positions with their sectors and airports.</summary>
 public sealed class VatsimAtcService : IDisposable
 {
     // Boundaries: VAT-Spy Data Project, CC BY-SA 4.0. Downloaded instead of bundled, so they stay current.
     private const string SectorDataBaseUrl = "https://raw.githubusercontent.com/vatsimnetwork/vatspy-data-project/master";
     private const string DefaultFeedUrl = "https://data.vatsim.net/v3/vatsim-data.json";
     private static readonly TimeSpan SectorDataMaxAge = TimeSpan.FromDays(7);
+
+    /// <summary>The common frequency where no position is open.</summary>
+    public const string Unicom = "UNICOM 122.800";
 
     /// <summary>How long open sectors are shown while the feed is unavailable. An old frequency is worse than none.</summary>
     internal static readonly TimeSpan PositionMaxAge = TimeSpan.FromMinutes(5);
@@ -23,7 +26,7 @@ public sealed class VatsimAtcService : IDisposable
     private readonly TimeProvider _clock;
     private AtcSectorCatalog? _catalog;
     private DateTimeOffset _catalogLoadedAt;
-    private IReadOnlyList<AtcSector> _sectors = [];
+    private AtcOverview _overview = new([], []);
     private DateTimeOffset _sectorsLoadedAt = DateTimeOffset.MinValue;
 
     public VatsimAtcService() : this(new HttpClient { Timeout = TimeSpan.FromSeconds(20) }, AppDataPaths.AirspaceCacheDirectory, TimeProvider.System) { }
@@ -39,7 +42,7 @@ public sealed class VatsimAtcService : IDisposable
     /// <summary>Not for parallel calls. Returns the previous sectors for a few minutes when the feed does not answer.</summary>
     /// <exception cref="InvalidDataException">Nothing usable is available.</exception>
     /// <exception cref="HttpRequestException">Nothing usable is available.</exception>
-    public async Task<IReadOnlyList<AtcSector>> LoadAsync(string? feedUrl, CancellationToken cancellationToken)
+    public async Task<AtcOverview> LoadAsync(string? feedUrl, CancellationToken cancellationToken)
     {
         var now = _clock.GetUtcNow();
         try
@@ -53,16 +56,16 @@ public sealed class VatsimAtcService : IDisposable
             var uri = Uri.TryCreate(feedUrl, UriKind.Absolute, out var configured) && configured.Scheme is "http" or "https" ? configured : new Uri(DefaultFeedUrl);
             await using var stream = await _httpClient.GetStreamAsync(uri, cancellationToken).ConfigureAwait(false);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
-            _sectors = _catalog.Resolve(ReadPositions(document.RootElement));
+            _overview = _catalog.Locate(ReadPositions(document.RootElement));
             _sectorsLoadedAt = now;
-            return _sectors;
+            return _overview;
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or InvalidDataException or InvalidOperationException or OperationCanceledException &&
             !cancellationToken.IsCancellationRequested)
         {
             DataSourceDebugLog.Warn("ATC", $"Open sectors unavailable | {ex.GetType().Name}: {ex.Message}");
-            if (now - _sectorsLoadedAt <= PositionMaxAge) return _sectors;
-            _sectors = [];
+            if (now - _sectorsLoadedAt <= PositionMaxAge) return _overview;
+            _overview = new([], []);
             throw new InvalidDataException("Open VATSIM sectors could not be loaded.", ex);
         }
     }
@@ -72,7 +75,10 @@ public sealed class VatsimAtcService : IDisposable
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("controllers", out var controllers) || controllers.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("The VATSIM feed does not contain controllers.");
         var positions = new List<AtcPosition>();
-        foreach (var controller in controllers.EnumerateArray())
+        // Automatic weather broadcasts are a separate list, which may be missing.
+        var stations = controllers.EnumerateArray().AsEnumerable();
+        if (root.TryGetProperty("atis", out var atis) && atis.ValueKind == JsonValueKind.Array) stations = stations.Concat(atis.EnumerateArray());
+        foreach (var controller in stations)
         {
             if (controller.ValueKind != JsonValueKind.Object || ReadString(controller, "callsign") is not { Length: > 0 and <= 24 } callsign ||
                 ReadString(controller, "frequency") is not { } frequency ||
