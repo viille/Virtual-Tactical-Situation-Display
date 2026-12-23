@@ -51,6 +51,19 @@ public sealed class DebugReportUploadService
             Path.GetTempPath(),
             $"vtsd-debug-report-{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.zip");
 
+        try { return await WriteReportAsync(tempPath, metadata, options, cancellationToken).ConfigureAwait(false); }
+        catch
+        {
+            // The package holds settings and logs, so an unfinished one must not stay on the disk.
+            try { File.Delete(tempPath); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { DataSourceDebugLog.Warn("App", $"Unfinished debug report could not be deleted | error={ex.Message}"); }
+            throw;
+        }
+    }
+
+    private async Task<PreparedDebugReport> WriteReportAsync(string tempPath, DebugReportMetadata metadata,
+        DebugReportOptions options, CancellationToken cancellationToken)
+    {
         var entries = new List<DebugReportEntry>();
         using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
@@ -250,6 +263,7 @@ public sealed class DebugReportUploadService
             return;
         }
 
+        var unreadable = new StringBuilder();
         foreach (var logFile in Directory.EnumerateFiles(logDirectory, "*", SearchOption.AllDirectories)
                      .OrderByDescending(File.GetLastWriteTimeUtc))
         {
@@ -261,17 +275,28 @@ public sealed class DebugReportUploadService
             }
 
             var entryName = $"logs/{relativePath.Replace('\\', '/')}";
-            var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
-            long copiedBytes;
-            await using (var source = new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            await using (var target = entry.Open())
+            FileStream source;
+            try { source = new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                await source.CopyToAsync(target, cancellationToken).ConfigureAwait(false);
-                copiedBytes = source.Length;
+                unreadable.AppendLine($"{relativePath}: {ex.GetType().Name}");
+                continue;
             }
 
-            entries.Add(new DebugReportEntry(entryName, copiedBytes));
+            await using (source)
+            {
+                var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
+                await using var target = entry.Open();
+                await source.CopyToAsync(target, cancellationToken).ConfigureAwait(false);
+                entries.Add(new DebugReportEntry(entryName, source.Position));
+            }
         }
+
+        if (unreadable.Length == 0) return;
+        var note = Encoding.UTF8.GetBytes(unreadable.ToString());
+        await using var noteStream = archive.CreateEntry("logs-not-included.txt", CompressionLevel.Optimal).Open();
+        await noteStream.WriteAsync(note, cancellationToken).ConfigureAwait(false);
+        entries.Add(new DebugReportEntry("logs-not-included.txt", note.Length));
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new()

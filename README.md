@@ -70,7 +70,7 @@ TacticalLink is opt-in. VTSD Cloud sign-in alone does not connect or share locat
 
 ## Tablet Display
 
-Turn on `WEB`, then open the `Web: http://...:8787/` address shown in the app footer from a tablet or another device on the same local network.
+Turn on `WEB`, then open the `Web: http://...:8787/` address shown in the app footer from a tablet or another device on the same local network. The tablet asks once for a code, which VTSD shows under `Settings > Online`. A browser on the same computer needs no code when it is opened through `localhost`.
 
 If the tablet cannot connect, allow VTSD through Windows Firewall for private networks and check that both devices are on the same network.
 

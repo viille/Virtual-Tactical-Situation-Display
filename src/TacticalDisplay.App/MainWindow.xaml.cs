@@ -57,6 +57,8 @@ public partial class MainWindow : Window
     private Rect? _windowedBounds;
     private bool _kneepadWebViewsInitializing;
     private CoreWebView2Environment? _kneepadWebViewEnvironment;
+    private DateTimeOffset _lastKneepadFailureAt;
+    private int _kneepadFailureCount;
     private readonly Dictionary<KneepadPage, WebView2> _kneepadWebViews = new();
 
     public MainWindow()
@@ -128,7 +130,7 @@ public partial class MainWindow : Window
         var tabletUrl = server.LocalUrls.FirstOrDefault(url => !url.Contains("localhost", StringComparison.OrdinalIgnoreCase))
             ?? server.LocalUrls.FirstOrDefault()
             ?? $"http://localhost:{WebDisplayServer.DefaultPort}/";
-        _viewModel.SetWebDisplayStatus($"Web: {tabletUrl}");
+        _viewModel.SetWebDisplayStatus($"Web: {tabletUrl}", $"Open {tabletUrl} on the tablet and enter code {server.PairingCode}. The tablet remembers it.");
     }
 
     private async Task StopWebDisplayServerAsync()
@@ -639,8 +641,9 @@ public partial class MainWindow : Window
     {
         try
         {
-            await TacticalDisplay.App.Cloud.CloudBootstrapper.Provider.GetRequiredService<CloudStartupService>()
-                .InitializeAsync(CancellationToken.None);
+            var startup = TacticalDisplay.App.Cloud.CloudBootstrapper.Provider.GetRequiredService<CloudStartupService>();
+            startup.Recovered += (_, _) => Dispatcher.BeginInvoke(() => { if (!_isClosing) _ = LoadCloudOverlaysAsync(); });
+            await startup.InitializeAsync(CancellationToken.None);
             await LoadCloudOverlaysAsync();
         }
         catch (Exception ex) { DataSourceDebugLog.Warn("Cloud", $"Cloud startup overlay refresh failed | {ex.Message}"); }
@@ -819,6 +822,12 @@ public partial class MainWindow : Window
         try
         {
             await webView.EnsureCoreWebView2Async(environment);
+            webView.CoreWebView2.ProcessFailed += (_, e) =>
+            {
+                var kind = e.ProcessFailedKind;
+                // The control must not be disposed or reloaded inside its own event handler.
+                Dispatcher.BeginInvoke(() => _ = RecoverKneepadWebViewAsync(page, webView, kind));
+            };
             return webView;
         }
         catch
@@ -830,6 +839,34 @@ public partial class MainWindow : Window
             }
             throw;
         }
+    }
+
+    private async Task RecoverKneepadWebViewAsync(KneepadPage page, WebView2 webView, CoreWebView2ProcessFailedKind kind)
+    {
+        if (_isClosing || !_kneepadWebViews.TryGetValue(page, out var current) || !ReferenceEquals(current, webView)) return;
+        DataSourceDebugLog.Warn("App", $"Kneepad WebView2 process failed | kind={kind}");
+        // Helper processes restart by themselves and leave the page usable.
+        if (kind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited
+            or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)) return;
+
+        if (DateTimeOffset.UtcNow - _lastKneepadFailureAt > TimeSpan.FromMinutes(2)) _kneepadFailureCount = 0;
+        _lastKneepadFailureAt = DateTimeOffset.UtcNow;
+        var delay = TimeSpan.FromSeconds(Math.Min(30, 1 << Math.Min(_kneepadFailureCount++, 5)));
+        if (kind is CoreWebView2ProcessFailedKind.BrowserProcessExited)
+        {
+            // Every page shared the browser that is gone.
+            DisposeAllKneepadWebViews();
+            _kneepadWebViewEnvironment = null;
+        }
+        else
+        {
+            _kneepadWebViews.Remove(page);
+            KneepadWebViewHost.Children.Remove(webView);
+            DisposeKneepadWebView(webView);
+        }
+
+        await Task.Delay(delay);
+        if (!_isClosing) await InitializeKneepadWebViewsAsync();
     }
 
     private void DisposeAllKneepadWebViews()

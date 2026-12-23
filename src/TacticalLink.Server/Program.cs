@@ -10,6 +10,14 @@ using TacticalLink.Server;
 using TacticalLink.Server.Aar;
 using TacticalLink.Server.Modules;
 
+if (args is ["--health-check"]) return await ContainerHealthCheck.RunAsync();
+if (TacticalJwtValidator.FindConfigurationError(Environment.GetEnvironmentVariable("TACTICAL_LINK_JWT_PUBLIC_KEY")) is { } configurationError)
+{
+    // Without a usable key the server would run and look healthy, but refuse every client.
+    Console.Error.WriteLine($"TacticalLink cannot start: {configurationError}");
+    return 1;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls(Environment.GetEnvironmentVariable("TACTICAL_LINK_LISTEN_URL") ?? "http://0.0.0.0:8080");
 builder.Services.AddSingleton<BackgroundLoopMonitor>();
@@ -53,12 +61,28 @@ app.Map("/v1", async (HttpContext context, TacticalLinkHub hub) =>
 });
 RelayTestEndpoint.MapIfConfigured(app);
 app.Run();
+return 0;
 
 public sealed record AuthenticatedParticipant(string UserId, string VatsimCid, string Callsign, string? AircraftType, DateTimeOffset ExpiresAt);
 public sealed record ParticipantIdentity(string ParticipantId, string UserId, string VatsimCid, string Callsign, string? AircraftType, DateTimeOffset ExpiresAt);
 
 public static class TacticalJwtValidator
 {
+    public static string? FindConfigurationError(string? publicKey)
+    {
+        if (string.IsNullOrWhiteSpace(publicKey)) return "TACTICAL_LINK_JWT_PUBLIC_KEY is not set.";
+        try
+        {
+            using var rsa = RSA.Create();
+            rsa.ImportFromPem(publicKey.Replace("\\n", "\n"));
+            return null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or CryptographicException)
+        {
+            return "TACTICAL_LINK_JWT_PUBLIC_KEY is not a valid PEM public key.";
+        }
+    }
+
     public static AuthenticatedParticipant Validate(string authorization) => Validate(
         authorization,
         Environment.GetEnvironmentVariable("TACTICAL_LINK_JWT_ISSUER") ?? "https://www.vtsd.app",

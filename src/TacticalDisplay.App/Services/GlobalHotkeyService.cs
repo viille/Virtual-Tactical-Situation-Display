@@ -23,15 +23,24 @@ public sealed class GlobalHotkeyService : IDisposable
     private readonly Action<string> _executeAction;
     private readonly LowLevelKeyboardProc _keyboardProc;
     private readonly DispatcherTimer _gamepadTimer;
-    private readonly HashSet<string> _pressedKeyboardBindings = new(StringComparer.OrdinalIgnoreCase);
+    // Windows silently removes a hook whose thread answers too slowly, and reports nothing. The hook therefore has
+    // a thread of its own that a busy user interface cannot delay, and it is installed again at intervals.
+    private static readonly TimeSpan HookRenewalInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan EmptySlotPollInterval = TimeSpan.FromSeconds(2);
+    // Used only on the hook thread.
+    private readonly Dictionary<string, uint> _pressedKeyboardBindings = new(StringComparer.OrdinalIgnoreCase);
+    private long _emptySlotsPolledAt;
     private readonly XInputState[] _previousGamepadStates = new XInputState[XInputMaxControllers];
     private readonly bool[] _previousGamepadConnected = new bool[XInputMaxControllers];
     private readonly uint[] _previousJoystickButtons = new uint[MaxJoystickDevices];
     private readonly bool[] _previousJoystickConnected = new bool[MaxJoystickDevices];
-    private Dictionary<string, string> _keyboardBindings = new(StringComparer.OrdinalIgnoreCase);
+    private volatile Dictionary<string, string> _keyboardBindings = new(StringComparer.OrdinalIgnoreCase);
     private List<GamepadBinding> _gamepadBindings = [];
     private List<JoystickBinding> _joystickBindings = [];
+    private Thread? _hookThread;
+    private Dispatcher? _hookDispatcher;
     private IntPtr _keyboardHook;
+    private volatile bool _suppressActions;
     private bool _disposed;
 
     public GlobalHotkeyService(Dispatcher dispatcher, Action<string> executeAction)
@@ -49,18 +58,18 @@ public sealed class GlobalHotkeyService : IDisposable
     public event EventHandler<GamepadButtonPressedEventArgs>? GamepadButtonPressed;
     public event EventHandler<JoystickButtonPressedEventArgs>? JoystickButtonPressed;
 
-    public bool SuppressActions { get; set; }
+    public bool SuppressActions { get => _suppressActions; set => _suppressActions = value; }
 
     public void Start(IEnumerable<HotkeyBinding> bindings)
     {
         UpdateBindings(bindings);
-        if (_keyboardHook == IntPtr.Zero)
+        if (_hookThread is null)
         {
-            _keyboardHook = SetKeyboardHook(_keyboardProc);
-            if (_keyboardHook == IntPtr.Zero)
-            {
-                DataSourceDebugLog.Warn("Input", $"Global keyboard hook failed | win32={Marshal.GetLastWin32Error()}");
-            }
+            using var ready = new ManualResetEventSlim();
+            _hookThread = new Thread(() => RunHookThread(ready)) { IsBackground = true, Name = "VTSD keyboard hook" };
+            _hookThread.SetApartmentState(ApartmentState.STA);
+            _hookThread.Start();
+            ready.Wait();
         }
 
         if (!_gamepadTimer.IsEnabled)
@@ -96,7 +105,37 @@ public sealed class GlobalHotkeyService : IDisposable
         _keyboardBindings = keyboardBindings;
         _gamepadBindings = gamepadBindings;
         _joystickBindings = joystickBindings;
-        _pressedKeyboardBindings.Clear();
+        _hookDispatcher?.BeginInvoke(_pressedKeyboardBindings.Clear);
+    }
+
+    private void RunHookThread(ManualResetEventSlim ready)
+    {
+        _hookDispatcher = Dispatcher.CurrentDispatcher;
+        ready.Set();
+        RenewKeyboardHook();
+        var timer = new DispatcherTimer(HookRenewalInterval, DispatcherPriority.Normal, (_, _) => RenewKeyboardHook(), _hookDispatcher);
+        Dispatcher.Run();
+        timer.Stop();
+        if (_keyboardHook != IntPtr.Zero) UnhookWindowsHookEx(_keyboardHook);
+        _keyboardHook = IntPtr.Zero;
+    }
+
+    private void RenewKeyboardHook()
+    {
+        var renewed = SetKeyboardHook(_keyboardProc);
+        if (renewed == IntPtr.Zero)
+        {
+            var error = Marshal.GetLastWin32Error();
+            DataSourceDebugLog.ThrottledDebug("Input", "keyboard-hook-failed", TimeSpan.FromMinutes(5), () => $"Global keyboard hook failed | win32={error}");
+            return;
+        }
+
+        var previous = _keyboardHook;
+        _keyboardHook = renewed;
+        if (previous != IntPtr.Zero) UnhookWindowsHookEx(previous);
+        // A key release that was missed would otherwise block its hotkey for good.
+        foreach (var released in _pressedKeyboardBindings.Where(pressed => !IsVirtualKeyDown((int)pressed.Value)).Select(pressed => pressed.Key).ToList())
+            _pressedKeyboardBindings.Remove(released);
     }
 
     private IntPtr KeyboardHookCallback(int code, IntPtr wParam, IntPtr lParam)
@@ -111,7 +150,7 @@ public sealed class GlobalHotkeyService : IDisposable
                     ReleasePressedKeyboardBinding(hook.VkCode);
                 }
                 else if (_keyboardBindings.TryGetValue(binding, out var action) &&
-                         _pressedKeyboardBindings.Add(binding))
+                         _pressedKeyboardBindings.TryAdd(binding, hook.VkCode))
                 {
                     Dispatch(action);
                 }
@@ -123,20 +162,8 @@ public sealed class GlobalHotkeyService : IDisposable
 
     private void ReleasePressedKeyboardBinding(uint virtualKey)
     {
-        var key = KeyInterop.KeyFromVirtualKey((int)virtualKey);
-        if (key == Key.None)
-        {
-            return;
-        }
-
-        var keyName = NormalizeKeyName(key);
-        foreach (var pressed in _pressedKeyboardBindings
-                     .Where(pressed => pressed.Equals(keyName, StringComparison.OrdinalIgnoreCase) ||
-                         pressed.EndsWith($"+{keyName}", StringComparison.OrdinalIgnoreCase))
-                     .ToList())
-        {
+        foreach (var pressed in _pressedKeyboardBindings.Where(pressed => pressed.Value == virtualKey).Select(pressed => pressed.Key).ToList())
             _pressedKeyboardBindings.Remove(pressed);
-        }
     }
 
     private bool TryBuildKeyboardBinding(uint virtualKey, out string binding)
@@ -233,8 +260,12 @@ public sealed class GlobalHotkeyService : IDisposable
 
     private void PollGamepads()
     {
+        // Asking about a slot without a device is slow in Windows, so those slots are asked less often.
+        var pollEmptySlots = _emptySlotsPolledAt == 0 || Stopwatch.GetElapsedTime(_emptySlotsPolledAt) >= EmptySlotPollInterval;
+        if (pollEmptySlots) _emptySlotsPolledAt = Stopwatch.GetTimestamp();
         for (var index = 0; index < XInputMaxControllers; index++)
         {
+            if (!_previousGamepadConnected[index] && !pollEmptySlots) continue;
             if (XInputGetState(index, out var state) != 0)
             {
                 _previousGamepadConnected[index] = false;
@@ -244,7 +275,7 @@ public sealed class GlobalHotkeyService : IDisposable
 
             var previousButtons = _previousGamepadConnected[index]
                 ? _previousGamepadStates[index].Gamepad.Buttons
-                : (ushort)0;
+                : state.Gamepad.Buttons;
             var currentButtons = state.Gamepad.Buttons;
             var pressedButtons = (ushort)(currentButtons & ~previousButtons);
             if (pressedButtons != 0)
@@ -278,14 +309,15 @@ public sealed class GlobalHotkeyService : IDisposable
             _previousGamepadStates[index] = state;
         }
 
-        PollJoysticks();
+        PollJoysticks(pollEmptySlots);
     }
 
-    private void PollJoysticks()
+    private void PollJoysticks(bool pollEmptySlots)
     {
         var deviceCount = (int)Math.Min(joyGetNumDevs(), (uint)MaxJoystickDevices);
         for (var index = 0; index < MaxJoystickDevices; index++)
         {
+            if (!_previousJoystickConnected[index] && !pollEmptySlots) continue;
             if (index >= deviceCount)
             {
                 _previousJoystickConnected[index] = false;
@@ -425,11 +457,8 @@ public sealed class GlobalHotkeyService : IDisposable
 
         _disposed = true;
         _gamepadTimer.Stop();
-        if (_keyboardHook != IntPtr.Zero)
-        {
-            UnhookWindowsHookEx(_keyboardHook);
-            _keyboardHook = IntPtr.Zero;
-        }
+        _hookDispatcher?.BeginInvokeShutdown(DispatcherPriority.Send);
+        _hookThread?.Join(TimeSpan.FromSeconds(1));
     }
 
     private delegate IntPtr LowLevelKeyboardProc(int code, IntPtr wParam, IntPtr lParam);

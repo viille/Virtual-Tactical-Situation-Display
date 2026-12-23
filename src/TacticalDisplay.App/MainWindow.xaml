@@ -380,7 +380,7 @@
 
                                             <TextBlock Text="KNEEPAD, WEB AND CLOUD" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="KNEE / Ctrl+K opens the kneepad. Add pages with New; pages can contain mission text, an image, a URL or synced Cloud content. Use the arrows or Ctrl+PageUp / Ctrl+PageDown to change pages." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="WEB starts or stops the tablet display. When enabled, open the Web address in the footer on a device on the same local network. Sign in through VTSD Cloud to sync authorized collections, share codes, kneepad pages and map features." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
+                                            <TextBlock Text="WEB starts or stops the tablet display. When enabled, open the Web address in the footer on a device on the same local network and enter the tablet code shown under Settings, Online. Sign in through VTSD Cloud to sync authorized collections, share codes, kneepad pages and map features." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="SETTINGS AND HELP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Open SET to adjust the map, traffic filters, and V-LARA under Display. Use Simulator for the data source and AAR Bridge, Online for VATSIM, TacticalLink, Cloud, and Tablet Web, and Hotkeys for input bindings. Privacy and debug tools are under Support." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
@@ -1012,7 +1012,7 @@
                                 </Style>
                             </StackPanel.Style>
                             <ComboBox ItemsSource="{Binding Path=Aar.AvailableAarTankers}" SelectedItem="{Binding Path=Aar.SelectedAarTanker}" DisplayMemberPath="Callsign" IsEditable="False" MinWidth="180" Margin="0,0,0,4" />
-                            <Button Content="{Binding Path=Aar.AarTransferMode, StringFormat=MODE: {0}}" Command="{Binding Path=Aar.ToggleAarTransferModeCommand}" HorizontalAlignment="Left" Margin="0,0,0,4" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
+                            <Button Content="{Binding Path=Aar.AarTransferMode}" ContentStringFormat="MODE: {0}" Command="{Binding Path=Aar.ToggleAarTransferModeCommand}" HorizontalAlignment="Left" Margin="0,0,0,4" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                 <TextBox Text="{Binding Path=Aar.AarRequestedAmountText, UpdateSourceTrigger=PropertyChanged}" Width="90" Margin="0,0,6,0" ToolTip="Requested amount" />
                                 <ComboBox SelectedValue="{Binding Path=Aar.AarFuelUnit}" SelectedValuePath="Content" Width="58">
@@ -1065,6 +1065,8 @@
                             </Button>
                             <ListBox ItemsSource="{Binding Path=Aar.AarPendingRequests}" SelectedItem="{Binding Path=Aar.SelectedAarRequest}" DisplayMemberPath="DisplayText" MaxHeight="110" />
                             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                <Button Content="{Binding Path=Aar.AarTransferMode}" ContentStringFormat="MODE: {0}" Command="{Binding Path=Aar.ToggleAarTransferModeCommand}" Margin="0,0,4,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480"
+                                        ToolTip="Fuel accepts a request in the mode the receiver chose. DryHookup accepts it without fuel." />
                                 <Button Content="ACCEPT" Command="{Binding Path=Aar.AcceptAarRequestCommand}" Margin="0,0,4,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
                                 <Button Content="REJECT" Command="{Binding Path=Aar.RejectAarRequestCommand}" Margin="0,0,4,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
                                 <Button Content="REMOVE" Command="{Binding Path=Aar.RemoveAarQueueEntryCommand}" Margin="0,0,4,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
@@ -1108,7 +1110,7 @@
                                     <ComboBoxItem Content="KG" /><ComboBoxItem Content="LB" />
                                 </ComboBox>
                                 <Button Content="SET PLAN" Command="{Binding Path=Aar.SetAarPlannedOnloadCommand}" Margin="0,0,6,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                                <Button Content="{Binding Path=Aar.AarTransferMode, StringFormat=MODE: {0}}" Command="{Binding Path=Aar.ToggleAarTransferModeCommand}" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
+                                <Button Content="{Binding Path=Aar.AarTransferMode}" ContentStringFormat="MODE: {0}" Command="{Binding Path=Aar.ToggleAarTransferModeCommand}" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
                             </StackPanel>
                             <WrapPanel>
                                 <Button Content="DISCONNECT" Command="{Binding Path=Aar.DisconnectAarOperationCommand}" Margin="0,0,4,4" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
@@ -1246,6 +1248,15 @@
                                                     AutomationProperties.Name="Desktop display refresh rate (Hz)"
                                                     ToolTip="Scope update target and map update limit during turns. Actual updates depend on the simulator feed and renderer."
                                                     Value="{Binding DisplayRefreshRateHz, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                    Margin="4,2,4,0" />
+                                            <TextBlock Text="{Binding TrailLengthText}"
+                                                       Foreground="#7CB9A9"
+                                                       Margin="4,8,4,0" />
+                                            <Slider Minimum="10" Maximum="600" TickFrequency="10"
+                                                    IsSnapToTickEnabled="True"
+                                                    AutomationProperties.Name="Trail length (seconds)"
+                                                    ToolTip="How far back in time the target trails reach. Also used on the tablet."
+                                                    Value="{Binding TrailLengthSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                     Margin="4,2,4,0" />
                                             <TextBlock Text="Direction reference"
                                                        Foreground="#7CB9A9"
@@ -1444,6 +1455,8 @@
                                                       IsChecked="{Binding WebServerEnabled, Mode=TwoWay}"
                                                       Foreground="#D9F2EC" />
                                             <TextBlock Text="{Binding WebDisplayText}" Foreground="#9AFAD7"
+                                                       TextWrapping="Wrap" Margin="0,6,0,0" />
+                                            <TextBlock Text="{Binding WebDisplayPairingText}" Foreground="#D9F2EC"
                                                        TextWrapping="Wrap" Margin="0,6,0,0" />
                                         </StackPanel>
                                     </GroupBox>

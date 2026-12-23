@@ -12,6 +12,67 @@ namespace TacticalDisplay.Tests;
 public sealed class CloudIntegrationTests
 {
     [Fact]
+    public async Task StartupRecoversWhenTheNetworkBecomesAvailableLater()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "vtsd-startup-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var online = false;
+            var client = CreateClient(request =>
+            {
+                if (!online) throw new HttpRequestException("no network");
+                return request.RequestUri!.AbsolutePath.EndsWith("/me", StringComparison.Ordinal)
+                    ? Json(HttpStatusCode.OK, "{\"user\":{\"id\":\"1\",\"displayName\":\"Pilot\",\"vatsimCid\":\"123\"}}")
+                    : Json(HttpStatusCode.OK, "{\"collections\":[]}");
+            }, "session");
+            var telemetry = new RecordingTelemetry();
+            var cache = new LocalCollectionCache(Path.Combine(root, "cache"));
+            var content = new CloudContentStore(cache);
+            var collections = new CollectionService(client, new KneepadSyncService(client), new MapFeatureSyncService(client), cache, content, telemetry);
+            var auth = new AuthService(client, new DeviceLoginService(client, TimeSpan.Zero), new MemoryTokenStore("session"), telemetry);
+            var startup = new CloudStartupService(auth, collections, new CloudOverlaySettingsStore(Path.Combine(root, "overlays.json")),
+                new CloudPreferencesStore(Path.Combine(root, "preferences.json")), telemetry, content, [TimeSpan.FromMilliseconds(20)]);
+            var recovered = 0;
+            startup.Recovered += (_, _) => recovered++;
+
+            await startup.InitializeAsync(CancellationToken.None);
+            Assert.Equal(AuthStatus.OfflineUnknown, auth.State.Status);
+            var background = startup.RunUntilInitializedAsync(CancellationToken.None);
+            await Task.Delay(100);
+            Assert.False(background.IsCompleted);
+            online = true;
+            await background.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.Equal(AuthStatus.SignedIn, auth.State.Status);
+            Assert.Equal(1, recovered);
+            Assert.Single(telemetry.Events, name => name == "app_started");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task DeviceLoginSurvivesAShortNetworkOutage()
+    {
+        var polls = 0;
+        var client = CreateClient(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/start", StringComparison.Ordinal))
+                return Json(HttpStatusCode.OK, $"{{\"requestId\":\"r\",\"requestToken\":\"t\",\"loginUrl\":\"https://dashboard.test/login\",\"expiresAt\":\"{DateTimeOffset.UtcNow.AddMinutes(1):O}\"}}");
+            return ++polls switch
+            {
+                1 => throw new HttpRequestException("no network"),
+                2 => Json(HttpStatusCode.BadGateway, "[]"),
+                _ => Json(HttpStatusCode.OK, "{\"status\":\"completed\",\"sessionToken\":\"new-session\"}")
+            };
+        });
+
+        var status = await new DeviceLoginService(client, TimeSpan.FromMilliseconds(1)).SignInAsync(_ => { }, CancellationToken.None);
+
+        Assert.Equal("new-session", status.SessionToken);
+        Assert.Equal(3, polls);
+    }
+
+    [Fact]
     public async Task PublicCollectionsRequestDoesNotRequireToken()
     {
         HttpRequestMessage? captured = null;

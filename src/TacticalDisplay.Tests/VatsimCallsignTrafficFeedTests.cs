@@ -134,6 +134,50 @@ public sealed class VatsimCallsignTrafficFeedTests
         await feed.DisposeAsync();
     }
 
+    [Theory]
+    [InlineData(100, "OLD1")]
+    [InlineData(181, null)]
+    public async Task Enrichment_CallsignIsReleasedOnlyAfterItsPilotHasBeenAwayForLong(int secondsAway, string? expected)
+    {
+        var inner = new ManualTrafficFeed();
+        await using var feed = new VatsimCallsignTrafficFeed(inner, new TacticalDisplaySettings { VatsimDataFeedUrl = "https://unit.test/feed.json" },
+            () => null, new HttpClient(new JsonHandler("""
+                {"general":{},"pilots":[{"callsign":"OLD1","latitude":60.1,"longitude":24,"altitude":5000,"groundspeed":250,"heading":180},{"callsign":"FAR1","latitude":10,"longitude":24,"altitude":5000,"groundspeed":250,"heading":180}]}
+                """)));
+        var published = System.Threading.Channels.Channel.CreateUnbounded<TrafficSnapshot>();
+        feed.SnapshotReceived += (_, snapshot) => published.Writer.TryWrite(snapshot);
+        var start = DateTimeOffset.UtcNow;
+        async Task<string?> PublishAsync(int seconds, double latitude, bool pilotAway)
+        {
+            var timestamp = start.AddSeconds(seconds);
+            var contacts = new List<TrafficContactState> { new("T1", null, latitude, 24, 5000, 180, 250, timestamp) };
+            // A direct contact reserves its callsign, which takes the pilot out of the candidates.
+            if (pilotAway) contacts.Add(new("link", "OLD1", 61, 24, 5000, 180, 250, timestamp, Source: TrackSource.TacticalLink));
+            inner.Publish(new TrafficSnapshot(new OwnshipState("OWN", 60, 24, 5000, 90, 250, timestamp), contacts, timestamp));
+            var result = await published.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            return result.Contacts.Single(contact => contact.Id == "T1").Callsign;
+        }
+
+        Assert.Equal("OLD1", await PublishAsync(0, 60.1, pilotAway: false));
+        await PublishAsync(secondsAway, 62, pilotAway: true);
+        Assert.Equal(expected, await PublishAsync(secondsAway + 1, 62, pilotAway: false));
+    }
+
+    [Fact]
+    public async Task Enrichment_FailingReceiverGetsEachSnapshotOnlyOnce()
+    {
+        var inner = new ManualTrafficFeed();
+        await using var feed = new VatsimCallsignTrafficFeed(inner, new TacticalDisplaySettings { VatsimDataFeedUrl = "https://unit.test/feed.json" },
+            () => null, new HttpClient(new JsonHandler("""{"general":{},"pilots":[]}""")));
+        var received = 0;
+        feed.SnapshotReceived += (_, _) => { received++; throw new InvalidOperationException("receiver failed"); };
+
+        for (var second = 0; second < 2; second++)
+            inner.Publish(Snapshot(DateTimeOffset.UtcNow.AddSeconds(second), null));
+
+        Assert.Equal(2, received);
+    }
+
     [Fact]
     public async Task Enrichment_WeakReplacementDoesNotExtendPreviousCallsign()
     {

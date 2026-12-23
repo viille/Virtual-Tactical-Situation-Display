@@ -17,6 +17,8 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
     private const int RequiredStableCallsignSwitchMatches = 3;
     private const double StrongSwitchMaxDistanceNm = 0.75;
     private const double StrongSwitchMaxAltitudeDeltaFt = 400;
+    // Long enough for gaps in the matching, but a pilot who has left must not keep the callsign for good.
+    private static readonly TimeSpan ConfirmedCallsignRetention = TimeSpan.FromSeconds(180);
     private static readonly TimeSpan SnapshotHistoryRetention = TimeSpan.FromSeconds(60);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -34,6 +36,7 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
     private Task<IReadOnlyList<VatsimPilotCandidate>>? _pilotRefresh;
     private DateTimeOffset _lastSuccessfulRefreshAt = DateTimeOffset.MinValue;
     private DateTimeOffset _lastRefreshAt = DateTimeOffset.MinValue;
+    private bool _lastRefreshFailed;
     private bool _isEnriching;
     private TrafficSnapshot? _pendingSnapshot;
     private long _connectionEpoch;
@@ -181,13 +184,27 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
             _lastObservedConnectionEpoch = connectionEpoch;
         }
 
+        // The snapshot is handed on outside the lock and the enrichment: a slow or failing
+        // receiver must not hold up connection changes or cause a second publication.
+        if (Enrich(snapshot, connectionEpoch) is not { } published) return;
+        try { SnapshotReceived?.Invoke(this, published); }
+        catch (Exception ex)
+        {
+            // Letting this through would leave the feed marked as busy and stop every later snapshot.
+            DataSourceDebugLog.ThrottledDebug(LogSource, "snapshot-receiver-failed", TimeSpan.FromSeconds(30),
+                () => $"Snapshot receiver failed | error={ex}");
+        }
+    }
+
+    private TrafficSnapshot? Enrich(TrafficSnapshot snapshot, long connectionEpoch)
+    {
         try
         {
             var pilots = GetPilots();
             if (connectionEpoch != GetConnectionEpoch())
             {
                 _callsignConfirmations.Clear();
-                return;
+                return null;
             }
             var history = GetSnapshotHistory();
             var identity = _getOwnshipIdentity();
@@ -214,14 +231,14 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
                 {
                     _callsignConfirmations.Clear();
                     _lastObservedConnectionEpoch = _connectionEpoch;
-                    return;
+                    return null;
                 }
 
                 published = ReconcilePublication(confirmed, identity);
-                SnapshotReceived?.Invoke(this, published);
             }
 
             LogEnrichmentSummary(snapshot, published, pilots);
+            return published;
         }
         catch (Exception ex)
         {
@@ -232,15 +249,10 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
                 () => $"Callsign lookup failed; publishing simulator snapshot unchanged | error={ex.Message}");
             lock (_pendingSnapshotLock)
             {
-                if (connectionEpoch == _connectionEpoch)
-                {
-                    SnapshotReceived?.Invoke(this, ReconcilePublication(snapshot, GetPublicationIdentity()));
-                }
-                else if (connectionEpoch != _connectionEpoch)
-                {
-                    _callsignConfirmations.Clear();
-                    _lastObservedConnectionEpoch = _connectionEpoch;
-                }
+                if (connectionEpoch == _connectionEpoch) return ReconcilePublication(snapshot, GetPublicationIdentity());
+                _callsignConfirmations.Clear();
+                _lastObservedConnectionEpoch = _connectionEpoch;
+                return null;
             }
         }
     }
@@ -315,7 +327,9 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
     {
         var now = DateTimeOffset.UtcNow;
         var refreshInterval = TimeSpan.FromSeconds(Math.Clamp(_settings.VatsimCallsignRefreshSeconds, 15, 300));
-        if (_pilotRefresh is null && now - _lastRefreshAt >= refreshInterval)
+        // After a failure the next attempt follows sooner, so that one bad request does not cost a whole interval.
+        var retryInterval = _lastRefreshFailed ? TimeSpan.FromSeconds(Math.Min(15, refreshInterval.TotalSeconds)) : refreshInterval;
+        if (_pilotRefresh is null && now - _lastRefreshAt >= retryInterval)
         {
             _lastRefreshAt = now;
             _pilotRefresh = RefreshPilotsAsync();
@@ -324,6 +338,7 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
         if (_pilotRefresh is { IsCompleted: true } completed)
         {
             _pilotRefresh = null;
+            _lastRefreshFailed = !completed.IsCompletedSuccessfully;
             if (completed.IsCompletedSuccessfully)
             {
                 _cachedPilots = completed.Result;
@@ -337,7 +352,7 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
             }
         }
 
-        return now - _lastSuccessfulRefreshAt <= refreshInterval + TimeSpan.FromSeconds(10)
+        return now - _lastSuccessfulRefreshAt <= refreshInterval + TimeSpan.FromSeconds(40)
             ? _cachedPilots
             : [];
     }
@@ -428,9 +443,16 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
             {
                 var contactIdentity = ContactIdentityKey(enrichedContact);
                 if (_callsignConfirmations.TryGetValue(contactIdentity, out var previous) &&
-                    previous.ConfirmedCallsign is not null && previous.LastConfirmedEvidenceAt.HasValue)
+                    previous.ConfirmedCallsign is not null && previous.LastConfirmedEvidenceAt is { } evidenceAt)
                 {
-                    confirmedContacts.Add(enrichedContact with { Callsign = previous.ConfirmedCallsign });
+                    // A pilot who is still online keeps the callsign even when the match is ambiguous for a long time.
+                    // Without a feed there is nothing to compare with, so an outage alone never drops a callsign either.
+                    if (pilots.Count > 0 && !pilotUpdatesByCallsign.ContainsKey(previous.ConfirmedCallsign) && originalContact.Timestamp - evidenceAt > ConfirmedCallsignRetention)
+                    {
+                        _callsignConfirmations.Remove(contactIdentity);
+                        confirmedContacts.Add(enrichedContact with { CallsignRevoked = true });
+                    }
+                    else confirmedContacts.Add(enrichedContact with { Callsign = previous.ConfirmedCallsign });
                 }
                 else
                 {

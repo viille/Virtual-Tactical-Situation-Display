@@ -10,7 +10,8 @@ public static class TacticalInterceptCalculator
         var ownSpeedKt = ownship.SpeedKt ?? 0;
         var targetSpeedKt = target.SpeedKt ?? 0;
         var targetHeadingDeg = target.HeadingDeg ?? 0;
-        if (ownSpeedKt <= 1 || target.RangeNm <= 0)
+        // A moving target without a heading has no known course; assuming north would point the wrong way.
+        if (ownSpeedKt <= 1 || target.RangeNm <= 0 || (target.HeadingDeg is null && targetSpeedKt > 1))
         {
             return InterceptSolution.None;
         }

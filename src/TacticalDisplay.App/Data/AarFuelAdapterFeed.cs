@@ -85,7 +85,9 @@ public sealed class AarFuelAdapterFeed : ITrafficDataFeed, IAarPoseSource, IAarF
     {
         var wasConnected = false;
         var nextConnectionAttemptAt = DateTimeOffset.MinValue;
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        var failedRefreshes = 0;
+        // TacticalLink regards fuel data older than five seconds as lost, so it must be read well within that.
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
         while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
         {
             if (!_inner.IsConnected)
@@ -109,9 +111,19 @@ public sealed class AarFuelAdapterFeed : ITrafficDataFeed, IAarPoseSource, IAarF
             }
             else if (adapter.RuntimeState is AarBridgeRuntimeState.ConnectedReadOnly or AarBridgeRuntimeState.ConnectedWritable)
             {
-                try { await adapter.RefreshFuelStateAsync(cancellationToken).ConfigureAwait(false); }
+                try
+                {
+                    await adapter.RefreshFuelStateAsync(cancellationToken).ConfigureAwait(false);
+                    failedRefreshes = 0;
+                }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-                catch { adapter.MarkSimulatorDisconnected(); }
+                catch
+                {
+                    // A single missed answer, for example while the simulator loads scenery, is not a disconnect.
+                    if (++failedRefreshes < 2) continue;
+                    failedRefreshes = 0;
+                    adapter.MarkSimulatorDisconnected();
+                }
             }
         }
     }

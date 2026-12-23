@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.16.4-rc.4 (Unreleased)
+- Refuse to add fuel in MSFS when a tank is already full. Bridges up to 1.1.9 write such a tank as empty. The bridge source is fixed as 1.1.10, but the embedded package must still be rebuilt with the MSFS SDK.
+- Do not count engine fuel burn as transferred AAR fuel, and always report fuel that was added when a transfer is cancelled during verification.
+- Keep the agreed AAR flow rate when a fuel write takes longer than a second, compensate for clock differences between the aircraft, and tolerate one missed fuel reading.
+- Keep the selected tanker, receiver, and request while the AAR panel updates. Let the receiver choose Dry Hookup before requesting, accept requests in the mode they were made in, and show failed commands.
+- Require a pairing code for the tablet display on other devices. Tablets keep working after VTSD restarts.
+- Show NO NEW SIMULATOR DATA and age the traffic when the simulator stops sending data.
+- Add a trail length setting from 10 seconds to 10 minutes, also used on the tablet. It replaces the earlier limit of 90 updates.
+- Tablet: draw the bullseye, follow declutter, keep web pages in the kneepad from reloading, keep error messages visible, and work without WebGL or internet access. Send airspace and kneepad text only when they change.
+- Retry VTSD Cloud in the background after a failed start, and continue signing in through short network outages.
+- Keep global hotkeys working when Windows removes the keyboard hook, and recover the kneepad browser after a crash.
+- Use ground speed instead of indicated airspeed for ownship on the older X-Plane connection. Show no intercept for a moving target without a known heading.
+- Release a VATSIM callsign when its pilot has been offline for three minutes, and retry a failed VATSIM download sooner.
+- Create debug reports even when a log cannot be read, and delete unfinished packages.
+- Run the tests before publishing a release. The TacticalLink server refuses to start without a valid JWT public key, and its container has a health check.
+
 ## 0.16.4-rc.3 - 2026-12-22
 - Wait between SimConnect sessions that fail or end, instead of reopening them without a pause, and keep at most ten archived debug logs.
 - Keep TacticalLink server loops running after a failed pass, and return HTTP 503 with the loop names from `/healthz` when one stalls.

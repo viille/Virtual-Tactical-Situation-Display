@@ -59,18 +59,19 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
     public Task<string> MoveQueueEntryAsync(string requestId, int position, CancellationToken token) =>
         SendAsync("MOVE_QUEUE_ENTRY", null, new { requestId, position }, token);
 
-    public Task<string> RespondToRequestAsync(string requestId, bool accept, string transferMode, double? plannedKg, CancellationToken token)
+    public Task<string> RespondToRequestAsync(string requestId, bool accept, string? transferMode, double? plannedKg, CancellationToken token)
     {
         var payload = new Dictionary<string, object?> { ["requestId"] = requestId, ["transferMode"] = transferMode };
         if (plannedKg.HasValue) payload["plannedKg"] = plannedKg.Value;
         return SendAsync(accept ? "ACCEPT_REQUEST" : "REJECT_REQUEST", null, payload, token);
     }
 
-    public Task<string> AcceptRequestAsync(string requestId, string transferMode, double? plannedKg, CancellationToken token) =>
+    /// <param name="transferMode">Null accepts the request in the mode that it was made in.</param>
+    public Task<string> AcceptRequestAsync(string requestId, string? transferMode, double? plannedKg, CancellationToken token) =>
         RespondToRequestAsync(requestId, accept: true, transferMode, plannedKg, token);
 
     public Task<string> RejectRequestAsync(string requestId, CancellationToken token) =>
-        RespondToRequestAsync(requestId, accept: false, "Fuel", null, token);
+        RespondToRequestAsync(requestId, accept: false, null, null, token);
 
     public Task<string> CancelRequestAsync(string requestId, CancellationToken token) =>
         SendAsync("CANCEL_REQUEST", null, new { requestId }, token);
@@ -106,7 +107,8 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
             previous = _previousOwnship;
             _previousOwnship = ownship;
         }
-        return SendAsync("POSE_UPDATE", null, AarPoseConverter.Convert(ownship, previous), token);
+        var pose = AarPoseConverter.Convert(ownship, previous);
+        return SendAsync("POSE_UPDATE", null, pose with { TimestampUtc = pose.TimestampUtc + _transport.ServerClockOffset }, token);
     }
 
     public Task<string> PublishFuelStatusAsync(double currentFuelKg, double capacityKg, bool adapterReady, string? appliedOperationId, double lastAppliedTransferredKg, CancellationToken token) =>
@@ -299,7 +301,8 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
             NumberValue(node, "requestedKg", out var requested) ? requested : null,
             NumberValue(node, "queueOrder", out var order) ? (int)order : 0,
             StringValue(node, "status", out var status) ? status ?? "Pending" : "Pending",
-            StringValue(node, "operationId", out var operationId) ? operationId : null);
+            StringValue(node, "operationId", out var operationId) ? operationId : null,
+            StringValue(node, "transferMode", out var mode) ? ParseTransferMode(mode) : AarTransferMode.Fuel);
     }
 
     private static AarFuelSummaryState ReadFuelSummary(JsonElement node) => new(

@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using System.Windows.Threading;
 using TacticalDisplay.App.ViewModels;
+using TacticalDisplay.Core.Math;
 using TacticalDisplay.Core.Models;
 
 namespace TacticalDisplay.App.Services;
@@ -19,6 +20,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
     private const int MaxConcurrentClients = 16;
     private const int MaxRequestBodyBytes = 16 * 1024;
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
+    // A large kneepad image takes a while over a weak Wi-Fi connection.
+    private static readonly TimeSpan ImageTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan CommandDispatchRefreshThreshold = TimeSpan.FromMilliseconds(1500);
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -29,7 +32,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
     private readonly MainViewModel _viewModel;
     private readonly Dispatcher _dispatcher;
     private readonly int _port;
-    private readonly string _commandToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+    private readonly WebDisplayAccess _access;
+    private readonly object _airspaceLock = new();
+    private (AirspaceRequest Request, long CreatedAt, IReadOnlyList<WebAirspace> Airspaces, string Version)? _airspaceCache;
     private readonly CancellationTokenSource _cts = new();
     private TcpListener? _listener;
     private Task? _serverTask;
@@ -40,7 +45,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
         _viewModel = viewModel;
         _dispatcher = dispatcher;
         _port = port;
+        _access = WebDisplayAccess.LoadOrCreate(Path.Combine(AppDataPaths.ApplicationDataDirectory, "tablet-code.txt"));
     }
+
+    public string PairingCode => _access.DisplayCode;
 
     public IReadOnlyList<string> LocalUrls { get; private set; } = [];
 
@@ -120,6 +128,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
             catch (Exception ex)
             {
                 DataSourceDebugLog.Info("Web", $"Accept failed | {ex}");
+                // A lasting error would otherwise repeat as fast as the processor allows.
+                try { await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
                 continue;
             }
 
@@ -149,25 +160,11 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 return;
             }
 
-            var (method, path, body) = request.Value;
+            var (method, path, body) = (request.Method, request.Path, request.Body);
             if (!string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
             {
                 await WriteResponseAsync(stream, 405, "Method Not Allowed", "text/plain; charset=utf-8", "Only GET and POST are supported.", cancellationToken).ConfigureAwait(false);
-                return;
-            }
-
-            if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && path is "/" or "/index.html")
-            {
-                await WriteResponseAsync(stream, 200, "OK", "text/html; charset=utf-8", BuildIndexHtml(), cancellationToken).ConfigureAwait(false);
-                return;
-            }
-
-            if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && path == "/api/snapshot")
-            {
-                var snapshot = await CaptureSnapshotAsync(cancellationToken).ConfigureAwait(false);
-                var json = JsonSerializer.Serialize(snapshot, JsonOptions);
-                await WriteResponseAsync(stream, 200, "OK", "application/json; charset=utf-8", json, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -177,8 +174,41 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 return;
             }
 
+            var isPage = method == "GET" && path is "/" or "/index.html";
+            if (!_access.IsAllowed((client.Client.RemoteEndPoint as IPEndPoint)?.Address, request, out var usedCode))
+            {
+                if (isPage)
+                {
+                    // Slows down guessing; a person typing the code does not notice it.
+                    var wrongCode = request.Query("code") is not null;
+                    if (wrongCode) await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
+                    await WriteResponseAsync(stream, 401, "Unauthorized", "text/html; charset=utf-8",
+                        PairingHtml.Replace("{{MESSAGE}}", wrongCode ? "That code is not correct." : string.Empty, StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                await WriteResponseAsync(stream, 401, "Unauthorized", "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"Pairing required\"}", cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            if (isPage)
+            {
+                await WriteResponseAsync(stream, 200, "OK", "text/html; charset=utf-8", BuildIndexHtml(), cancellationToken,
+                    usedCode ? $"Set-Cookie: {_access.CookieHeader}\r\n" : string.Empty).ConfigureAwait(false);
+                return;
+            }
+
+            if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && path == "/api/snapshot")
+            {
+                var snapshot = await CaptureSnapshotAsync(request.Query("airspaces"), request.Query("mission"), cancellationToken).ConfigureAwait(false);
+                var json = JsonSerializer.Serialize(snapshot, JsonOptions);
+                await WriteResponseAsync(stream, 200, "OK", "application/json; charset=utf-8", json, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && path == "/api/kneepad-image")
             {
+                timeout.CancelAfter(ImageTimeout);
                 await WriteKneepadImageResponseAsync(stream, cancellationToken).ConfigureAwait(false);
                 return;
             }
@@ -192,7 +222,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                     return;
                 }
 
-                if (!IsValidCommandToken(commandRequest.Token))
+                if (!_access.IsValidCommandToken(commandRequest.Token))
                 {
                     await WriteResponseAsync(stream, 403, "Forbidden", "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"Invalid command token\"}", cancellationToken).ConfigureAwait(false);
                     return;
@@ -225,7 +255,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         }
     }
 
-    private static async Task<(string Method, string Path, string Body)?> ReadRequestAsync(NetworkStream stream, CancellationToken cancellationToken)
+    private static async Task<WebDisplayRequest?> ReadRequestAsync(NetworkStream stream, CancellationToken cancellationToken)
     {
         var buffer = new byte[8192];
         using var memory = new MemoryStream();
@@ -270,29 +300,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
         var bytes = memory.ToArray();
         var text = Encoding.ASCII.GetString(bytes, 0, headerEnd);
-        var firstLineEnd = text.IndexOf("\r\n", StringComparison.Ordinal);
-        if (firstLineEnd < 0)
-        {
-            return null;
-        }
-
-        var firstLine = text[..firstLineEnd];
-        var parts = firstLine.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 2)
-        {
-            return null;
-        }
-
-        var path = parts[1];
-        var queryStart = path.IndexOf('?', StringComparison.Ordinal);
-        if (queryStart >= 0)
-        {
-            path = path[..queryStart];
-        }
-
         var bodyStart = headerEnd + 4;
         var body = bodyStart < bytes.Length ? Encoding.UTF8.GetString(bytes, bodyStart, bytes.Length - bodyStart) : string.Empty;
-        return (parts[0], Uri.UnescapeDataString(path), body);
+        return WebDisplayRequest.Parse(text, body);
     }
 
     private static int ParseContentLength(string headers)
@@ -316,14 +326,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     }
 
     private string BuildIndexHtml() =>
-        IndexHtml.Replace("{{COMMAND_TOKEN}}", _commandToken, StringComparison.Ordinal);
-
-    private bool IsValidCommandToken(string? token) =>
-        !string.IsNullOrWhiteSpace(token) &&
-        token.Length == _commandToken.Length &&
-        CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(token),
-            Encoding.UTF8.GetBytes(_commandToken));
+        IndexHtml.Replace("{{COMMAND_TOKEN}}", _access.CommandToken, StringComparison.Ordinal);
 
     private static CommandRequest? ParseCommand(string body)
     {
@@ -360,11 +363,13 @@ public sealed class WebDisplayServer : IAsyncDisposable
         string reason,
         string contentType,
         string body,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string extraHeaders = "")
     {
         var bodyBytes = Encoding.UTF8.GetBytes(body);
         var header =
             $"HTTP/1.1 {statusCode} {reason}\r\n" +
+            extraHeaders +
             $"Content-Type: {contentType}\r\n" +
             $"Content-Length: {bodyBytes.Length.ToString(CultureInfo.InvariantCulture)}\r\n" +
             "Cache-Control: no-store\r\n" +
@@ -406,7 +411,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
         await stream.WriteAsync(bodyBytes, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<WebSnapshot> CaptureSnapshotAsync(CancellationToken cancellationToken)
+    /// <param name="knownAirspaces">Airspace version the tablet already has; unchanged airspaces are not sent again.</param>
+    /// <param name="knownMission">Kneepad text version the tablet already has.</param>
+    private async Task<WebSnapshot> CaptureSnapshotAsync(string? knownAirspaces, string? knownMission, CancellationToken cancellationToken)
     {
         if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
         {
@@ -415,13 +422,24 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
         try
         {
-            if (_dispatcher.CheckAccess())
+            // Only reading the live state needs the user interface thread; the rest runs on this one.
+            var (snapshot, airspaceRequest, imagePath) = _dispatcher.CheckAccess()
+                ? BuildSnapshot()
+                : await _dispatcher.InvokeAsync(BuildSnapshot, DispatcherPriority.Normal, cancellationToken).Task.ConfigureAwait(false);
+            var (airspaces, airspacesVersion) = GetWebAirspaces(airspaceRequest);
+            var missionVersion = HashText(snapshot.Kneepad.MissionInformation ?? string.Empty);
+            return snapshot with
             {
-                return BuildSnapshot();
-            }
-
-            return await _dispatcher.InvokeAsync(BuildSnapshot, DispatcherPriority.Send, cancellationToken)
-                .Task.ConfigureAwait(false);
+                Airspaces = airspacesVersion == knownAirspaces ? null : airspaces,
+                AirspacesVersion = airspacesVersion,
+                Kneepad = snapshot.Kneepad with
+                {
+                    MissionInformation = missionVersion == knownMission ? null : snapshot.Kneepad.MissionInformation,
+                    MissionVersion = missionVersion,
+                    HasImage = imagePath is not null && File.Exists(imagePath),
+                    ImageVersion = imagePath is null ? null : HashText($"{imagePath}|{File.GetLastWriteTimeUtc(imagePath).Ticks}")
+                }
+            };
         }
         catch (Exception ex)
         {
@@ -429,13 +447,16 @@ public sealed class WebDisplayServer : IAsyncDisposable
         }
     }
 
-    private WebSnapshot BuildSnapshot()
+    private (WebSnapshot Snapshot, AirspaceRequest Airspaces, string? ImagePath) BuildSnapshot()
     {
         var picture = _viewModel.Picture;
         var settings = _viewModel.Settings;
+        var kneepad = BuildWebKneepad(settings, out var imagePath);
+        var airspaceRequest = new AirspaceRequest(_viewModel.Airspaces, picture is not null && settings.ShowAirspaceBoundaries,
+            settings.ShowUpcomingAirspaceBookings, settings.ShowOnlyActiveAirspaceBoundaries);
         if (picture is null)
         {
-            return new WebSnapshot(
+            return (new WebSnapshot(
                 false,
                 "Waiting for ownship data",
                 _viewModel.ConnectionText,
@@ -466,13 +487,14 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 _viewModel.InterceptSelectionArmed,
                 _viewModel.InterceptTargetId,
                 settings.TargetSymbolScale,
-                BuildWebKneepad(settings),
-                [],
+                kneepad,
                 null,
-                []);
+                null,
+                []), airspaceRequest, imagePath);
         }
 
-        return new WebSnapshot(
+        var ownship = picture.Ownship;
+        return (new WebSnapshot(
             true,
             "OK",
             _viewModel.ConnectionText,
@@ -503,8 +525,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
             _viewModel.InterceptSelectionArmed,
             _viewModel.InterceptTargetId,
             settings.TargetSymbolScale,
-            BuildWebKneepad(settings),
-            BuildWebAirspaces(settings),
+            kneepad,
+            null,
             new WebOwnship(
                 picture.Ownship.Id,
                 picture.Ownship.LatitudeDeg,
@@ -528,17 +550,22 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 target.ClosureKt,
                 target.Timestamp,
                 target.History
-                    .TakeLast(40)
                     .Select(static point => new WebHistoryPoint(
-                        point.LatitudeDeg,
-                        point.LongitudeDeg,
-                        point.AltitudeFt,
-                        point.Timestamp))
+                        Math.Round(point.LatitudeDeg, 5),
+                        Math.Round(point.LongitudeDeg, 5)))
                     .ToArray()))
-                .ToArray());
+                .ToArray(),
+            picture.OutdatedText,
+            settings.BullseyeLatitudeDeg is { } bullLat && settings.BullseyeLongitudeDeg is { } bullLon
+                ? new WebBullseye(
+                    GeoMath.DistanceNm(ownship.LatitudeDeg, ownship.LongitudeDeg, bullLat, bullLon),
+                    GeoMath.InitialBearingDeg(ownship.LatitudeDeg, ownship.LongitudeDeg, bullLat, bullLon))
+                : null), airspaceRequest, imagePath);
     }
 
-    private WebKneepad BuildWebKneepad(TacticalDisplaySettings settings)
+    private static string HashText(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)), 0, 8);
+
+    private WebKneepad BuildWebKneepad(TacticalDisplaySettings settings, out string? imagePath)
     {
         var pages = settings.KneepadPages.Count == 0 ? [new KneepadPage()] : settings.KneepadPages;
         var pageIndex = Math.Clamp(settings.SelectedKneepadPageIndex, 0, pages.Count - 1);
@@ -548,13 +575,15 @@ public sealed class WebDisplayServer : IAsyncDisposable
             string.Equals(page.ContentMode, "Mission", StringComparison.OrdinalIgnoreCase) ? "Mission" :
             "Empty";
         var url = NormalizeKneepadUrl(page.Url);
+        // The file is looked for later: a sleeping network drive must not stop the user interface.
+        imagePath = mode == "Image" && !string.IsNullOrWhiteSpace(page.ImagePath) ? page.ImagePath : null;
         return new WebKneepad(
             _viewModel.ShowKneepad,
             pageIndex + 1,
             pages.Count,
             mode,
             page.MissionInformation,
-            mode == "Image" && !string.IsNullOrWhiteSpace(page.ImagePath) && File.Exists(page.ImagePath),
+            false,
             mode == "Url" && Uri.TryCreate(url, UriKind.Absolute, out _) ? url : string.Empty);
     }
 
@@ -572,17 +601,31 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 : $"https://{trimmed}";
     }
 
-    private IReadOnlyList<WebAirspace> BuildWebAirspaces(TacticalDisplaySettings settings)
+    private (IReadOnlyList<WebAirspace> Airspaces, string Version) GetWebAirspaces(AirspaceRequest request)
     {
-        if (!settings.ShowAirspaceBoundaries)
+        lock (_airspaceLock)
+        {
+            // Bookings start and end with the clock, so the result is checked again every few seconds.
+            if (_airspaceCache is { } cache && cache.Request == request && Stopwatch.GetElapsedTime(cache.CreatedAt) < TimeSpan.FromSeconds(5))
+                return (cache.Airspaces, cache.Version);
+            var airspaces = BuildWebAirspaces(request);
+            var version = HashText(JsonSerializer.Serialize(airspaces, JsonOptions));
+            _airspaceCache = (request, Stopwatch.GetTimestamp(), airspaces, version);
+            return (airspaces, version);
+        }
+    }
+
+    private static IReadOnlyList<WebAirspace> BuildWebAirspaces(AirspaceRequest request)
+    {
+        if (!request.Show)
         {
             return [];
         }
 
         var nowUtc = DateTimeOffset.UtcNow;
-        return _viewModel.Airspaces
-            .Select(area => AirspaceBookingVisibility.Resolve(area, nowUtc, settings.ShowUpcomingAirspaceBookings))
-            .Where(area => !settings.ShowOnlyActiveAirspaceBoundaries || area.IsActive || area.IsUpcoming || IsAdizAirspace(area))
+        return request.Areas
+            .Select(area => AirspaceBookingVisibility.Resolve(area, nowUtc, request.ShowUpcoming))
+            .Where(area => !request.OnlyActive || area.IsActive || area.IsUpcoming || IsAdizAirspace(area))
             .Select(area =>
             {
                 var isAdiz = IsAdizAirspace(area);
@@ -851,9 +894,12 @@ public sealed class WebDisplayServer : IAsyncDisposable
         string? InterceptTargetId,
         double TargetSymbolScale,
         WebKneepad Kneepad,
-        IReadOnlyList<WebAirspace> Airspaces,
+        IReadOnlyList<WebAirspace>? Airspaces,
         WebOwnship? Ownship,
-        IReadOnlyList<WebTarget> Targets)
+        IReadOnlyList<WebTarget> Targets,
+        string? Outdated = null,
+        WebBullseye? Bullseye = null,
+        string AirspacesVersion = "")
     {
         public static WebSnapshot Unavailable(string status) =>
             new(
@@ -893,14 +939,20 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 []);
     }
 
+    private sealed record AirspaceRequest(IReadOnlyList<AirspaceArea> Areas, bool Show, bool ShowUpcoming, bool OnlyActive);
+
+    private sealed record WebBullseye(double RangeNm, double BearingDegTrue);
+
     private sealed record WebKneepad(
         bool Show,
         int PageNumber,
         int PageCount,
         string Mode,
-        string MissionInformation,
+        string? MissionInformation,
         bool HasImage,
-        string Url);
+        string Url,
+        string MissionVersion = "",
+        string? ImageVersion = null);
 
     private sealed record WebOwnship(
         string Id,
@@ -929,9 +981,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
     private sealed record WebHistoryPoint(
         double LatitudeDeg,
-        double LongitudeDeg,
-        double AltitudeFt,
-        DateTimeOffset Timestamp);
+        double LongitudeDeg);
 
     private sealed record WebAirspace(
         string Name,
@@ -955,6 +1005,32 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
     private sealed record CommandResponse(bool Ok, string Error);
 
+    private const string PairingHtml = """
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VTSD tablet pairing</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #061017; color: #d9f2ec; font: 16px Consolas, monospace; }
+    form { max-width: 320px; padding: 20px; text-align: center; }
+    input { box-sizing: border-box; width: 100%; padding: 12px; font: 24px Consolas, monospace; text-align: center; text-transform: uppercase; background: #102028; color: #bfffea; border: 1px solid #355a56; }
+    button { margin-top: 12px; width: 100%; padding: 12px; font: 16px Consolas, monospace; background: #283843; color: #d9f2ec; border: 1px solid #617480; }
+    .error { color: #ff9090; min-height: 1.4em; }
+  </style>
+</head>
+<body>
+  <form method="get" action="/">
+    <p>Enter the tablet code shown in VTSD under Settings, Tablet Web.</p>
+    <input name="code" aria-label="Tablet code" autocomplete="off" autocapitalize="characters" autofocus required>
+    <button type="submit">Connect</button>
+    <p class="error" role="alert">{{MESSAGE}}</p>
+  </form>
+</body>
+</html>
+""";
+
     private const string IndexHtml = """
 <!doctype html>
 <html lang="en">
@@ -963,7 +1039,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>VTSD Tablet Display</title>
   <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.css" rel="stylesheet">
-  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.js"></script>
+  <script async src="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.js"></script>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -1338,6 +1414,17 @@ public sealed class WebDisplayServer : IAsyncDisposable
     const fullscreenBtn = document.getElementById('fullscreenBtn');
     let snapshot = null;
     let lastOkAt = 0;
+    let knownAirspaces = { version: '', items: [] };
+    let knownMission = { version: '', text: '' };
+    let notice = { text: '', until: 0 };
+    let mapError = '';
+    let mapRetryAt = 0;
+
+    // Stays visible for a few seconds although the status is refreshed twice a second.
+    function showNotice(text) {
+      notice = { text, until: Date.now() + 5000 };
+      fields.message.textContent = text;
+    }
 
     function resize() {
       const rect = canvas.getBoundingClientRect();
@@ -1359,17 +1446,35 @@ public sealed class WebDisplayServer : IAsyncDisposable
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 5000);
       try {
-        const response = await fetch('/api/snapshot', { cache: 'no-store', signal: controller.signal });
+        const query = `airspaces=${knownAirspaces.version}&mission=${knownMission.version}`;
+        const response = await fetch(`/api/snapshot?${query}`, { cache: 'no-store', signal: controller.signal });
+        if (response.status === 401) {
+          // The pairing code has changed; the page asks for the new one.
+          location.reload();
+          return;
+        }
         if (!response.ok) throw new Error(response.status + ' ' + response.statusText);
-        snapshot = await response.json();
+        const next = await response.json();
+        if (next.airspaces) knownAirspaces = { version: next.airspacesVersion, items: next.airspaces };
+        next.airspaces = knownAirspaces.items;
+        if (typeof next.kneepad?.missionInformation === 'string') {
+          knownMission = { version: next.kneepad.missionVersion, text: next.kneepad.missionInformation };
+        } else if (next.kneepad) {
+          next.kneepad.missionInformation = knownMission.text;
+        }
+        snapshot = next;
         lastOkAt = Date.now();
-        updateText();
-        draw();
       } catch (error) {
         fields.message.textContent = 'Connection lost';
+        return;
       } finally {
         clearTimeout(timeout);
         pollInFlight = false;
+      }
+      try {
+        updateText();
+      } finally {
+        draw();
       }
     }
 
@@ -1380,7 +1485,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
       fields.connection.textContent = snapshot.connection || 'Disconnected';
       fields.traffic.textContent = snapshot.traffic || '0 contacts';
       fields.rate.textContent = snapshot.refreshRate || '0.0 Hz';
-      fields.message.textContent = snapshot.available ? '' : snapshot.status;
+      fields.message.textContent = Date.now() < notice.until ? notice.text :
+        !snapshot.available ? snapshot.status :
+        snapshot.outdated || (snapshot.showMapLayer ? mapError : '');
       fields.orientationBtn.classList.toggle('active', snapshot.orientation === 'HeadingUp');
       fields.orientationBtn.textContent = snapshot.orientation === 'HeadingUp' ? 'HDG-UP' : 'N-UP';
       setToggle(fields.mapBtn, snapshot.showMapLayer, 'MAP');
@@ -1408,11 +1515,12 @@ public sealed class WebDisplayServer : IAsyncDisposable
       fields.kneepadPageLabel.textContent = `Page ${kneepad?.pageNumber || 1}/${kneepad?.pageCount || 1}`;
       if (!kneepad?.show) {
         clearKneepadBodyPreservingFrames();
+        fields.kneepadBody.dataset.signature = '';
         return;
       }
 
       const signature = JSON.stringify(kneepad);
-      if (fields.kneepadBody.dataset.signature === signature && kneepad.mode !== 'Url') return;
+      if (fields.kneepadBody.dataset.signature === signature) return;
       fields.kneepadBody.dataset.signature = signature;
       clearKneepadBodyPreservingFrames();
 
@@ -1464,7 +1572,11 @@ public sealed class WebDisplayServer : IAsyncDisposable
           kneepadFrameCache.set(key, frame);
         }
         trimKneepadFrameCache(key);
-        if (frame.src !== kneepad.url) frame.src = kneepad.url;
+        // The browser normalizes frame.src, so comparing with it would reload the page on every update.
+        if (frame.dataset.url !== kneepad.url) {
+          frame.dataset.url = kneepad.url;
+          frame.src = kneepad.url;
+        }
         if (frame.parentElement !== fields.kneepadBody) fields.kneepadBody.appendChild(frame);
         frame.style.display = 'block';
         return;
@@ -1509,7 +1621,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
           await document.documentElement.requestFullscreen();
         }
       } catch {
-        fields.message.textContent = 'Fullscreen unavailable';
+        showNotice('Fullscreen unavailable');
       }
     }
 
@@ -1519,20 +1631,26 @@ public sealed class WebDisplayServer : IAsyncDisposable
     }
 
     async function sendCommand(command) {
-      fields.message.textContent = '';
       try {
         const response = await fetch('/api/command', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ command, token: '{{COMMAND_TOKEN}}' })
         });
-        if (!response.ok) {
-          const text = await response.text();
-          throw new Error(text || response.statusText);
+        if (response.status === 401 || response.status === 403) {
+          // VTSD has a new code or token since this page was loaded.
+          location.reload();
+          return;
         }
+        if (!response.ok) {
+          const body = await response.json().catch(() => null);
+          showNotice(body?.error || 'Command failed');
+          return;
+        }
+        notice.until = 0;
         await poll();
       } catch (error) {
-        fields.message.textContent = 'Command failed';
+        showNotice('Command failed');
       }
     }
 
@@ -1564,12 +1682,43 @@ public sealed class WebDisplayServer : IAsyncDisposable
       drawRings(center, radius);
       drawHeadingReadout(center);
       drawFrameCompass(center);
-      if (snapshot.trailsEnabled) {
-        for (const target of snapshot.targets) drawTrail(target, center, radius);
+      drawBullseye(center, radius);
+      const targets = visibleTargets();
+      if (snapshot.trailsEnabled && !snapshot.declutter) {
+        for (const target of targets) drawTrail(target, center, radius);
       }
       drawIntercept(center, radius);
       drawOwnship(center, radius);
-      for (const target of snapshot.targets) drawTarget(target, center, radius);
+      for (const target of targets) drawTarget(target, center, radius);
+      if (snapshot.outdated) drawCenteredText(snapshot.outdated, center.x, center.y + 44, '#ff7878', 15, '700');
+    }
+
+    // Same selection as on the desktop scope.
+    function visibleTargets() {
+      const inRange = snapshot.targets.filter(target => target.rangeNm <= snapshot.rangeNm);
+      return snapshot.declutter
+        ? inRange.filter(target => !target.isStale).sort((a, b) => a.rangeNm - b.rangeNm).slice(0, 12)
+        : inRange;
+    }
+
+    function drawBullseye(center, radius) {
+      const bullseye = snapshot.bullseye;
+      if (!snapshot.showBullseye || !bullseye || bullseye.rangeNm > snapshot.rangeNm) return;
+      const p = projectGeo(snapshot.bullseyeLatitudeDeg, snapshot.bullseyeLongitudeDeg, center, radius, true);
+      ctx.save();
+      ctx.strokeStyle = '#f7c873';
+      ctx.lineWidth = 1.4;
+      circle(p.x, p.y, 8, false);
+      ctx.beginPath();
+      ctx.moveTo(p.x - 12, p.y);
+      ctx.lineTo(p.x + 12, p.y);
+      ctx.moveTo(p.x, p.y - 12);
+      ctx.lineTo(p.x, p.y + 12);
+      ctx.stroke();
+      ctx.font = '600 11px Consolas, monospace';
+      ctx.fillStyle = '#f7c873';
+      ctx.fillText(`BULL ${formatDirection(bullseye.bearingDegTrue)}/${bullseye.rangeNm.toFixed(1)}`, p.x + 12, p.y + 18);
+      ctx.restore();
     }
 
     function drawRings(center, radius) {
@@ -1934,7 +2083,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       const ownSpeed = snapshot.ownship.speedKt || 0;
       const targetSpeed = target.speedKt || 0;
       const targetHeading = target.headingDeg || 0;
-      if (ownSpeed <= 1 || target.rangeNm <= 0) return { hasSolution: false };
+      if (ownSpeed <= 1 || target.rangeNm <= 0 || (target.headingDeg == null && targetSpeed > 1)) return { hasSolution: false };
 
       const bearingRad = target.bearingDegTrue * Math.PI / 180;
       const targetX = target.rangeNm * Math.sin(bearingRad);
@@ -2089,7 +2238,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
     function initMap() {
       if (!window.mapboxgl) {
-        fields.message.textContent = 'Map unavailable';
+        mapError = 'Map unavailable';
         return;
       }
 
@@ -2101,12 +2250,12 @@ public sealed class WebDisplayServer : IAsyncDisposable
           map = null;
           mapReady = false;
         }
-        fields.message.textContent = 'Map unavailable';
+        mapError = 'Map unavailable';
         mapElement.style.opacity = '0';
         return;
       }
 
-      if (map && token === currentMapboxToken && style === currentMapboxStyle) {
+      if (token === currentMapboxToken && style === currentMapboxStyle && (mapError ? Date.now() < mapRetryAt : map)) {
         return;
       }
 
@@ -2118,6 +2267,22 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
       currentMapboxToken = token;
       currentMapboxStyle = style;
+      mapError = '';
+      try {
+        createMap(token, style);
+      } catch (error) {
+        // Without WebGL the map cannot start, but the traffic picture still works.
+        map = null;
+        reportMapError();
+      }
+    }
+
+    function reportMapError() {
+      mapError = 'Map unavailable';
+      mapRetryAt = Date.now() + 30000;
+    }
+
+    function createMap(token, style) {
       mapboxgl.accessToken = token;
       map = new mapboxgl.Map({
         container: 'map',
@@ -2138,12 +2303,13 @@ public sealed class WebDisplayServer : IAsyncDisposable
       map.touchZoomRotate.disable();
       map.on('load', () => {
         mapReady = true;
-        fields.message.textContent = '';
+        mapError = '';
         updateMap();
         draw();
       });
       map.on('error', () => {
-        fields.message.textContent = 'Map unavailable';
+        // One missing tile does not make a loaded map unusable.
+        if (!mapReady) reportMapError();
       });
     }
 

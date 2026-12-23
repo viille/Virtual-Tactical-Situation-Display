@@ -11,10 +11,11 @@ public sealed class AuthService
 
     public async Task InitializeAsync(CancellationToken ct)
     {
+        if (State.Status == AuthStatus.SigningIn) return;
         if (string.IsNullOrWhiteSpace(await _tokens.GetSessionTokenAsync().ConfigureAwait(false))) { Set(new(AuthStatus.SignedOut)); return; }
         try { var me = await _client.GetMeAsync(ct).ConfigureAwait(false); Set(new(AuthStatus.SignedIn, me.User)); }
         catch (CloudApiException ex) when (ex.IsUnauthorized) { await _telemetry.TrackApiErrorAsync(ex).ConfigureAwait(false); await _tokens.ClearSessionTokenAsync().ConfigureAwait(false); Set(new(AuthStatus.SessionExpired)); }
-        catch (CloudApiException ex) when (ex.IsNetworkError) { await _telemetry.TrackApiErrorAsync(ex).ConfigureAwait(false); Set(new(AuthStatus.OfflineUnknown)); }
+        catch (CloudApiException ex) { await _telemetry.TrackApiErrorAsync(ex).ConfigureAwait(false); Set(new(AuthStatus.OfflineUnknown)); }
     }
 
     public async Task SignInAsync(Action<Uri> openBrowser, CancellationToken ct)
@@ -25,7 +26,15 @@ public sealed class AuthService
         {
             var status = await _deviceLogin.SignInAsync(openBrowser, ct).ConfigureAwait(false);
             await _tokens.SetSessionTokenAsync(status.SessionToken!).ConfigureAwait(false);
-            var me = await _client.GetMeAsync(ct).ConfigureAwait(false); Set(new(AuthStatus.SignedIn, me.User));
+            MeResponse me;
+            try { me = await _client.GetMeAsync(ct).ConfigureAwait(false); }
+            catch (CloudApiException ex) when (ex.IsTransient)
+            {
+                // The login itself succeeded and its token is saved; only the account details are missing.
+                Set(new(AuthStatus.OfflineUnknown));
+                throw;
+            }
+            Set(new(AuthStatus.SignedIn, me.User));
             await _telemetry.TrackAsync("cloud_login_completed", ct: ct).ConfigureAwait(false);
         }
         catch (CloudApiException ex)
@@ -40,7 +49,7 @@ public sealed class AuthService
     public async Task SignOutAsync(CancellationToken ct)
     {
         try { await _client.LogoutAsync(ct).ConfigureAwait(false); }
-        catch (CloudApiException ex) when (ex.IsNetworkError || ex.IsUnauthorized) { }
+        catch (CloudApiException) { }
         finally { await _tokens.ClearSessionTokenAsync().ConfigureAwait(false); Set(new(AuthStatus.SignedOut)); }
     }
     private void Set(AuthState state) { State = state; StateChanged?.Invoke(this, state); }

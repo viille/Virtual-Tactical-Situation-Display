@@ -100,7 +100,14 @@ public sealed record ComputedTarget(
 public sealed record TacticalPicture(
     OwnshipState Ownship,
     IReadOnlyList<ComputedTarget> Targets,
-    DateTimeOffset Timestamp);
+    DateTimeOffset Timestamp,
+    /// <summary>Set only when the simulator has stopped supplying new ownship data.</summary>
+    TimeSpan? OutdatedFor = null)
+{
+    public string? OutdatedText => OutdatedFor is { } age
+        ? $"NO NEW SIMULATOR DATA {(age.TotalSeconds < 60 ? $"{age.TotalSeconds:0} s" : $"{System.Math.Floor(System.Math.Min(age.TotalMinutes, 999)):0} min")}"
+        : null;
+}
 
 public sealed record InterceptSolution(
     bool HasSolution,

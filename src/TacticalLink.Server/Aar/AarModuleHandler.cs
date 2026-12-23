@@ -605,7 +605,12 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             Suspend(operation, tankerHeadroom <= 0.01 ? "TANKER_RESERVE_BOUNDARY" : "RECEIVER_CAPACITY_BOUNDARY", TimeSpan.FromSeconds(5));
             return;
         }
-        var amount = Math.Min(operation.EffectiveFlowKgPerSecond, Math.Min(remaining, Math.Min(tankerHeadroom, receiverHeadroom)));
+        // A verified write takes longer than a second in some simulators, so each proposal covers the time since the previous one.
+        var cycleSeconds = operation.PreviousProposalCreatedAt is { } previousProposal
+            ? Math.Clamp((now - previousProposal).TotalSeconds, 1, MaximumProposalSeconds)
+            : 1;
+        operation.PreviousProposalCreatedAt = now;
+        var amount = Math.Min(operation.EffectiveFlowKgPerSecond * cycleSeconds, Math.Min(remaining, Math.Min(tankerHeadroom, receiverHeadroom)));
         if (amount <= 0) return;
         var proposal = new AarTransferProposal(Guid.NewGuid().ToString("N"), amount, operation.TransferredKg + amount, now, operation.Revision + 1);
         operation.PendingTransfer = proposal;
@@ -930,6 +935,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         EnsureFreshFuelState(receiver);
         if (!tanker.AdapterReady || !receiver.AdapterReady) throw new InvalidOperationException("Both current fuel adapters must be ready.");
         operation.FuelOnAuthorized = true;
+        operation.PreviousProposalCreatedAt = null;
         operation.State = "Refueling";
         operation.Revision++;
         Publish(operation.TankerId, "REFUELING_STARTED", operation.Id, operation.Revision, OperationView(operation));
@@ -1449,6 +1455,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
     }
 
     public const double DefaultAarLimitKgPerSecond = 10;
+    private const double MaximumProposalSeconds = 4;
     public static double ResolveV016AarFlow(AarAircraftProfile tanker, AarAircraftProfile receiver)
     {
         var tankerLimit = tanker.TankerSystems
@@ -1506,6 +1513,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         requestMode = request.Source == "TankerAdded" ? "None" : request.RequestedKg is null ? "Full" : "Fixed",
         full = request.Source == "ReceiverRequest" && request.RequestedKg is null,
         source = request.Source,
+        transferMode = request.TransferMode,
         queueOrder = request.QueueOrder,
         status = request.Status,
         operationId = request.OperationId,
@@ -1860,6 +1868,8 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         public DateTimeOffset? ContactEstablishedAt { get; set; }
         public DateTimeOffset? ReleaseSince { get; set; }
         public DateTimeOffset LastTransferProposalAt { get; set; } = DateTimeOffset.MinValue;
+        /// <summary>When the previous proposal of the running transfer was made; null when the transfer has just started.</summary>
+        public DateTimeOffset? PreviousProposalCreatedAt { get; set; }
         public AarTransferProposal? PendingTransfer { get; set; }
         public CancelledTransferSettlement? CancelledTransfer { get; set; }
     }

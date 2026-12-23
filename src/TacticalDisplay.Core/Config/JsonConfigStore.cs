@@ -166,7 +166,7 @@ public sealed class JsonConfigStore
         ResetUnless(settings.RenderRateFps > 0, nameof(settings.RenderRateFps));
         ResetUnless(settings.StaleSeconds > 0, nameof(settings.StaleSeconds));
         ResetUnless(settings.RemoveAfterSeconds > 0, nameof(settings.RemoveAfterSeconds));
-        ResetUnless(settings.TrailLengthSamples > 0, nameof(settings.TrailLengthSamples));
+        ResetUnless(settings.TrailLengthSeconds > 0, nameof(settings.TrailLengthSeconds));
         ResetUnless(settings.MinTrackedAltitudeFt >= 0, nameof(settings.MinTrackedAltitudeFt));
         ResetUnless(settings.MaxTrackedAltitudeFt > 0, nameof(settings.MaxTrackedAltitudeFt));
         if (settings.MaxTrackedAltitudeFt < settings.MinTrackedAltitudeFt)
@@ -372,10 +372,8 @@ public sealed class JsonConfigStore
 
         settings.RenderRateFps = System.Math.Clamp(settings.RenderRateFps, 10, 120);
 
-        if (settings.TrailLengthSamples == 15)
-        {
-            settings.TrailLengthSamples = 90;
-        }
+        settings.TrailLengthSeconds = System.Math.Clamp(settings.TrailLengthSeconds,
+            TacticalDisplaySettings.MinimumTrailLengthSeconds, TacticalDisplaySettings.MaximumTrailLengthSeconds);
 
         if (string.Equals(settings.AirspaceActivationUrl, "https://lara-backend.lusep.fi/topsky/lara.txt", StringComparison.OrdinalIgnoreCase))
         {
@@ -466,7 +464,7 @@ public sealed class JsonConfigStore
             !IsPositive(settings.WindowHeight) ||
             !IsPositive(settings.TargetSymbolScale) ||
             !IsPositive(settings.VatsimCallsignRefreshSeconds) ||
-            settings.TrailLengthSamples <= 0)
+            !IsPositive(settings.TrailLengthSeconds))
         {
             throw new InvalidDataException("Display settings contain invalid timing or filter values.");
         }

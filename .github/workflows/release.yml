@@ -55,6 +55,9 @@ jobs:
             }
           }
 
+      - name: Test
+        run: dotnet test tactical-situation-display.sln --configuration Release --no-restore
+
       - name: Report Mapbox Defaults
         shell: pwsh
         env:

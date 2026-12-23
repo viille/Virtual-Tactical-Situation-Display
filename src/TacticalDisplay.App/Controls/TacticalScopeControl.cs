@@ -157,6 +157,8 @@ public sealed class TacticalScopeControl : FrameworkElement
             ownshipHeadingDeg, VisualTreeHelper.GetDpi(this).PixelsPerDip));
         DrawOptionalOverlay(() => DrawIntercept(dc, center, radius, ownshipHeadingDeg));
         DrawOwnship(dc, center, ownshipHeadingDeg);
+        if (Picture.OutdatedText is { } outdated)
+            DrawCenteredText(dc, outdated, center.X, center.Y + 44, Color.FromRgb(255, 120, 120), 15, FontWeights.Bold);
     }
 
     private static void DrawOptionalOverlay(Action draw)
@@ -665,6 +667,15 @@ public sealed class TacticalScopeControl : FrameworkElement
         }
     }
 
+    private static readonly Pen TrailPen = CreateTrailPen();
+
+    private static Pen CreateTrailPen()
+    {
+        var pen = new Pen(new SolidColorBrush(Color.FromArgb(90, 140, 230, 220)), 1);
+        pen.Freeze();
+        return pen;
+    }
+
     private void DrawTrail(DrawingContext dc, ComputedTarget target, Point center, double radius, double ownshipHeadingDeg)
     {
         if (Picture is null || Settings is null || target.History.Count < 2)
@@ -672,12 +683,9 @@ public sealed class TacticalScopeControl : FrameworkElement
             return;
         }
 
-        var pen = new Pen(new SolidColorBrush(Color.FromArgb(90, 140, 230, 220)), 1);
-        Point? previous = null;
-        dc.PushClip(new RectangleGeometry(new Rect(0, 0, RenderSize.Width, RenderSize.Height)));
+        var points = new List<Point>(target.History.Count);
         foreach (var point in target.History)
         {
-            var range = GeoMath.DistanceNm(Picture.Ownship.LatitudeDeg, Picture.Ownship.LongitudeDeg, point.LatitudeDeg, point.LongitudeDeg);
             var projection = ScopeProjection.ProjectGeographicToScope(
                 center.X,
                 center.Y,
@@ -690,15 +698,18 @@ public sealed class TacticalScopeControl : FrameworkElement
                 ownshipHeadingDeg,
                 Settings.OrientationMode == ScopeOrientationMode.HeadingUp,
                 clampToRange: false);
-            var current = new Point(projection.x, projection.y);
-            if (previous is not null)
-            {
-                dc.DrawLine(pen, previous.Value, current);
-            }
-
-            previous = current;
+            points.Add(new Point(projection.x, projection.y));
         }
 
+        var trail = new StreamGeometry();
+        using (var context = trail.Open())
+        {
+            context.BeginFigure(points[0], isFilled: false, isClosed: false);
+            context.PolyLineTo(points.GetRange(1, points.Count - 1), isStroked: true, isSmoothJoin: false);
+        }
+        trail.Freeze();
+        dc.PushClip(new RectangleGeometry(new Rect(0, 0, RenderSize.Width, RenderSize.Height)));
+        dc.DrawGeometry(null, TrailPen, trail);
         dc.Pop();
     }
 

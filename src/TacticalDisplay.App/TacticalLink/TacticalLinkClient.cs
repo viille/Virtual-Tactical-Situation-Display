@@ -48,6 +48,8 @@ public sealed class TacticalLinkClient : IAsyncDisposable
     private bool _debugDiagnostics;
     private OwnshipState? _previousOwnship;
     private long _lastReceivedTick;
+    private readonly ServerClockEstimator _serverClock = new();
+    private bool _clockWarningLogged;
     private readonly TacticalLinkClientTimings _timings;
 
     public TacticalLinkClient(VtsdCloudClient cloud, Uri? serverUri = null) : this(cloud, serverUri, new TacticalLinkClientTimings()) { }
@@ -65,6 +67,8 @@ public sealed class TacticalLinkClient : IAsyncDisposable
     /// <summary>Why the link ended without a user request; null while connecting, connected or after a normal disconnect.</summary>
     public string? DisconnectReason { get; private set; }
     public string? LocalParticipantId => _participantId;
+    /// <summary>Server time minus the clock of this PC. Positions are exchanged in server time so that PC clocks need not agree.</summary>
+    public TimeSpan ServerClockOffset => _serverClock.Offset;
     public string? LocalCallsign => _callsign;
     public string? LocalAircraftType { get; private set; }
     public IReadOnlySet<string> LocalCapabilities => _localCapabilities;
@@ -125,6 +129,8 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         await SendAsync(new { type = "INTEREST_UPDATE", radiusNm = _interestRadiusNm }, connectToken).ConfigureAwait(false);
         if (_debugDiagnostics) DataSourceDebugLog.Info("TacticalLink", $"Connected | callsign={token.Callsign} interestRadiusNm={_interestRadiusNm:0}");
         Interlocked.Exchange(ref _lastReceivedTick, Environment.TickCount64);
+        _serverClock.Reset();
+        _clockWarningLogged = false;
         _receiveTask = ReceiveLoopAsync(socket, _connectionCts.Token);
         _ = LivenessLoopAsync(socket, _connectionCts.Token);
         _ageRefreshTask = RefreshPeerAgeLoopAsync(_connectionCts.Token);
@@ -155,7 +161,7 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         {
             type = "TELEMETRY",
             sequence = Interlocked.Increment(ref _sequence),
-            sampleTimestampUtc = ownship.Timestamp,
+            sampleTimestampUtc = ownship.Timestamp + ServerClockOffset,
             latitudeDeg = ownship.LatitudeDeg,
             longitudeDeg = ownship.LongitudeDeg,
             altitudeFt = ownship.AltitudeFt,
@@ -340,6 +346,8 @@ public sealed class TacticalLinkClient : IAsyncDisposable
     {
         try
         {
+            // The first ping measures the server clock before positions are compared with those of others.
+            await SendPingAsync(cancellationToken).ConfigureAwait(false);
             using var timer = new PeriodicTimer(_timings.PingInterval);
             while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
             {
@@ -350,9 +358,7 @@ public sealed class TacticalLinkClient : IAsyncDisposable
                     socket.Abort();
                     return;
                 }
-                using var sendTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                sendTimeout.CancelAfter(_timings.ReceiveIdleTimeout);
-                await SendAsync(new { type = "PING" }, sendTimeout.Token).ConfigureAwait(false);
+                await SendPingAsync(cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
@@ -361,6 +367,13 @@ public sealed class TacticalLinkClient : IAsyncDisposable
             DataSourceDebugLog.Warn("TacticalLink", $"Keepalive failed; reconnecting | {ex.Message}");
             socket.Abort();
         }
+    }
+
+    private async Task SendPingAsync(CancellationToken cancellationToken)
+    {
+        using var sendTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        sendTimeout.CancelAfter(_timings.ReceiveIdleTimeout);
+        await SendAsync(new { type = "PING" }, sendTimeout.Token, _serverClock.PingSending).ConfigureAwait(false);
     }
 
     private async Task ReconnectLoopAsync(CancellationToken cancellationToken)
@@ -465,16 +478,16 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         else if (type is "PEER_ENTER" or "PEER_UPDATE" && peerId is not null)
         {
             var peer = JsonSerializer.Deserialize<TacticalPeerWire>(root.GetRawText(), Json);
-            if (peer is not null) lock (_peerLock) _peers[peerId] = peer.ToDomain();
+            if (peer is not null) lock (_peerLock) _peers[peerId] = peer.ToDomain(ServerClockOffset);
         }
         else if (type == "TELEMETRY" && peerId is not null)
         {
-            var telemetry = JsonSerializer.Deserialize<TacticalTelemetry>(root.GetProperty("telemetry").GetRawText(), Json);
+            var telemetry = ToLocalClock(JsonSerializer.Deserialize<TacticalTelemetry>(root.GetProperty("telemetry").GetRawText(), Json), ServerClockOffset);
             if (telemetry is not null)
             {
                 lock (_peerLock)
                     if (_peers.TryGetValue(peerId, out var existing))
-                        _peers[peerId] = existing with { LatestTelemetry = telemetry, TelemetryAge = DateTimeOffset.UtcNow - telemetry.SampleTimestampUtc };
+                        _peers[peerId] = existing with { LatestTelemetry = telemetry, TelemetryAge = AgeOf(telemetry) };
             }
         }
         else if (type == "CONNECTED")
@@ -493,6 +506,17 @@ public sealed class TacticalLinkClient : IAsyncDisposable
             if (root.TryGetProperty("expiresAt", out var expiresAt) && expiresAt.TryGetDateTimeOffset(out var refreshedExpiry))
                 _authExpiresAt = refreshedExpiry;
         }
+        else if (type == "PONG")
+        {
+            if (root.TryGetProperty("timestampUtc", out var serverTime) && serverTime.TryGetDateTimeOffset(out var serverTimestamp))
+                _serverClock.PongReceived(serverTimestamp);
+            if (!_clockWarningLogged && ServerClockOffset.Duration() > TimeSpan.FromSeconds(2))
+            {
+                _clockWarningLogged = true;
+                DataSourceDebugLog.Warn("TacticalLink", $"The clock of this PC differs from the server by {-ServerClockOffset.TotalSeconds:0.0} s; positions are corrected for it");
+            }
+            return;
+        }
         else if (type == "CAPABILITY_UPDATED")
         {
             UpdateLocalCapabilities(root);
@@ -508,13 +532,17 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private async Task SendAsync(object message, CancellationToken cancellationToken)
+    private async Task SendAsync(object message, CancellationToken cancellationToken, Action? sending = null)
     {
         var socket = _socket;
         if (socket is not { State: WebSocketState.Open }) return;
         var bytes = SerializeVersioned(message);
         await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { await socket.SendAsync(bytes, WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false); }
+        try
+        {
+            sending?.Invoke();
+            await socket.SendAsync(bytes, WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false);
+        }
         finally { _sendLock.Release(); }
     }
 
@@ -695,6 +723,15 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         _sendLock.Dispose();
     }
 
+    private static TacticalTelemetry? ToLocalClock(TacticalTelemetry? telemetry, TimeSpan serverClockOffset) =>
+        telemetry is null ? null : telemetry with { SampleTimestampUtc = telemetry.SampleTimestampUtc - serverClockOffset };
+
+    private static TimeSpan AgeOf(TacticalTelemetry telemetry)
+    {
+        var age = DateTimeOffset.UtcNow - telemetry.SampleTimestampUtc;
+        return age > TimeSpan.Zero ? age : TimeSpan.Zero;
+    }
+
     private sealed record PendingModuleMessage(string MessageId, string Module, int ProtocolVersion, string Kind, string? OperationId, JsonElement Payload, DateTimeOffset CreatedAt);
 
     private sealed class TacticalPeerWire
@@ -705,8 +742,12 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         public HashSet<string> Capabilities { get; set; } = [];
         public Dictionary<string, string> OperationalStates { get; set; } = [];
         public TacticalTelemetry? Telemetry { get; set; }
-        public TacticalPeer ToDomain() => new(ParticipantId, Callsign, AircraftType, Capabilities, OperationalStates, Telemetry,
-            Telemetry is null ? null : DateTimeOffset.UtcNow - Telemetry.SampleTimestampUtc);
+        public TacticalPeer ToDomain(TimeSpan serverClockOffset)
+        {
+            var telemetry = ToLocalClock(Telemetry, serverClockOffset);
+            return new(ParticipantId, Callsign, AircraftType, Capabilities, OperationalStates, telemetry,
+                telemetry is null ? null : AgeOf(telemetry));
+        }
     }
 }
 

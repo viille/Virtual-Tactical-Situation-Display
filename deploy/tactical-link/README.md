@@ -17,6 +17,8 @@ TACTICAL_LINK_MAX_INTEREST_RADIUS_NM=500
 
 Set `TACTICAL_LINK_JWT_PRIVATE_KEY` and the same `TACTICAL_LINK_JWT_KEY_ID` in the VTSD Cloud deployment, with matching issuer and audience settings. Cloud issues five-minute tokens only after resolving the authenticated VATSIM CID against the official VATSIM feed.
 
+The service does not start without a valid `TACTICAL_LINK_JWT_PUBLIC_KEY`; the reason is in the container log.
+
 ## Run behind Caddy
 
 The compose file starts both the internal service and Caddy, with persistent certificate volumes and bounded JSON logs. Point the hostname's DNS records at the host and allow inbound TCP ports 80 and 443. Caddy uses those ports to obtain and serve the TLS certificate. Use the existing production DNS and signer settings when upgrading the production host.
@@ -30,6 +32,8 @@ curl --fail --show-error https://link.vtsd.app/healthz
 ```
 
 Replace the example hostname in the health URL if using a different one. The TacticalLink container listens only on the Docker network at port 8080. Caddy serves the public WebSocket endpoint at `wss://link.vtsd.app/v1` on TCP 443. The health endpoint checks HTTPS reachability and server liveness. Use the desktop client's TAC connection to check the authenticated WebSocket path.
+
+`docker compose ps` shows the container as `healthy` or `unhealthy`. Docker does not restart an unhealthy container by itself.
 
 To upgrade an existing installation, check out the intended revision and run the same Compose command. Rebuilding the service disconnects active clients and clears in-memory peer state.
 

@@ -21,7 +21,7 @@ namespace {
 
 constexpr char kRequestEvent[] = "VTSD_AAR_REQUEST";
 constexpr char kResponseEvent[] = "VTSD_AAR_RESPONSE";
-constexpr char kBridgeVersion[] = "1.1.9";
+constexpr char kBridgeVersion[] = "1.1.10";
 constexpr int kProtocolVersion = 1;
 constexpr int kMaximumTankIndex = 64;
 constexpr double kPoundsToKg = 0.45359237;
@@ -712,7 +712,9 @@ void ApplyFuelDelta(const std::string& requestId, const std::string& action, dou
         SendResponse(requestId, action, "Failed", "Fuel capacity or empty boundary reached.", nullptr, requestedKg);
         return;
     }
+    // A tank that receives no allocation, such as one that is already full, keeps its current quantity.
     std::vector<double> targetTankGallons(before.tanks.size());
+    for (size_t i = 0; i < before.tanks.size(); ++i) targetTankGallons[i] = before.tanks[i].quantityGallons;
     double remainder = targetGallons;
     size_t finalWeightedIndex = before.tanks.size();
     for (size_t i = 0; i < weights.size(); ++i) if (weights[i] > kEpsilon) finalWeightedIndex = i;
@@ -742,6 +744,7 @@ void ApplyFuelDelta(const std::string& requestId, const std::string& action, dou
 
     bool allWritesSucceeded = true;
     for (size_t i = 0; i < before.tanks.size() && allWritesSucceeded; ++i) {
+        if (weights[i] <= kEpsilon) continue;
         const auto& tank = before.tanks[i];
         double readBack = 0;
         std::string readBackDiagnostic;

@@ -13,6 +13,12 @@ services:
       TACTICAL_LINK_AAR_REGISTRY_CACHE_PATH: ${TACTICAL_LINK_AAR_REGISTRY_CACHE_PATH:-/var/lib/tactical-link/aar-registry-cache.json}
     expose:
       - "8080"
+    healthcheck:
+      test: ["CMD", "dotnet", "TacticalLink.Server.dll", "--health-check"]
+      interval: 60s
+      timeout: 15s
+      start_period: 30s
+      retries: 3
     volumes:
       - tactical_link_data:/var/lib/tactical-link
     logging:

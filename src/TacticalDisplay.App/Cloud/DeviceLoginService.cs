@@ -14,10 +14,22 @@ public sealed class DeviceLoginService
             throw new CloudApiException("VTSD Cloud returned an invalid device login response.", errorCode: "MALFORMED_RESPONSE");
 
         openBrowser(loginUri);
+        CloudApiException? lastError = null;
         while (DateTimeOffset.UtcNow < start.ExpiresAt)
         {
             await Task.Delay(GetPollDelay(start), ct).ConfigureAwait(false);
-            var status = await _client.GetDeviceLoginStatusAsync(start.RequestId, start.RequestToken, ct).ConfigureAwait(false);
+            DeviceLoginStatusResponse status;
+            try
+            {
+                status = await _client.GetDeviceLoginStatusAsync(start.RequestId, start.RequestToken, ct).ConfigureAwait(false);
+                lastError = null;
+            }
+            catch (CloudApiException ex) when (ex.IsTransient)
+            {
+                // The login goes on in the browser, so a short outage here must not end it.
+                lastError = ex;
+                continue;
+            }
             switch (status.Status.ToLowerInvariant())
             {
                 case "pending": continue;
@@ -28,7 +40,7 @@ public sealed class DeviceLoginService
                 default: throw new CloudApiException("VTSD Cloud returned an unknown login state.", errorCode: "MALFORMED_RESPONSE");
             }
         }
-        throw new CloudApiException("The login request expired.", errorCode: "LOGIN_EXPIRED");
+        throw lastError ?? new CloudApiException("The login request expired.", errorCode: "LOGIN_EXPIRED");
     }
 
     private TimeSpan GetPollDelay(DeviceLoginStartResponse start)

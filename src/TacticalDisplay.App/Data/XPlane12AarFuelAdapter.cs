@@ -11,6 +11,9 @@ internal sealed class XPlane12AarFuelAdapter : IAarFuelAdapter
     private const string TotalCapacityDataRef = "sim/aircraft/weight/acf_m_fuel_tot";
     private const string TankRatioDataRef = "sim/aircraft/overflow/acf_tank_rat";
     private const double PoundsToKilograms = 0.45359237;
+    /// <summary>Engines keep burning between the reads around a write; this bounds how much of a difference that explains.</summary>
+    private const double MaximumBurnKgPerSecond = 5;
+    private const double MaximumBurnAllowanceKg = 0.5;
     private static readonly TimeSpan FuelFreshness = TimeSpan.FromSeconds(3);
 
     private readonly XPlane12WebApiClient _webApi;
@@ -72,9 +75,10 @@ internal sealed class XPlane12AarFuelAdapter : IAarFuelAdapter
 
         try
         {
+            var probeStarted = _clock.GetTimestamp();
             await _webApi.PatchValueAsync(_ids[FuelMassDataRef], tankFuel, cancellationToken).ConfigureAwait(false);
             var readBack = await ReadArrayAsync(FuelMassDataRef, cancellationToken).ConfigureAwait(false);
-            if (ArraysMatch(tankFuel, readBack) && ValidateTankArray(readBack, capacities))
+            if (ArraysMatch(tankFuel, readBack, BurnAllowanceKg(probeStarted)) && ValidateTankArray(readBack, capacities))
             {
                 _writeProbePassed = true;
                 DataSourceDebugLog.Info("XPlane12", $"AAR fuel write probe | result=passed tanks={readBack.Length} aggregateKg={readBack.Sum():0.00}");
@@ -113,6 +117,7 @@ internal sealed class XPlane12AarFuelAdapter : IAarFuelAdapter
         try
         {
             DataSourceDebugLog.Debug("XPlane12", $"AAR fuel mutation | requestedKg={deltaKg:0.00}");
+            var beforeTimestamp = _clock.GetTimestamp();
             var before = await ReadArrayAsync(FuelMassDataRef, cancellationToken).ConfigureAwait(false);
             var beforeAggregate = await ReadScalarAsync(TotalFuelDataRef, cancellationToken).ConfigureAwait(false);
             if (!ValidateTankArray(before, capacities) || !double.IsFinite(beforeAggregate) || Math.Abs(beforeAggregate - before.Sum()) > 0.5)
@@ -124,8 +129,11 @@ internal sealed class XPlane12AarFuelAdapter : IAarFuelAdapter
             var target = DistributeDelta(before, capacities, deltaKg);
             if (ArraysMatch(before, target)) return new AarFuelApplyResult(deltaKg, 0, AarFuelApplyStatus.Failed, "XP12 fuel capacity or empty boundary reached.");
 
-            await _webApi.PatchValueAsync(_ids[FuelMassDataRef], target, cancellationToken).ConfigureAwait(false);
-            var after = await ReadArrayAsync(FuelMassDataRef, cancellationToken).ConfigureAwait(false);
+            // A cancelled transfer must still report the fuel that was written, so only the request timeout ends these calls.
+            cancellationToken.ThrowIfCancellationRequested();
+            await _webApi.PatchValueAsync(_ids[FuelMassDataRef], target, CancellationToken.None).ConfigureAwait(false);
+            var after = await ReadArrayAsync(FuelMassDataRef, CancellationToken.None).ConfigureAwait(false);
+            var burnAllowanceKg = BurnAllowanceKg(beforeTimestamp);
             if (!ValidateTankArray(after, capacities))
             {
                 _writeProbePassed = false;
@@ -134,7 +142,9 @@ internal sealed class XPlane12AarFuelAdapter : IAarFuelAdapter
             }
 
             var applied = after.Sum() - before.Sum();
-            var aggregate = await ReadScalarAsync(TotalFuelDataRef, cancellationToken).ConfigureAwait(false);
+            var aggregate = await ReadScalarAsync(TotalFuelDataRef, CancellationToken.None).ConfigureAwait(false);
+            // A tanker loses the burned fuel on top of the transfer and a receiver gains less than was written.
+            if (Math.Abs(applied - deltaKg) > 0.05 && Math.Abs(applied - deltaKg) <= burnAllowanceKg && applied < deltaKg) applied = deltaKg;
             if (!double.IsFinite(applied) || Math.Sign(applied) != Math.Sign(deltaKg) || Math.Abs(applied) > Math.Abs(deltaKg) + 0.05 ||
                 !double.IsFinite(aggregate) || Math.Abs(aggregate - after.Sum()) > 0.5)
             {
@@ -219,8 +229,10 @@ internal sealed class XPlane12AarFuelAdapter : IAarFuelAdapter
     private static bool ValidateTankArray(double[] tanks, double[] capacities) => tanks.Length == capacities.Length &&
         tanks.Select((value, index) => double.IsFinite(value) && value >= 0 && value <= capacities[index] + 0.05).All(valid => valid);
 
-    private static bool ArraysMatch(double[] left, double[] right) => left.Length == right.Length &&
-        left.Zip(right).All(pair => Math.Abs(pair.First - pair.Second) <= 0.01);
+    private double BurnAllowanceKg(long since) => Math.Min(MaximumBurnAllowanceKg, _clock.GetElapsedTime(since).TotalSeconds * MaximumBurnKgPerSecond);
+
+    private static bool ArraysMatch(double[] left, double[] right, double burnAllowanceKg = 0) => left.Length == right.Length &&
+        left.Zip(right).All(pair => pair.Second - pair.First <= 0.01 && pair.First - pair.Second <= 0.01 + burnAllowanceKg);
 
     private static bool IsValidReading(AarFuelReading reading) => double.IsFinite(reading.CurrentFuelKg) &&
         double.IsFinite(reading.CapacityKg) && reading.CurrentFuelKg >= 0 && reading.CapacityKg > 0 && reading.CurrentFuelKg <= reading.CapacityKg + 0.05;

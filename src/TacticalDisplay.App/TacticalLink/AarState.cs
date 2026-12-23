@@ -49,7 +49,8 @@ internal sealed record AarQueueEntryState(
     double? RequestedKg,
     int QueueOrder,
     string Status,
-    string? OperationId);
+    string? OperationId,
+    AarTransferMode TransferMode = AarTransferMode.Fuel);
 
 internal sealed record AarFuelSummaryState(
     double? CurrentFuelKg,

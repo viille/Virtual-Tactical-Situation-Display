@@ -51,6 +51,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private string _simConnectText = "N/A";
     private string _trafficText = "0 contacts";
     private string _sourceText = string.Empty;
+    private string _webDisplayPairingText = string.Empty;
     private string _webDisplayText = "Web: starting";
     private string _airspaceText = "Airspace: loading";
     private string _bullseyeLatitudeText = string.Empty;
@@ -304,6 +305,25 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             Raise(nameof(Settings));
         }
     }
+
+    public double TrailLengthSeconds
+    {
+        get => Settings.TrailLengthSeconds;
+        set
+        {
+            var seconds = Math.Round(Math.Clamp(value, TacticalDisplaySettings.MinimumTrailLengthSeconds, TacticalDisplaySettings.MaximumTrailLengthSeconds));
+            if (Settings.TrailLengthSeconds == seconds)
+                return;
+
+            Settings.TrailLengthSeconds = seconds;
+            Raise();
+            Raise(nameof(TrailLengthText));
+        }
+    }
+
+    public string TrailLengthText => Settings.TrailLengthSeconds < 60
+        ? $"Trail length: {Settings.TrailLengthSeconds:0} s"
+        : $"Trail length: {TimeSpan.FromSeconds(Settings.TrailLengthSeconds):m\\:ss} min";
 
     public double MapOpacityPercent
     {
@@ -2225,7 +2245,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
         var basePicture = _repository.BuildPicture(Settings);
         var mappedTargets = basePicture.Targets.Select(ApplyManualOverride).ToList();
-        Picture = new TacticalPicture(basePicture.Ownship, mappedTargets, basePicture.Timestamp);
+        Picture = basePicture with { Targets = mappedTargets };
         Raise(nameof(HeaderText));
         UpdateRefreshRate();
     }
@@ -2422,8 +2442,16 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         RefreshPicture();
     }
 
-    public void SetWebDisplayStatus(string status)
+    /// <summary>Shown only in the settings, because the code must not end up in a stream or a screenshot of the scope.</summary>
+    public string WebDisplayPairingText
     {
+        get => _webDisplayPairingText;
+        private set => SetField(ref _webDisplayPairingText, value);
+    }
+
+    public void SetWebDisplayStatus(string status, string pairingText = "")
+    {
+        WebDisplayPairingText = pairingText;
         WebDisplayText = status;
     }
 

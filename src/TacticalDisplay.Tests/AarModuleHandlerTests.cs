@@ -195,6 +195,32 @@ public sealed class AarModuleHandlerTests
         Assert.DoesNotContain("IDEMPOTENCY_CAPACITY", JsonSerializer.Serialize(result.LastPayload));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ProposalCoversTheTimeThatThePreviousWriteTook(int writeSeconds)
+    {
+        var fixture = await CreateLongRunningTransferAsync();
+        for (var second = 0; second < writeSeconds; second++)
+        {
+            fixture.Clock.Advance(TimeSpan.FromSeconds(1));
+            await fixture.Rig.RefreshLongRunningTransferInputsAsync(20_000, 100);
+            fixture.Rig.Handler.ProcessLifecycleTick();
+        }
+
+        await AcknowledgeSequentialProposalsAsync(fixture, 1);
+        var firstKg = fixture.Rig.OperationForTests(fixture.OperationId)!.Value.TransferredKg;
+        // The server waits a second after the confirmation before it proposes more.
+        fixture.Clock.Advance(TimeSpan.FromSeconds(1));
+        await fixture.Rig.RefreshLongRunningTransferInputsAsync(20_000 - firstKg, 100 + firstKg);
+        fixture.Rig.Handler.ProcessLifecycleTick();
+
+        var proposal = fixture.Rig.HandlerEvents.Last(item => item.Kind == "TRANSFER_PROPOSAL" && item.ParticipantId == "tanker");
+        var payload = JsonSerializer.SerializeToElement(proposal.Payload);
+        Assert.Equal(firstKg * (writeSeconds + 1), payload.GetProperty("deltaKg").GetDouble(), 3);
+        Assert.Equal(firstKg * (writeSeconds + 2), payload.GetProperty("targetCumulativeKg").GetDouble(), 3);
+    }
+
     [Fact]
     public async Task ExpiredOldProposalAckCannotAffectCurrentPendingProposal()
     {

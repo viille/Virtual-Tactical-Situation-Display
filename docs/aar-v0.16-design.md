@@ -241,6 +241,7 @@ The server validates message identity, operation ownership, legal state transiti
 
 - Request a local +5 kg adapter write that reports +3 kg applied; acknowledge only +3 kg, pause proposals, enter Suspended, freeze TransferredKg, and reconcile without silently applying/acknowledging the missing 2 kg.
 - Test equal partial cumulative application on both peers, divergent peer totals, zero applied, and write failure. Mutually applied mass is adopted atomically only as the operation exits Suspended after reconciliation. Verify flow remains zero throughout suspension, no next proposal is issued, and the operation either closes safely or returns to Astern with fresh acknowledgements, a new CLEAR CONTACT, and stable contact capture. A mismatch that cannot be reconciled without rollback fails the operation.
+- Engine burn is measured between transfers and removed from the post-write reading; an amount within the resulting uncertainty is reported as requested.
 - Confirm engine burn is not counted as AAR application when deriving any post-write value.
 
 ### Queue and commitment semantics

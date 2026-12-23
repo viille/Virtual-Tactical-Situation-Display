@@ -21,6 +21,52 @@ public sealed class MsfsAarFuelAdapterTests
         Assert.Equal(98, adapter.ReadFuel()!.CurrentFuelKg);
     }
 
+    [Theory]
+    [InlineData(20, 1)]
+    [InlineData(-20, 1)]
+    [InlineData(-45, 2)]
+    public async Task EngineFuelBurnIsNotCountedAsTransferredFuel(double deltaKg, double burnKgPerSecond)
+    {
+        var adapter = new MsfsAarFuelAdapter(new BurningTransport(burnKgPerSecond));
+        await adapter.ConnectAsync(CancellationToken.None);
+        await adapter.ApplyFuelDeltaKgAsync(deltaKg, CancellationToken.None);
+
+        var result = await adapter.ApplyFuelDeltaKgAsync(deltaKg, CancellationToken.None);
+
+        Assert.Equal(AarFuelApplyStatus.Success, result.Status);
+        Assert.Equal(deltaKg, result.AppliedKg, 2);
+    }
+
+    [Fact]
+    public async Task CancellingDuringVerificationStillReportsTheAppliedFuel()
+    {
+        var transport = new BurningTransport(0);
+        var adapter = new MsfsAarFuelAdapter(transport);
+        await adapter.ConnectAsync(CancellationToken.None);
+        using var cancellation = new CancellationTokenSource();
+        transport.Applied += cancellation.Cancel;
+
+        var result = await adapter.ApplyFuelDeltaKgAsync(20, cancellation.Token);
+
+        Assert.Equal(20, result.AppliedKg, 2);
+    }
+
+    [Theory]
+    [InlineData("1.1.9", 20, false)]
+    [InlineData("1.1.9", -20, true)]
+    [InlineData("1.1.10", 20, true)]
+    public async Task FullTankBlocksAddingFuelOnlyWithABridgeThatWouldEmptyIt(string bridgeVersion, double deltaKg, bool expectedWrite)
+    {
+        var transport = new BurningTransport(0, bridgeVersion, fullTankKg: 500);
+        var adapter = new MsfsAarFuelAdapter(transport);
+        await adapter.ConnectAsync(CancellationToken.None);
+
+        var result = await adapter.ApplyFuelDeltaKgAsync(deltaKg, CancellationToken.None);
+
+        Assert.Equal(expectedWrite, transport.WriteCount > 0);
+        Assert.Equal(expectedWrite ? AarFuelApplyStatus.Success : AarFuelApplyStatus.Failed, result.Status);
+    }
+
     [Fact]
     public async Task ProtocolMismatchFailsClosed()
     {
@@ -143,6 +189,49 @@ public sealed class MsfsAarFuelAdapterTests
 
         Assert.Equal(new[] { 10d, 10d }, positive.Select(item => item.DeltaKg));
         Assert.Equal(new[] { -50d, -150d }, negative.Select(item => item.DeltaKg));
+    }
+
+    /// <summary>An aircraft whose engines keep using fuel while the adapter writes and verifies.</summary>
+    private sealed class BurningTransport(double burnKgPerSecond, string bridgeVersion = "1.1.10", double fullTankKg = 0) : IAarBridgeTransport
+    {
+        private readonly System.Diagnostics.Stopwatch _elapsed = System.Diagnostics.Stopwatch.StartNew();
+        private double _addedKg;
+        public event Action? Applied;
+        public int WriteCount { get; private set; }
+        public bool IsConnected => true;
+
+        public Task<AarBridgeResponse> SendAsync(AarBridgeRequest request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (request.Action == "APPLY_FUEL_DELTA")
+            {
+                _addedKg += request.DeltaKg!.Value;
+                WriteCount++;
+                Applied?.Invoke();
+            }
+
+            var mainKg = 10_000 + _addedKg - burnKgPerSecond * _elapsed.Elapsed.TotalSeconds;
+            var tanks = new List<AarBridgeFuelTank> { new() { TankId = "main", CurrentKg = mainKg, CapacityKg = 50_000, Writable = true } };
+            if (fullTankKg > 0) tanks.Add(new() { TankId = "wing", CurrentKg = fullTankKg, CapacityKg = fullTankKg, Writable = true });
+            return Task.FromResult(new AarBridgeResponse
+            {
+                RequestId = request.RequestId,
+                Action = request.Action,
+                ProtocolVersion = 1,
+                BridgeVersion = bridgeVersion,
+                Status = "Success",
+                Capabilities = ["fuel.read", "fuel.write"],
+                Diagnostics = new() { WriteMethods = ["auto"] },
+                FuelState = new()
+                {
+                    SampledAtUtc = DateTimeOffset.UtcNow,
+                    CurrentFuelKg = mainKg + fullTankKg,
+                    CapacityKg = 50_000 + fullTankKg,
+                    FuelWeightPerGallonLb = 6.7,
+                    Tanks = [.. tanks]
+                }
+            });
+        }
     }
 
     private sealed class FakeTransport(

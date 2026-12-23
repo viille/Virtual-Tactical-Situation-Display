@@ -34,7 +34,7 @@ public partial class App : Application
         _mainWindow.ContentRendered += (_, _) => UpdateStartupSignal.Report(e.Args);
         _mainWindow.Show();
         var cloudStartup = CloudBootstrapper.Provider.GetRequiredService<CloudStartupService>()
-            .InitializeAsync(_cloudStartupCancellation.Token);
+            .RunUntilInitializedAsync(_cloudStartupCancellation.Token);
         _ = cloudStartup.ContinueWith(task =>
             DataSourceDebugLog.Warn("Cloud", $"Cloud startup failed | {task.Exception?.GetBaseException().Message}"),
             CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);

@@ -12,4 +12,6 @@ public sealed class CloudApiException : Exception
     public bool IsForbidden => StatusCode == HttpStatusCode.Forbidden;
     public bool IsRateLimited => StatusCode == HttpStatusCode.TooManyRequests;
     public bool IsNetworkError { get; }
+    /// <summary>The same request can succeed later without any change by the user.</summary>
+    public bool IsTransient => IsNetworkError || IsRateLimited || (int?)StatusCode >= 500;
 }
