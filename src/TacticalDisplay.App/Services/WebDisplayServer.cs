@@ -1077,7 +1077,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     }
     .top-controls { grid-column: 2; grid-row: 1; }
     .fullscreen-controls {
-      grid-column: 3;
+      grid-column: 3 / -1;
       grid-row: 1;
       justify-content: flex-end;
     }

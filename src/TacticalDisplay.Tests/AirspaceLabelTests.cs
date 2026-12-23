@@ -1,3 +1,4 @@
+using System.Globalization;
 using TacticalDisplay.Core.Models;
 using TacticalDisplay.Core.Services;
 using Xunit;
@@ -23,9 +24,22 @@ public sealed class AirspaceLabelTests
     public void BlockIsEmptyWhenNothingIsKnown() =>
         Assert.Empty(AirspaceLabel.Block(Area(null, null) with { LowerFlightLevel = null, UpperFlightLevel = null }));
 
-    [Fact]
-    public void UpcomingTitlesGetShorter() =>
-        Assert.Equal(["EFD123 22:30Z-01:00Z", "EFD123 22:30Z", "EFD123"], AirspaceLabel.UpcomingTitles(Area(null, null)));
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("fi-FI")]
+    public void UpcomingTitlesGetShorterAndLookTheSameInEveryLanguage(string culture)
+    {
+        var before = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo(culture) { DateTimeFormat = { TimeSeparator = culture == "fi-FI" ? "." : ":" } };
+            Assert.Equal(["EFD123 22:30Z-01:00Z", "EFD123 22:30Z", "EFD123"], AirspaceLabel.UpcomingTitles(Area(null, null)));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
+    }
 
     [Fact]
     public void ExtentIsTheSmallerSideOfTheArea()

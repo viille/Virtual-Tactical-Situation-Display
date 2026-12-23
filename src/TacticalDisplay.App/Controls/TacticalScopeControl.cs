@@ -681,7 +681,7 @@ public sealed class TacticalScopeControl : FrameworkElement
         dc.DrawEllipse(null, pen, p, 8, 8);
         dc.DrawLine(pen, new Point(p.X - 12, p.Y), new Point(p.X + 12, p.Y));
         dc.DrawLine(pen, new Point(p.X, p.Y - 12), new Point(p.X, p.Y + 12));
-        DrawText(dc, $"BULL {FormatDirection(bearing)}/{range:0.0}", p.X + 12, p.Y + 8, Color.FromRgb(247, 200, 115), 11, FontWeights.SemiBold);
+        DrawText(dc, FormattableString.Invariant($"BULL {FormatDirection(bearing)}/{range:0.0}"), p.X + 12, p.Y + 8, Color.FromRgb(247, 200, 115), 11, FontWeights.SemiBold);
     }
 
     private void DrawTargets(DrawingContext dc, Point center, double radius, double ownshipHeadingDeg)
@@ -954,7 +954,7 @@ public sealed class TacticalScopeControl : FrameworkElement
             ? $"+{target.RelativeAltitudeFt:0}"
             : $"{target.RelativeAltitudeFt:0}";
         var line1 = $"INT {target.DisplayName}";
-        var line2 = $"BRG {FormatDirection(target.BearingDegTrue)} RNG {target.RangeNm:0.0}";
+        var line2 = FormattableString.Invariant($"BRG {FormatDirection(target.BearingDegTrue)} RNG {target.RangeNm:0.0}");
         var line3 = $"ALT {altitude} FT";
         var line4 = solution.HasSolution
             ? $"HDG {FormatDirection(solution.HeadingDeg)} TTI {FormatInterceptTime(solution.TimeSeconds)}"
@@ -1144,7 +1144,7 @@ public sealed class TacticalScopeControl : FrameworkElement
     private IReadOnlyList<LabelLine> BuildTargetLabelLines(ComputedTarget target, LabelMode mode)
     {
         var altitude = AviationFormat.RelativeAltitudeHundreds(target.RelativeAltitudeFt);
-        var min = $"{target.DisplayName} {target.RangeNm:0.0} {altitude}";
+        var min = FormattableString.Invariant($"{target.DisplayName} {target.RangeNm:0.0} {altitude}");
         var primary = new LabelLine(target.IsStale ? $"{min} STALE" : min, Colors.PaleTurquoise, 14, FontWeights.Normal);
 
         if (target.IsStale || mode == LabelMode.Minimal)

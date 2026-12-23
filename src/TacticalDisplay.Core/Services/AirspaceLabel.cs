@@ -1,3 +1,4 @@
+using System.Globalization;
 using TacticalDisplay.Core.Models;
 
 namespace TacticalDisplay.Core.Services;
@@ -24,8 +25,8 @@ public static class AirspaceLabel
     public static IReadOnlyList<string> UpcomingTitles(AirspaceArea area)
     {
         if (area.ReservationStartUtc is not { } start) return [area.Name];
-        var title = $"{area.Name} {start.UtcDateTime:HH:mm}Z";
-        return area.ReservationEndUtc is { } end ? [$"{title}-{end.UtcDateTime:HH:mm}Z", title, area.Name] : [title, area.Name];
+        var title = $"{area.Name} {Time(start)}";
+        return area.ReservationEndUtc is { } end ? [$"{title}-{Time(end)}", title, area.Name] : [title, area.Name];
     }
 
     /// <summary>The smaller of the north-south and east-west sizes. It does not change when the map turns, so the text does not flicker.</summary>
@@ -39,6 +40,9 @@ public static class AirspaceLabel
             System.Math.Cos((south + north) / 2 * System.Math.PI / 180);
         return System.Math.Min((north - south) * 60, width);
     }
+
+    // Some languages of Windows would write 14.30.
+    private static string Time(DateTimeOffset time) => time.UtcDateTime.ToString("HH:mm'Z'", CultureInfo.InvariantCulture);
 
     private static string Level(int? flightLevel) => flightLevel switch
     {
