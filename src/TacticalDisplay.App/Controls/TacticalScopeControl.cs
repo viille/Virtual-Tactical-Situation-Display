@@ -407,6 +407,8 @@ public sealed class TacticalScopeControl : FrameworkElement
         var inactivePen = new Pen(new SolidColorBrush(WithScaledAlpha(70, 110, 180, 170, opacity)), 0.8);
         var inactiveFill = new SolidColorBrush(WithScaledAlpha(12, 110, 180, 170, opacity));
 
+        var upcomingAirspaces = new List<AirspaceArea>();
+        var usedLabelAreas = new List<Rect>();
         dc.PushClip(new RectangleGeometry(new Rect(0, 0, RenderSize.Width, RenderSize.Height)));
         try
         {
@@ -447,9 +449,14 @@ public sealed class TacticalScopeControl : FrameworkElement
 
                 if ((isActive || isUpcoming || isAdiz) && !string.IsNullOrWhiteSpace(airspace.Name))
                 {
-                    DrawAirspaceLabel(dc, airspace, center, radius, opacity, ownshipHeadingDeg, isAdiz);
+                    if (isUpcoming && !isAdiz) upcomingAirspaces.Add(airspace);
+                    else DrawAirspaceLabel(dc, airspace, center, radius, opacity, ownshipHeadingDeg, isAdiz, usedLabelAreas);
                 }
             }
+
+            // Bookings that have not started give way to everything else, and the next one to start comes first.
+            foreach (var airspace in upcomingAirspaces.OrderBy(area => area.ReservationStartUtc))
+                DrawAirspaceLabel(dc, airspace, center, radius, opacity, ownshipHeadingDeg, false, usedLabelAreas);
         }
         finally
         {
@@ -566,7 +573,8 @@ public sealed class TacticalScopeControl : FrameworkElement
         double radius,
         double opacity,
         double ownshipHeadingDeg,
-        bool isAdiz)
+        bool isAdiz,
+        List<Rect> usedLabelAreas)
     {
         if (Picture is null || Settings is null)
         {
@@ -602,17 +610,30 @@ public sealed class TacticalScopeControl : FrameworkElement
             ? WithScaledAlpha(255, 255, 120, 120, opacity)
             : WithScaledAlpha(255, 247, 200, 115, opacity);
         var upcoming = airspace.IsUpcoming && airspace.ReservationStartUtc > DateTimeOffset.UtcNow;
-        var label = upcoming ? BuildUpcomingAirspaceLabelText(airspace) : BuildAirspaceLabelText(airspace);
-        DrawCenteredText(dc, label, point.x, point.y, upcoming ? WithScaledAlpha(180, 130, 190, 175, opacity) : labelColor, 11, FontWeights.SemiBold);
-    }
+        if (!upcoming)
+        {
+            var text = CreateFormattedText(BuildAirspaceLabelText(airspace), labelColor, 11, FontWeights.SemiBold);
+            var textPoint = new Point(point.x - text.Width / 2.0, point.y - text.Height / 2.0);
+            dc.DrawText(text, textPoint);
+            usedLabelAreas.Add(new Rect(textPoint, new Size(text.Width, text.Height)));
+            return;
+        }
 
-    private static string BuildUpcomingAirspaceLabelText(AirspaceArea airspace)
-    {
-        var times = $"{airspace.ReservationStartUtc:yyyy-MM-dd HH:mm}Z-{airspace.ReservationEndUtc:yyyy-MM-dd HH:mm}Z";
-        var lower = airspace.ActiveLowerAltitudeFt.HasValue ? airspace.ActiveLowerAltitudeFt.Value == 0 ? "SFC" : $"FL{airspace.ActiveLowerAltitudeFt.Value / 100:000}" : string.Empty;
-        var upper = airspace.ActiveUpperAltitudeFt.HasValue ? airspace.ActiveUpperAltitudeFt.Value >= 99900 ? "UNL" : $"FL{airspace.ActiveUpperAltitudeFt.Value / 100:000}" : string.Empty;
-        var levels = string.IsNullOrEmpty(lower) && string.IsNullOrEmpty(upper) ? string.Empty : $" {lower}-{upper}";
-        return $"{airspace.Name} UPCOMING {times}{levels}";
+        var color = WithScaledAlpha(180, 130, 190, 175, opacity);
+        var title = CreateFormattedText(UpcomingAirspaceLabel.Title(airspace), color, 11, FontWeights.SemiBold);
+        var titlePoint = new Point(point.x - title.Width / 2.0, point.y - title.Height / 2.0);
+        var titleArea = new Rect(titlePoint, new Size(title.Width, title.Height));
+        if (usedLabelAreas.Any(titleArea.IntersectsWith)) return;
+        dc.DrawText(title, titlePoint);
+        usedLabelAreas.Add(titleArea);
+
+        if (UpcomingAirspaceLabel.SmallestExtentNm(airspace) * radius / Settings.SelectedRangeNm < UpcomingAirspaceLabel.DetailMinimumPixels) return;
+        var detail = CreateFormattedText(UpcomingAirspaceLabel.Detail(airspace), color, 10, FontWeights.Normal);
+        var detailPoint = new Point(point.x - detail.Width / 2.0, titleArea.Bottom + 1);
+        var detailArea = new Rect(detailPoint, new Size(detail.Width, detail.Height));
+        if (usedLabelAreas.Any(detailArea.IntersectsWith)) return;
+        dc.DrawText(detail, detailPoint);
+        usedLabelAreas.Add(detailArea);
     }
 
     private static string BuildAirspaceLabelText(AirspaceArea airspace)

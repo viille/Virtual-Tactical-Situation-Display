@@ -11,6 +11,7 @@ using System.Windows.Threading;
 using TacticalDisplay.App.ViewModels;
 using TacticalDisplay.Core.Math;
 using TacticalDisplay.Core.Models;
+using TacticalDisplay.Core.Services;
 
 namespace TacticalDisplay.App.Services;
 
@@ -648,7 +649,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
                     area.Type,
                     activeNow,
                     isAdiz,
-                    upcoming ? BuildUpcomingAirspaceLabelText(area) : BuildAirspaceLabelText(area),
+                    upcoming ? UpcomingAirspaceLabel.Title(area) : BuildAirspaceLabelText(area),
+                    upcoming ? UpcomingAirspaceLabel.Detail(area) : string.Empty,
+                    upcoming ? UpcomingAirspaceLabel.SmallestExtentNm(area) : 0,
+                    upcoming ? area.ReservationStartUtc?.ToUnixTimeSeconds() ?? 0 : 0,
                     upcoming,
                     area.Polygons
                         .Select(static polygon => new WebAirspacePolygon(
@@ -667,15 +671,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
         airspace.Name.Equals("EFR100", StringComparison.OrdinalIgnoreCase) ||
         airspace.Name.Equals("EFD400", StringComparison.OrdinalIgnoreCase) ||
         airspace.Type.Contains("ADIZ", StringComparison.OrdinalIgnoreCase);
-
-    private static string BuildUpcomingAirspaceLabelText(AirspaceArea area)
-    {
-        var times = $"{area.ReservationStartUtc:yyyy-MM-dd HH:mm}Z-{area.ReservationEndUtc:yyyy-MM-dd HH:mm}Z";
-        var lower = area.ActiveLowerAltitudeFt.HasValue ? area.ActiveLowerAltitudeFt.Value == 0 ? "SFC" : $"FL{area.ActiveLowerAltitudeFt.Value / 100:000}" : string.Empty;
-        var upper = area.ActiveUpperAltitudeFt.HasValue ? area.ActiveUpperAltitudeFt.Value >= 99900 ? "UNL" : $"FL{area.ActiveUpperAltitudeFt.Value / 100:000}" : string.Empty;
-        var levels = string.IsNullOrEmpty(lower) && string.IsNullOrEmpty(upper) ? string.Empty : $" {lower}-{upper}";
-        return $"{area.Name} UPCOMING {times}{levels}";
-    }
 
     private static string BuildAirspaceLabelText(AirspaceArea airspace)
     {
@@ -1012,6 +1007,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
         bool IsActive,
         bool IsAdiz,
         string Label,
+        string LabelDetail,
+        double ExtentNm,
+        long StartUnix,
         bool IsUpcoming,
         IReadOnlyList<WebAirspacePolygon> Polygons);
 
@@ -1979,6 +1977,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
       ctx.rect(0, 0, canvas.clientWidth, canvas.clientHeight);
       ctx.clip();
 
+      const upcoming = [];
+      const usedLabelAreas = [];
       for (const airspace of snapshot.airspaces) {
         if (airspace.isUpcoming && !snapshot.showUpcomingAirspaceBookings) continue;
         if (snapshot.showOnlyActiveAirspaceBoundaries && !airspace.isActive && !airspace.isUpcoming && !airspace.isAdiz) continue;
@@ -2022,9 +2022,13 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
         ctx.setLineDash([]);
         if ((airspace.isActive || airspace.isUpcoming || airspace.isAdiz) && airspace.label) {
-          drawAirspaceLabel(airspace, center, radius, style.label);
+          if (airspace.isUpcoming && !airspace.isAdiz) upcoming.push([airspace, style.label]);
+          else drawAirspaceLabel(airspace, center, radius, style.label, usedLabelAreas);
         }
       }
+      // Bookings that have not started give way to everything else, and the next one to start comes first.
+      upcoming.sort((a, b) => a[0].startUnix - b[0].startUnix);
+      for (const [airspace, color] of upcoming) drawAirspaceLabel(airspace, center, radius, color, usedLabelAreas);
 
       ctx.restore();
     }
@@ -2087,7 +2091,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       return points;
     }
 
-    function drawAirspaceLabel(airspace, center, radius, color) {
+    function drawAirspaceLabel(airspace, center, radius, color, usedLabelAreas) {
       const coordinates = [];
       for (const polygon of airspace.polygons || []) {
         for (const coordinate of polygon.exterior || []) coordinates.push(coordinate);
@@ -2102,12 +2106,24 @@ public sealed class WebDisplayServer : IAsyncDisposable
       ctx.save();
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(0,8,10,0.92)';
-      ctx.font = '600 11px Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.strokeText(airspace.label, point.x, point.y);
       ctx.fillStyle = color;
-      ctx.fillText(airspace.label, point.x, point.y);
+      const drawLine = (text, y, font) => {
+        ctx.font = font;
+        const half = ctx.measureText(text).width / 2;
+        const area = { left: point.x - half, right: point.x + half, top: y - 7, bottom: y + 7 };
+        if (airspace.isUpcoming && !airspace.isAdiz &&
+            usedLabelAreas.some(used => area.left < used.right && area.right > used.left && area.top < used.bottom && area.bottom > used.top)) return false;
+        ctx.strokeText(text, point.x, y);
+        ctx.fillText(text, point.x, y);
+        usedLabelAreas.push(area);
+        return true;
+      };
+      // The same limit as UpcomingAirspaceLabel.DetailMinimumPixels on the desktop.
+      const detailFits = airspace.labelDetail && airspace.extentNm * radius / snapshot.rangeNm >= 130;
+      if (drawLine(airspace.label, point.y, '600 11px Consolas, monospace') && detailFits)
+        drawLine(airspace.labelDetail, point.y + 14, '10px Consolas, monospace');
       ctx.restore();
     }
 

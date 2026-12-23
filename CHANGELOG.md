@@ -15,6 +15,7 @@
 ### Better
 - **Smooth turning:** the map and the compass rose turn evenly instead of in steps, also on the tablet.
 - **Callsigns:** aircraft flying in formation get the right callsigns much more often, because VTSD follows how the formation joins up, changes shape, and splits. In MSFS it also compares aircraft types. If it still cannot tell the aircraft apart, it shows the flight, such as `HAWK 1-4`, instead of a wrong callsign.
+- **Upcoming airspace bookings:** the map shows only the name and start time, such as `EFD123 14:30Z`. The end time and levels appear when you zoom in, and the texts no longer cover each other.
 - **Less load:** finding callsigns uses far less processor time, and debug logging works in the background and turns itself off after 30 minutes.
 - **Tablet:** the bullseye and declutter now work, web pages in the kneepad no longer reload by themselves, and the traffic picture works even if the map cannot start.
 
