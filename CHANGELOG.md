@@ -34,7 +34,7 @@
 - Add the TacticalLink callsign module, which shares confirmed and corrected callsigns within 150 NM.
 - AAR server: DISCONNECT with a fuel portion under way enters `Disconnecting` and completes on both acknowledgements or after 5 s. Reaching the tanker reserve or a full receiver returns to `Contact` with `TRANSFER_STOPPED` and a reason, 10 kg before the limit.
 - Shorten airspace labels, always include the altitude block, and skip upcoming labels that would overlap (`AirspaceLabel`). Draw upcoming reservations in the reservation yellow, dashed and without fill.
-- Group the display buttons by purpose, in the same order on the desktop and the tablet.
+- Group the display buttons by purpose, in the same order on the desktop and the tablet. A bracket on the map side marks each group.
 - Show the full release notes in a scrolling update window (`UpdateDialog`) instead of the first 1500 characters in a message box.
 - Write times and ranges on the scope with `:` and `.` in every Windows language (`14:30Z`, `19.5`), as on the tablet. Keep the window buttons at the window edge when the ATC list is open.
 - Keep technical changes in this file and the published release notes in `docs/release-notes`. Releases fail without notes for the version.

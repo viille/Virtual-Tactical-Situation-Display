@@ -1062,7 +1062,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       width: 100%;
       height: 100%;
       display: grid;
-      grid-template-columns: 68px minmax(0, 1fr) 92px auto;
+      grid-template-columns: 72px minmax(0, 1fr) 96px auto;
       grid-template-rows: 54px minmax(0, 1fr) 78px;
       gap: 0;
       padding: 16px;
@@ -1087,6 +1087,18 @@ public sealed class WebDisplayServer : IAsyncDisposable
       justify-content: center;
       align-items: stretch;
     }
+    /* A bracket on the map side of each button group, as on the desktop. */
+    .group { position: relative; display: flex; }
+    .group::after { content: ""; position: absolute; border: 0 solid #7fb8a8; pointer-events: none; }
+    .top-controls .group { align-items: center; padding-bottom: 3px; }
+    .top-controls .group::after { left: 2px; right: 2px; bottom: 0; height: 5px; border-width: 0 1px 1px 1px; }
+    .bottom-controls .group { padding-top: 4px; }
+    .bottom-controls .group::after { left: 4px; right: 4px; top: 0; height: 5px; border-width: 1px 1px 0 1px; }
+    .left-controls .group, .right-controls .group { flex-direction: column; align-items: stretch; }
+    .left-controls .group { padding-right: 4px; }
+    .left-controls .group::after { right: 0; top: 4px; bottom: 4px; width: 5px; border-width: 1px 1px 1px 0; }
+    .right-controls .group { padding-left: 4px; }
+    .right-controls .group::after { left: 0; top: 4px; bottom: 4px; width: 5px; border-width: 1px 0 1px 1px; }
     .left-controls { grid-column: 1; grid-row: 2; }
     .right-controls { grid-column: 3; grid-row: 2; }
     .display-surface {
@@ -1311,7 +1323,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     @media (max-width: 720px) {
       body { padding: 2px; }
       .mfd-frame {
-        grid-template-columns: 58px minmax(0, 1fr) 78px;
+        grid-template-columns: 62px minmax(0, 1fr) 82px;
         grid-template-rows: 48px minmax(0, 1fr) 72px auto;
         padding: 8px;
       }
@@ -1334,44 +1346,64 @@ public sealed class WebDisplayServer : IAsyncDisposable
 <body>
   <div class="mfd-frame">
     <div class="top-controls">
-      <button type="button" data-command="orientation" id="orientationBtn">N/HDG</button>
-      <div class="tick"></div>
-      <span class="arrow-label">MAP</span>
-      <div class="arrow-stack">
-        <button type="button" data-command="map-opacity-up">&#x2191;</button>
-        <button type="button" data-command="map-opacity-down">&#x2193;</button>
+      <div class="group">
+        <button type="button" data-command="orientation" id="orientationBtn">N/HDG</button>
       </div>
       <div class="tick"></div>
-      <span class="arrow-label">LBL</span>
-      <div class="arrow-stack">
-        <button type="button" data-command="map-overlay-opacity-up">&#x2191;</button>
-        <button type="button" data-command="map-overlay-opacity-down">&#x2193;</button>
+      <div class="group">
+        <span class="arrow-label">MAP</span>
+        <div class="arrow-stack">
+          <button type="button" data-command="map-opacity-up">&#x2191;</button>
+          <button type="button" data-command="map-opacity-down">&#x2193;</button>
+        </div>
+      </div>
+      <div class="tick"></div>
+      <div class="group">
+        <span class="arrow-label">LBL</span>
+        <div class="arrow-stack">
+          <button type="button" data-command="map-overlay-opacity-up">&#x2191;</button>
+          <button type="button" data-command="map-overlay-opacity-down">&#x2193;</button>
+        </div>
       </div>
     </div>
     <div class="fullscreen-controls">
       <button type="button" id="fullscreenBtn">FULL</button>
     </div>
     <div class="left-controls">
-      <button type="button" data-command="range-up">RNG +</button>
-      <button type="button" data-command="range-down">RNG -</button>
+      <div class="group">
+        <button type="button" data-command="range-up">RNG +</button>
+        <button type="button" data-command="range-down">RNG -</button>
+      </div>
       <div class="side-tick"></div>
-      <button type="button" data-command="target-up">TGT +</button>
-      <button type="button" data-command="target-down">TGT -</button>
-      <button type="button" data-command="labels" id="labelsBtn">LBL</button>
+      <div class="group">
+        <button type="button" data-command="target-up">TGT +</button>
+        <button type="button" data-command="target-down">TGT -</button>
+        <button type="button" data-command="labels" id="labelsBtn">LBL</button>
+      </div>
       <div class="side-tick"></div>
-      <button type="button" data-command="trails" id="trailsBtn">TRAIL</button>
-      <button type="button" data-command="declutter" id="declutterBtn">DCLR</button>
+      <div class="group">
+        <button type="button" data-command="trails" id="trailsBtn">TRAIL</button>
+        <button type="button" data-command="declutter" id="declutterBtn">DCLR</button>
+      </div>
       <div class="side-tick"></div>
-      <button type="button" data-command="intercept" id="interceptBtn">INT</button>
+      <div class="group">
+        <button type="button" data-command="intercept" id="interceptBtn">INT</button>
+      </div>
     </div>
     <div class="right-controls">
-      <button type="button" data-command="map" id="mapBtn">MAP</button>
-      <button type="button" data-command="area" id="areaBtn">AREA</button>
+      <div class="group">
+        <button type="button" data-command="map" id="mapBtn">MAP</button>
+        <button type="button" data-command="area" id="areaBtn">AREA</button>
+      </div>
       <div class="side-tick"></div>
-      <button type="button" data-command="lara" id="laraBtn">LARA</button>
-      <button type="button" data-command="atc" id="atcBtn">ATC</button>
+      <div class="group">
+        <button type="button" data-command="lara" id="laraBtn">LARA</button>
+        <button type="button" data-command="atc" id="atcBtn">ATC</button>
+      </div>
       <div class="side-tick"></div>
-      <button type="button" data-command="bullseye" id="bullseyeBtn">BE</button>
+      <div class="group">
+        <button type="button" data-command="bullseye" id="bullseyeBtn">BE</button>
+      </div>
     </div>
     <details id="atcPanel" class="atc-panel" open hidden><summary>ATC</summary><div id="atcList"></div></details>
     <div class="display-surface">
@@ -1393,7 +1425,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
     </div>
     <div class="bottom">
       <div class="bottom-controls">
-        <button type="button" data-command="kneepad" id="kneepadBtn">KNEE</button>
+        <div class="group">
+          <button type="button" data-command="kneepad" id="kneepadBtn">KNEE</button>
+        </div>
       </div>
       <div class="status">
         <span id="range" class="muted">RANGE -- NM</span>
