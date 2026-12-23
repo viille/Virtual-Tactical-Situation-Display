@@ -1065,7 +1065,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       width: 100%;
       height: 100%;
       display: grid;
-      grid-template-columns: 68px minmax(0, 1fr) 92px auto;
+      grid-template-columns: 68px minmax(0, 1fr) 68px auto;
       grid-template-rows: 54px minmax(0, 1fr) 78px;
       gap: 0;
       padding: 16px;
@@ -1259,17 +1259,19 @@ public sealed class WebDisplayServer : IAsyncDisposable
     }
     .half-keys button {
       width: 30px;
-      height: 20px;
+      height: 19px;
       min-width: 30px;
-      min-height: 20px;
-      margin: 1px;
+      min-height: 19px;
+      margin: 2px;
       padding: 0;
       font-size: 13px;
     }
-    /* Used in flight with a finger, so larger than the ones at the top. */
-    .half { text-align: center; }
-    .half .half-keys { flex-direction: row; margin: 1px 0; }
-    .half .half-keys button { width: 30px; height: 34px; min-height: 34px; }
+    /* A rocker is one side key with two ends. The frame and the name belong to the whole key. */
+    .rocker { position: relative; display: flex; height: 42px; margin: 4px 3px; border: 1px solid #617480; background: #283843; }
+    .rocker span { position: absolute; top: 5px; left: 0; right: 0; text-align: center; color: #d9f2ec; font: 600 11px/1 Consolas, "SFMono-Regular", monospace; pointer-events: none; }
+    .rocker::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 1px; height: 16px; background: #617480; pointer-events: none; }
+    .rocker button { flex: 1; min-width: 0; height: 100%; min-height: 0; margin: 0; padding: 14px 0 0; border: 0; background: transparent; font-size: 15px; }
+    .rocker button:active { transform: none; background: #34505b; }
     .fullscreen-controls button {
       width: 42px;
       min-width: 42px;
@@ -1316,13 +1318,16 @@ public sealed class WebDisplayServer : IAsyncDisposable
     }
     @media (max-height: 620px) {
       .left-controls > button, .right-controls > button { height: 32px; min-height: 32px; margin: 2px 3px; }
-      .half .half-keys button { height: 28px; min-height: 28px; }
+      .rocker { height: 32px; margin: 2px 3px; }
+      .rocker span { top: 2px; }
+      .rocker::after { height: 12px; bottom: 3px; }
+      .rocker button { padding-top: 11px; }
       .side-tick { margin: 1px auto; }
     }
     @media (max-width: 720px) {
       body { padding: 2px; }
       .mfd-frame {
-        grid-template-columns: 58px minmax(0, 1fr) 78px;
+        grid-template-columns: 58px minmax(0, 1fr) 58px;
         grid-template-rows: 48px minmax(0, 1fr) 72px auto;
         padding: 8px;
       }
@@ -1337,7 +1342,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
       }
       .tick { margin: 0 4px; }
       .side-tick { width: 40px; }
-      .half .half-keys button { width: 27px; min-width: 27px; }
+      .rocker { height: 38px; margin: 3px 2px; }
+      .rocker button { height: 100%; min-height: 0; min-width: 0; margin: 0; font-size: 15px; }
       .fullscreen-controls button { width: 36px; min-width: 36px; }
       .status { gap: 8px; font-size: 10px; }
     }
@@ -1365,20 +1371,16 @@ public sealed class WebDisplayServer : IAsyncDisposable
     </div>
     <div class="left-controls">
       <div class="side-tick"></div>
-      <div class="half">
-        <span class="half-label">RNG</span>
-        <div class="half-keys">
-          <button type="button" data-command="range-down">&#x2212;</button>
-          <button type="button" data-command="range-up">+</button>
-        </div>
+      <div class="rocker">
+        <span>RNG</span>
+        <button type="button" data-command="range-down">&#x2212;</button>
+        <button type="button" data-command="range-up">+</button>
       </div>
       <div class="side-tick"></div>
-      <div class="half">
-        <span class="half-label">TGT</span>
-        <div class="half-keys">
-          <button type="button" data-command="target-down">&#x2212;</button>
-          <button type="button" data-command="target-up">+</button>
-        </div>
+      <div class="rocker">
+        <span>TGT</span>
+        <button type="button" data-command="target-down">&#x2212;</button>
+        <button type="button" data-command="target-up">+</button>
       </div>
       <div class="side-tick"></div>
       <button type="button" data-command="labels" id="labelsBtn">LBL</button>

@@ -76,8 +76,8 @@
         </Style>
         <Style x:Key="MfdHalfButtonStyle" TargetType="Button">
             <Setter Property="Width" Value="30" />
-            <Setter Property="Height" Value="20" />
-            <Setter Property="Margin" Value="2,1" />
+            <Setter Property="Height" Value="19" />
+            <Setter Property="Margin" Value="2" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="FontFamily" Value="Consolas" />
             <Setter Property="FontSize" Value="13" />
@@ -87,10 +87,33 @@
             <Setter Property="BorderBrush" Value="#617480" />
             <Setter Property="BorderThickness" Value="1" />
         </Style>
-        <Style x:Key="MfdSideHalfButtonStyle" TargetType="Button" BasedOn="{StaticResource MfdHalfButtonStyle}">
+        <!-- A rocker is one side key with two ends. The frame and the name belong to the whole key. -->
+        <Style x:Key="MfdRockerStyle" TargetType="Border">
+            <Setter Property="Width" Value="60" />
+            <Setter Property="Height" Value="42" />
+            <Setter Property="Margin" Value="4,2" />
+            <Setter Property="Background" Value="#283843" />
+            <Setter Property="BorderBrush" Value="#617480" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style x:Key="MfdRockerEndStyle" TargetType="Button" BasedOn="{StaticResource MfdHalfButtonStyle}">
             <Setter Property="Width" Value="29" />
-            <Setter Property="Height" Value="28" />
-            <Setter Property="Margin" Value="1,2" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="Padding" Value="0,14,0,0" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style x:Key="MfdRockerNameStyle" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,4,0,0" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="#D9F2EC" />
         </Style>
         <Style x:Key="MfdWindowButtonStyle" TargetType="Button">
             <Setter Property="Width" Value="26" />
@@ -284,21 +307,27 @@
                     <!-- Range and traffic. -->
                     <StackPanel Grid.Row="1" Grid.Column="0" VerticalAlignment="Center">
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <StackPanel HorizontalAlignment="Center">
-                            <TextBlock Text="RNG" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
-                            <StackPanel Orientation="Horizontal">
-                                <Button Content="&#x2212;" ToolTip="Range: see closer" Command="{Binding DecreaseRangeCommand}" Style="{StaticResource MfdSideHalfButtonStyle}" />
-                                <Button Content="+" ToolTip="Range: see farther" Command="{Binding IncreaseRangeCommand}" Style="{StaticResource MfdSideHalfButtonStyle}" />
-                            </StackPanel>
-                        </StackPanel>
+                        <Border Style="{StaticResource MfdRockerStyle}">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="&#x2212;" ToolTip="Range: see closer" Command="{Binding DecreaseRangeCommand}" Style="{StaticResource MfdRockerEndStyle}" />
+                                    <Button Content="+" ToolTip="Range: see farther" Command="{Binding IncreaseRangeCommand}" Style="{StaticResource MfdRockerEndStyle}" />
+                                </StackPanel>
+                                <TextBlock Text="RNG" Style="{StaticResource MfdRockerNameStyle}" />
+                                <Border Width="1" Height="16" Margin="0,0,0,4" HorizontalAlignment="Center" VerticalAlignment="Bottom" Background="#617480" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <StackPanel HorizontalAlignment="Center">
-                            <TextBlock Text="TGT" HorizontalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
-                            <StackPanel Orientation="Horizontal">
-                                <Button Content="&#x2212;" ToolTip="Target symbols: smaller" Command="{Binding DecreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdSideHalfButtonStyle}" />
-                                <Button Content="+" ToolTip="Target symbols: larger" Command="{Binding IncreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdSideHalfButtonStyle}" />
-                            </StackPanel>
-                        </StackPanel>
+                        <Border Style="{StaticResource MfdRockerStyle}">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="&#x2212;" ToolTip="Target symbols: smaller" Command="{Binding DecreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdRockerEndStyle}" />
+                                    <Button Content="+" ToolTip="Target symbols: larger" Command="{Binding IncreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdRockerEndStyle}" />
+                                </StackPanel>
+                                <TextBlock Text="TGT" Style="{StaticResource MfdRockerNameStyle}" />
+                                <Border Width="1" Height="16" Margin="0,0,0,4" HorizontalAlignment="Center" VerticalAlignment="Bottom" Background="#617480" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
                         <Border Style="{StaticResource MfdSideTickStyle}" />
                         <Button Content="LBL" ToolTip="Labels: change how much is shown next to each target" Command="{Binding ToggleLabelsCommand}" Style="{StaticResource MfdSideButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
