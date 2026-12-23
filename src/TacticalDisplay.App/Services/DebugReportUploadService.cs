@@ -263,6 +263,7 @@ public sealed class DebugReportUploadService
             return;
         }
 
+        DataSourceDebugLog.Flush();
         var unreadable = new StringBuilder();
         foreach (var logFile in Directory.EnumerateFiles(logDirectory, "*", SearchOption.AllDirectories)
                      .OrderByDescending(File.GetLastWriteTimeUtc))

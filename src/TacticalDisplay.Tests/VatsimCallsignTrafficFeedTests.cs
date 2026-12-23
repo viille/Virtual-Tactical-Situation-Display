@@ -246,7 +246,7 @@ public sealed class VatsimCallsignTrafficFeedTests
             [new TrafficContactState("T1", null, firstLatitude, 24, 5000, 90, 250, timestamp),
              new TrafficContactState("T2", null, secondLatitude, 24, 5000, 90, 250, timestamp)], timestamp);
 
-    private sealed class ManualTrafficFeed : ITrafficDataFeed
+    internal sealed class ManualTrafficFeed : ITrafficDataFeed
     {
         public event EventHandler<TrafficSnapshot>? SnapshotReceived;
         public event EventHandler<bool>? ConnectionChanged { add { } remove { } }
@@ -271,7 +271,7 @@ public sealed class VatsimCallsignTrafficFeedTests
         }
     }
 
-    private sealed class JsonHandler(string json) : HttpMessageHandler
+    internal sealed class JsonHandler(string json) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)

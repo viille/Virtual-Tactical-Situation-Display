@@ -112,6 +112,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         // High-volume diagnostics must always start disabled, regardless of the saved setting.
         Settings.EnableDataSourceDebugLogging = false;
         DataSourceDebugLog.SetEnabled(false);
+        DataSourceDebugLog.DisabledByTimeLimit += () =>
+        {
+            Settings.EnableDataSourceDebugLogging = false;
+            Raise(nameof(DataSourceDebugLoggingEnabled));
+        };
         Settings.AarFuelUnit = string.Equals(Settings.AarFuelUnit, "LB", StringComparison.OrdinalIgnoreCase) ? "LB" : "KG";
         Settings.Msfs2024CommunityFolder = _msfsPackagePathResolver.ResolveCommunity2024(Settings.Msfs2024CommunityFolder) ?? Settings.Msfs2024CommunityFolder;
         RefreshMsfsAarBridgeStatus();
@@ -1867,6 +1872,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         try
         {
             DataSourceDebugLog.EnsureLogDirectoryExists();
+            DataSourceDebugLog.Flush();
             var logPath = DataSourceDebugLog.CurrentLogFilePath;
             var targetPath = File.Exists(logPath)
                 ? $"/select,\"{logPath}\""

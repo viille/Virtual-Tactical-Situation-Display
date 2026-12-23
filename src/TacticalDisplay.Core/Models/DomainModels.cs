@@ -66,7 +66,8 @@ public sealed record TrafficContactState(
     double? VelocityNorthMps = null,
     double? VelocityEastMps = null,
     double? VelocityDownMps = null,
-    string? AircraftType = null);
+    string? AircraftType = null,
+    string? SimulatorId = null);
 
 public sealed record PositionHistoryPoint(
     double LatitudeDeg,

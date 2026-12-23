@@ -15,6 +15,11 @@
 - Retry VTSD Cloud in the background after a failed start, and continue signing in through short network outages.
 - Keep global hotkeys working when Windows removes the keyboard hook, and recover the kneepad browser after a crash.
 - Use ground speed instead of indicated airspeed for ownship on the older X-Plane connection. Show no intercept for a moving target without a known heading.
+- Tell the aircraft of a formation apart by comparing its shape with VATSIM over several updates. Aircraft too close to tell apart get no callsign instead of a guess.
+- Use the ID that the simulator has for an MSFS aircraft as its callsign when a pilot with that callsign is online nearby.
+- Give an aircraft the callsign of a pilot more than 5 NM from it only after both have flown the same way for 45 seconds, and take back a callsign when the two fly apart.
+- Match callsigns once a second and when VATSIM data changes, instead of at every update.
+- Write the debug log in the background once a second, limit repeated lines, and turn debug logging off after 30 minutes.
 - Release a VATSIM callsign when its pilot has been offline for three minutes, and retry a failed VATSIM download sooner.
 - Create debug reports even when a log cannot be read, and delete unfinished packages.
 - Run the tests before publishing a release. The TacticalLink server refuses to start without a valid JWT public key, and its container has a health check.

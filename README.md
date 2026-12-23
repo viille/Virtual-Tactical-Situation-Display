@@ -107,7 +107,7 @@ For X-Plane 12, check that the local Web API is available at `http://localhost:8
 
 If the map says `Map unavailable`, install or repair Microsoft Edge WebView2 Runtime.
 
-Debug logs are written to `%APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log` when Debug is enabled in settings.
+Debug logs are written to `%APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log` when Debug is enabled in settings. Debug turns itself off after 30 minutes.
 
 ## Roadmap
 
@@ -133,7 +133,7 @@ In planned order:
 - [ ] practice mode with a simulated tanker, for training without another pilot
 - [ ] first-start guide in three steps: simulator, sign-in, and connection test
 - [ ] ready-for-flight list: simulator, VATSIM callsign, TacticalLink, AAR bridge, and tablet, each with a link to the fix
-- [ ] push numbers for the open ATC frequencies, given out by the TacticalLink server so that everyone in the group has the same ones and a flight can call "push 4" instead of a frequency
+- [ ] push numbers for the open ATC frequencies around the aircraft on TacticalLink, anywhere in the world, given out by the server so that everyone in the group has the same ones and a flight can call "push 4" instead of a frequency
 - [ ] basic mode with only the most important buttons
 
 ### 0.18: shared tactical picture
