@@ -610,48 +610,24 @@ public sealed class TacticalScopeControl : FrameworkElement
             ? WithScaledAlpha(255, 255, 120, 120, opacity)
             : WithScaledAlpha(255, 247, 200, 115, opacity);
         var upcoming = airspace.IsUpcoming && airspace.ReservationStartUtc > DateTimeOffset.UtcNow;
-        if (!upcoming)
+        var color = upcoming ? WithScaledAlpha(180, 130, 190, 175, opacity) : labelColor;
+        IEnumerable<string> titles = upcoming ? AirspaceLabel.UpcomingTitles(airspace) : [airspace.Name];
+        if (upcoming && AirspaceLabel.SmallestExtentNm(airspace) * radius / Settings.SelectedRangeNm < AirspaceLabel.EndTimeMinimumPixels && airspace.ReservationEndUtc.HasValue)
+            titles = titles.Skip(1);
+        var blockText = AirspaceLabel.Block(airspace);
+        var block = blockText.Length == 0 ? null : CreateFormattedText(blockText, color, 11, FontWeights.SemiBold);
+        foreach (var titleText in titles)
         {
-            var text = CreateFormattedText(BuildAirspaceLabelText(airspace), labelColor, 11, FontWeights.SemiBold);
-            var textPoint = new Point(point.x - text.Width / 2.0, point.y - text.Height / 2.0);
-            dc.DrawText(text, textPoint);
-            usedLabelAreas.Add(new Rect(textPoint, new Size(text.Width, text.Height)));
+            var title = CreateFormattedText(titleText, color, 11, FontWeights.SemiBold);
+            var width = Math.Max(title.Width, block?.Width ?? 0);
+            var height = title.Height + (block?.Height ?? 0);
+            var area = new Rect(point.x - width / 2.0, point.y - height / 2.0, width, height);
+            if (upcoming && usedLabelAreas.Any(area.IntersectsWith)) continue;
+            dc.DrawText(title, new Point(point.x - title.Width / 2.0, area.Top));
+            if (block is not null) dc.DrawText(block, new Point(point.x - block.Width / 2.0, area.Top + title.Height));
+            usedLabelAreas.Add(area);
             return;
         }
-
-        var color = WithScaledAlpha(180, 130, 190, 175, opacity);
-        var title = CreateFormattedText(UpcomingAirspaceLabel.Title(airspace), color, 11, FontWeights.SemiBold);
-        var titlePoint = new Point(point.x - title.Width / 2.0, point.y - title.Height / 2.0);
-        var titleArea = new Rect(titlePoint, new Size(title.Width, title.Height));
-        if (usedLabelAreas.Any(titleArea.IntersectsWith)) return;
-        dc.DrawText(title, titlePoint);
-        usedLabelAreas.Add(titleArea);
-
-        if (UpcomingAirspaceLabel.SmallestExtentNm(airspace) * radius / Settings.SelectedRangeNm < UpcomingAirspaceLabel.DetailMinimumPixels) return;
-        var detail = CreateFormattedText(UpcomingAirspaceLabel.Detail(airspace), color, 10, FontWeights.Normal);
-        var detailPoint = new Point(point.x - detail.Width / 2.0, titleArea.Bottom + 1);
-        var detailArea = new Rect(detailPoint, new Size(detail.Width, detail.Height));
-        if (usedLabelAreas.Any(detailArea.IntersectsWith)) return;
-        dc.DrawText(detail, detailPoint);
-        usedLabelAreas.Add(detailArea);
-    }
-
-    private static string BuildAirspaceLabelText(AirspaceArea airspace)
-    {
-        if (airspace.IsActive &&
-            airspace.ActiveLowerAltitudeFt.HasValue &&
-            airspace.ActiveUpperAltitudeFt.HasValue)
-        {
-            return $"{airspace.Name} {airspace.ActiveLowerAltitudeFt.Value}-{airspace.ActiveUpperAltitudeFt.Value}";
-        }
-
-        var lower = airspace.LowerFlightLevel.HasValue
-            ? airspace.LowerFlightLevel.Value == 0 ? "SFC" : $"FL{airspace.LowerFlightLevel.Value:000}"
-            : string.Empty;
-        var upper = airspace.UpperFlightLevel.HasValue ? $"FL{airspace.UpperFlightLevel.Value:000}" : string.Empty;
-        return string.IsNullOrWhiteSpace(lower) || string.IsNullOrWhiteSpace(upper)
-            ? airspace.Name
-            : $"{airspace.Name} {lower}-{upper}";
     }
 
     private static Color WithScaledAlpha(byte alpha, byte red, byte green, byte blue, double opacity) =>

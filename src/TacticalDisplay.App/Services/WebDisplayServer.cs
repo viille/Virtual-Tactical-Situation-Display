@@ -649,9 +649,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
                     area.Type,
                     activeNow,
                     isAdiz,
-                    upcoming ? UpcomingAirspaceLabel.Title(area) : BuildAirspaceLabelText(area),
-                    upcoming ? UpcomingAirspaceLabel.Detail(area) : string.Empty,
-                    upcoming ? UpcomingAirspaceLabel.SmallestExtentNm(area) : 0,
+                    upcoming ? AirspaceLabel.UpcomingTitles(area) : [area.Name],
+                    AirspaceLabel.Block(area),
+                    upcoming && area.ReservationEndUtc.HasValue,
+                    upcoming ? AirspaceLabel.SmallestExtentNm(area) : 0,
                     upcoming ? area.ReservationStartUtc?.ToUnixTimeSeconds() ?? 0 : 0,
                     upcoming,
                     area.Polygons
@@ -671,24 +672,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
         airspace.Name.Equals("EFR100", StringComparison.OrdinalIgnoreCase) ||
         airspace.Name.Equals("EFD400", StringComparison.OrdinalIgnoreCase) ||
         airspace.Type.Contains("ADIZ", StringComparison.OrdinalIgnoreCase);
-
-    private static string BuildAirspaceLabelText(AirspaceArea airspace)
-    {
-        if (airspace.IsActive &&
-            airspace.ActiveLowerAltitudeFt.HasValue &&
-            airspace.ActiveUpperAltitudeFt.HasValue)
-        {
-            return $"{airspace.Name} {airspace.ActiveLowerAltitudeFt.Value}-{airspace.ActiveUpperAltitudeFt.Value}";
-        }
-
-        var lower = airspace.LowerFlightLevel.HasValue
-            ? airspace.LowerFlightLevel.Value == 0 ? "SFC" : $"FL{airspace.LowerFlightLevel.Value:000}"
-            : string.Empty;
-        var upper = airspace.UpperFlightLevel.HasValue ? $"FL{airspace.UpperFlightLevel.Value:000}" : string.Empty;
-        return string.IsNullOrWhiteSpace(lower) || string.IsNullOrWhiteSpace(upper)
-            ? airspace.Name
-            : $"{airspace.Name} {lower}-{upper}";
-    }
 
     private async Task<CommandResult> ExecuteCommandAsync(string command, CancellationToken cancellationToken)
     {
@@ -1006,8 +989,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
         string Type,
         bool IsActive,
         bool IsAdiz,
-        string Label,
-        string LabelDetail,
+        IReadOnlyList<string> Titles,
+        string Block,
+        bool FirstTitleHasEnd,
         double ExtentNm,
         long StartUnix,
         bool IsUpcoming,
@@ -1078,7 +1062,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       width: 100%;
       height: 100%;
       display: grid;
-      grid-template-columns: 68px minmax(0, 1fr) 92px;
+      grid-template-columns: 68px minmax(0, 1fr) 92px auto;
       grid-template-rows: 54px minmax(0, 1fr) 78px;
       gap: 0;
       padding: 16px;
@@ -1159,16 +1143,14 @@ public sealed class WebDisplayServer : IAsyncDisposable
       background: transparent;
     }
     .atc-panel {
-      position: absolute;
-      top: 8px;
-      right: 8px;
-      z-index: 4;
-      width: 196px;
-      max-width: 45%;
-      max-height: min(380px, calc(100% - 16px));
+      grid-column: 4;
+      grid-row: 2;
+      align-self: start;
+      margin-left: 8px;
+      max-height: 100%;
       overflow-y: auto;
       border: 1px solid #4c7da8;
-      background: rgba(7,16,21,0.82);
+      background: #071015;
       color: #b5cbd3;
       font-size: 12px;
     }
@@ -1181,7 +1163,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       font-weight: 700;
       cursor: pointer;
     }
-    #atcList { padding: 4px 8px 8px; }
+    #atcList { width: 190px; padding: 4px 8px 8px; }
     .atc-unicom, .atc-row span:last-child { color: #d9f2ec; font-weight: 600; }
     .atc-note { color: #8ea5ad; }
     .atc-title { margin-top: 6px; color: #78beff; font-weight: 700; }
@@ -1332,9 +1314,11 @@ public sealed class WebDisplayServer : IAsyncDisposable
       body { padding: 2px; }
       .mfd-frame {
         grid-template-columns: 58px minmax(0, 1fr) 78px;
-        grid-template-rows: 48px minmax(0, 1fr) 72px;
+        grid-template-rows: 48px minmax(0, 1fr) 72px auto;
         padding: 8px;
       }
+      .atc-panel { grid-column: 1 / -1; grid-row: 4; margin: 4px 0 0; max-height: 26vh; }
+      #atcList { width: auto; }
       button {
         min-width: 42px;
         height: 38px;
@@ -1390,10 +1374,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
       <div class="side-tick"></div>
       <button type="button" data-command="target-down">TGT -</button>
     </div>
+    <details id="atcPanel" class="atc-panel" open hidden><summary>ATC</summary><div id="atcList"></div></details>
     <div class="display-surface">
       <div id="map"></div>
       <canvas id="scope"></canvas>
-      <details id="atcPanel" class="atc-panel" open hidden><summary>ATC</summary><div id="atcList"></div></details>
       <div id="kneepad" class="kneepad">
         <div class="kneepad-header">
           <span id="kneepadPageLabel">Page 1/1</span>
@@ -2021,7 +2005,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         }
 
         ctx.setLineDash([]);
-        if ((airspace.isActive || airspace.isUpcoming || airspace.isAdiz) && airspace.label) {
+        if ((airspace.isActive || airspace.isUpcoming || airspace.isAdiz) && airspace.titles?.length) {
           if (airspace.isUpcoming && !airspace.isAdiz) upcoming.push([airspace, style.label]);
           else drawAirspaceLabel(airspace, center, radius, style.label, usedLabelAreas);
         }
@@ -2109,21 +2093,25 @@ public sealed class WebDisplayServer : IAsyncDisposable
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = color;
-      const drawLine = (text, y, font) => {
-        ctx.font = font;
-        const half = ctx.measureText(text).width / 2;
-        const area = { left: point.x - half, right: point.x + half, top: y - 7, bottom: y + 7 };
+      ctx.font = '600 11px Consolas, monospace';
+      const lineHeight = 13;
+      const block = airspace.block;
+      // The same limit as AirspaceLabel.EndTimeMinimumPixels on the desktop.
+      const endTimeFits = airspace.extentNm * radius / snapshot.rangeNm >= 130;
+      for (const title of airspace.firstTitleHasEnd && !endTimeFits ? airspace.titles.slice(1) : airspace.titles) {
+        const half = Math.max(ctx.measureText(title).width, block ? ctx.measureText(block).width : 0) / 2;
+        const halfHeight = block ? lineHeight : lineHeight / 2;
+        const area = { left: point.x - half, right: point.x + half, top: point.y - halfHeight, bottom: point.y + halfHeight };
         if (airspace.isUpcoming && !airspace.isAdiz &&
-            usedLabelAreas.some(used => area.left < used.right && area.right > used.left && area.top < used.bottom && area.bottom > used.top)) return false;
-        ctx.strokeText(text, point.x, y);
-        ctx.fillText(text, point.x, y);
+            usedLabelAreas.some(used => area.left < used.right && area.right > used.left && area.top < used.bottom && area.bottom > used.top)) continue;
+        const lines = block ? [[title, point.y - lineHeight / 2], [block, point.y + lineHeight / 2]] : [[title, point.y]];
+        for (const [text, y] of lines) {
+          ctx.strokeText(text, point.x, y);
+          ctx.fillText(text, point.x, y);
+        }
         usedLabelAreas.push(area);
-        return true;
-      };
-      // The same limit as UpcomingAirspaceLabel.DetailMinimumPixels on the desktop.
-      const detailFits = airspace.labelDetail && airspace.extentNm * radius / snapshot.rangeNm >= 130;
-      if (drawLine(airspace.label, point.y, '600 11px Consolas, monospace') && detailFits)
-        drawLine(airspace.labelDetail, point.y + 14, '10px Consolas, monospace');
+        break;
+      }
       ctx.restore();
     }
 
@@ -2649,6 +2637,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
     }
 
     window.addEventListener('resize', resize);
+    // The map gets narrower and wider when the ATC list opens and closes.
+    new ResizeObserver(resize).observe(canvas);
     window.addEventListener('keydown', handleKeyboard);
     canvas.addEventListener('click', handleCanvasClick);
     fullscreenBtn.addEventListener('click', toggleFullscreen);
