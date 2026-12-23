@@ -65,7 +65,7 @@ Press `?` in the display for the in-app guide to setup, scope controls, traffic 
 - `SET`: show or hide settings
 - `PIN`: keep the window on top
 
-Click a target to cycle its affiliation. Right click a target or label to rename it. Drag a label to move it. Middle click a target or label to hide or show that label.
+Click a target to cycle its affiliation. Right click a target or label to correct its callsign or to give it a name of your own. A name such as `HAWK 1-4` means that the flight is known, but not which member the aircraft is. Drag a label to move it. Middle click a target or label to hide or show that label.
 
 TacticalLink is opt-in. VTSD Cloud sign-in alone does not connect or share location. TacticalLink uses the active VATSIM callsign to identify a connected simulator participant and sends direct simulator telemetry only to nearby TacticalLink peers. It is a simulator feature and is not a public tracking service.
 

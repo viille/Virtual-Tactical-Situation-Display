@@ -2,17 +2,19 @@
 
 <!-- Written for the people who fly with VTSD. The section of a version is published as its release notes. -->
 
-## 0.16.4-rc.4 (Unreleased)
+## 0.16.4-rc.4 - 2026-12-24
 
 ### New
 - **Air traffic control:** the new `ATC` button colors the areas and airports that have open VATSIM ATC, and lists their frequencies and UNICOM in a panel beside the scope. Click the panel's header to fold it.
 - **Easier start:** every button on the main display explains itself when you point at it, the help starts with the target symbols and colors, and VTSD tells in plain words what to do when the simulator is not connected. Demo traffic is clearly marked.
 - **Trail length:** set the trails behind targets from 10 seconds to 10 minutes in the Display settings.
 - **AAR Bridge 1.1.10 for MSFS:** VTSD now tells you when your installed bridge is out of date, and the refueling panel has a button that updates it.
+- **Correct a callsign:** right-click a target and choose the right callsign from the pilots nearby. It stays until the aircraft leaves your simulator.
+- **Shared callsigns:** when one TacticalLink member knows which aircraft is which, members nearby can get the same callsigns. This starts working when the TacticalLink server has been updated.
 
 ### Better
 - **Smooth turning:** the map and the compass rose turn evenly instead of in steps, also on the tablet.
-- **Callsigns:** aircraft flying in formation get the right callsigns much more often. If VTSD cannot tell them apart, it shows no callsign instead of a wrong one.
+- **Callsigns:** aircraft flying in formation get the right callsigns much more often, because VTSD follows how the formation joins up, changes shape, and splits. In MSFS it also compares aircraft types. If it still cannot tell the aircraft apart, it shows the flight, such as `HAWK 1-4`, instead of a wrong callsign.
 - **Less load:** finding callsigns uses far less processor time, and debug logging works in the background and turns itself off after 30 minutes.
 - **Tablet:** the bullseye and declutter now work, web pages in the kneepad no longer reload by themselves, and the traffic picture works even if the map cannot start.
 

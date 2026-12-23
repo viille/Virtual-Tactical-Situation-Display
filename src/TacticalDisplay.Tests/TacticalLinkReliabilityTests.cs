@@ -13,6 +13,8 @@ using TacticalDisplay.Core.Models;
 using TacticalDisplay.Core.Services;
 using TacticalLink.Server;
 using TacticalLink.Server.Aar;
+using TacticalLink.Server.Callsigns;
+using TacticalLink.Server.Modules;
 using Xunit;
 
 namespace TacticalDisplay.Tests;
@@ -44,6 +46,51 @@ public sealed class TacticalLinkReliabilityTests
 
         stop.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => loop);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IdentifiedAircraftReachAnotherClientWhenTheServerSupportsIt(bool supported)
+    {
+        var hub = CreateHub(moduleRouter: new ModuleRouter(supported ? [new CallsignModuleHandler()] : []));
+        await using var server = await Server.StartAsync(hub);
+        await using var first = server.CreateClient("first");
+        await using var second = server.CreateClient("second");
+        using var firstSharing = new CallsignSharingClient(first, CancellationToken.None);
+        using var secondSharing = new CallsignSharingClient(second, CancellationToken.None);
+        var errors = 0;
+        first.ModuleEventReceived += (_, message) => { if (message.Kind == "MODULE_ERROR") Interlocked.Increment(ref errors); };
+        await first.ConnectAsync(CancellationToken.None);
+        await second.ConnectAsync(CancellationToken.None);
+        await WaitUntilAsync(() => first.LocalParticipantId is not null && second.LocalParticipantId is not null);
+        var step = 0;
+        await WaitUntilAsync(() =>
+        {
+            if (step++ % 5 == 0)
+            {
+                _ = first.PublishTelemetryAsync(Ownship(60.0), CancellationToken.None);
+                _ = second.PublishTelemetryAsync(Ownship(60.1), CancellationToken.None);
+            }
+            return first.NearbyPeers.Count == 1 && second.NearbyPeers.Count == 1;
+        });
+
+        // A client gets reports once it has sent one itself.
+        secondSharing.Offer([]);
+        await Task.Delay(300);
+        firstSharing.Offer([new TrafficContactState("7", "HAWK1", 60.05, 25, 20000, 90, 300, DateTimeOffset.UtcNow)]);
+
+        if (supported)
+        {
+            await WaitUntilAsync(() => secondSharing.GetReports().Count == 1);
+            Assert.Equal("HAWK1", Assert.Single(secondSharing.GetReports()[0].Aircraft).Callsign);
+            Assert.Empty(firstSharing.GetReports());
+        }
+        else
+        {
+            await WaitUntilAsync(() => Volatile.Read(ref errors) == 1);
+            Assert.Equal(TacticalLinkConnectionState.Connected, first.ConnectionState);
+        }
     }
 
     [Fact]
@@ -189,8 +236,8 @@ public sealed class TacticalLinkReliabilityTests
     };
 
     // The test tokens are not signed, so refreshing them must stay off.
-    private static TacticalLinkHub CreateHub(IPeerInterestResolver? resolver = null, TimeSpan? grace = null) =>
-        new(resolver ?? new PeerInterestResolver(), grace, controlTokenLimit: 1000, controlTokensPerSecond: 1000, allowAuthRefresh: false);
+    private static TacticalLinkHub CreateHub(IPeerInterestResolver? resolver = null, TimeSpan? grace = null, ModuleRouter? moduleRouter = null) =>
+        new(resolver ?? new PeerInterestResolver(), grace, controlTokenLimit: 1000, controlTokensPerSecond: 1000, allowAuthRefresh: false, moduleRouter: moduleRouter);
 
     private static AuthenticatedParticipant Participant(string userId) =>
         new(userId, "1234567", userId.ToUpperInvariant(), null, DateTimeOffset.UtcNow.AddMinutes(10));

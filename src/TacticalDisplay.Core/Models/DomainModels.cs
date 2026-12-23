@@ -67,7 +67,9 @@ public sealed record TrafficContactState(
     double? VelocityEastMps = null,
     double? VelocityDownMps = null,
     string? AircraftType = null,
-    string? SimulatorId = null);
+    string? SimulatorId = null,
+    /// <summary>Names the flight, such as "HAWK 1-4", when the callsign is not known.</summary>
+    string? FlightLabel = null);
 
 public sealed record PositionHistoryPoint(
     double LatitudeDeg,

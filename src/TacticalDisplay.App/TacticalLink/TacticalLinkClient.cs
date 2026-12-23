@@ -186,7 +186,8 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         if (id.Length > 80 || id.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '-' and not '_' and not '.'))
             throw new ArgumentException("The module message ID contains unsupported characters.", nameof(messageId));
         var payloadElement = JsonSerializer.SerializeToElement(payload, Json);
-        if (kind == "POSE_UPDATE")
+        // Only the newest of these is of use, so they are not stored and sent again.
+        if (kind is "POSE_UPDATE" or CallsignSharingClient.ReportKind)
         {
             await TrySendWithoutQueueingAsync(new
             {

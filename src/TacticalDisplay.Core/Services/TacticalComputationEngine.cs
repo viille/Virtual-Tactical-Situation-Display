@@ -39,7 +39,7 @@ public sealed class TacticalComputationEngine
         }
 
         var label = string.IsNullOrWhiteSpace(contact.Callsign)
-            ? contact.Id
+            ? contact.FlightLabel ?? contact.Id
             : contact.Callsign.Trim().ToUpperInvariant();
         var history = settings.TrailsEnabled ? tracked.History : [];
         var closureKt = tracked.EstimateClosureKt(previousOwnship, ownship, trueBearing);

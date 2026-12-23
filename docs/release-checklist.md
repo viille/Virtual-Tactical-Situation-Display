@@ -22,7 +22,9 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - `ATC` colors open sectors and airports, and its panel lists the frequencies, scrolls, and folds.
 
 ## Traffic and refueling
-- MSFS traffic shows, and formation members get the right callsigns. The debug log has the `atcId` of aircraft drawn by other programs.
+- MSFS traffic shows, and formation members get the right callsigns. The debug log has the `atcId` and `model` of aircraft drawn by other programs.
+- Right-clicking a target lists the pilots nearby. A corrected callsign moves from the aircraft that had it, stays, and reaches another TacticalLink member.
+- A tight formation that VTSD cannot tell apart shows the name of the flight.
 - With an older bridge installed, the notice shows and UPDATE BRIDGE installs the new one.
 - Two aircraft can refuel in MSFS with the engines running and with one tank full. Connection loss and breakaway stop the transfer.
 - The selected tanker, receiver, and request stay selected while the refueling panel updates.

@@ -962,7 +962,8 @@ public sealed record VatsimPilotCandidate(
     int GroundspeedKt,
     int HeadingDeg,
     DateTimeOffset? LastUpdated = null,
-    string? Cid = null);
+    string? Cid = null,
+    string? AircraftType = null);
 
 public sealed record VatsimOwnshipIdentity(string? Cid = null, string? Callsign = null);
 

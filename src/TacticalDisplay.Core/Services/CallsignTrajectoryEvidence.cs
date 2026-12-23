@@ -14,12 +14,19 @@ public sealed class CallsignTrajectoryEvidence
     /// <summary>Farther than this from its pilot, a contact needs proof that the two fly the same way for a while.</summary>
     public const double FarMatchNm = 5;
 
-    private const int MaxSamples = 20;
+    // Ten minutes: a formation is easy to tell apart when it joins up, and that must not be forgotten while it stays tight.
+    private const int MaxSamples = 40;
     private const int MaxGroupSize = 8;
+    // A large formation that needs more tries than this is too tight to tell apart anyway.
+    private const int MaxSearchSteps = 5000;
     private const double SlowSpeedKt = 40;
     // How much less likely, as a natural logarithm, every other solution must be.
     private const double RequiredMargin = 7;
     private const double MaxPairCost = 10;
+    // One odd position must not decide anything alone.
+    private const double MaxSpreadCostPerSample = 4;
+    // Less than the required margin: the drawn model can be a substitute, so the type alone never decides.
+    private const double WrongTypeCost = 6;
     private const double UnmatchedCost = 20;
     private const int FarMatchSamples = 4;
     private const double FarMatchMaxDriftNm = 0.6;
@@ -28,10 +35,36 @@ public sealed class CallsignTrajectoryEvidence
     private static readonly TimeSpan MaxSampleAge = TimeSpan.FromSeconds(75);
 
     private readonly Dictionary<(string Contact, string Callsign), Pair> _pairs = [];
+    private readonly Dictionary<string, string[]> _possible = new(StringComparer.OrdinalIgnoreCase);
+
+    // Trying every order of a large formation takes time, and nothing changes between two VATSIM updates.
+    private static readonly TimeSpan MaxDecisionAge = TimeSpan.FromSeconds(15);
+    private Dictionary<string, string?>? _decisions;
+    private DateTimeOffset _decidedAt;
+
+    /// <summary>
+    /// The callsigns that remain for each aircraft that the last <see cref="Resolve"/> could not tell apart.
+    /// Holds only aircraft that certainly are one of these.
+    /// </summary>
+    public IReadOnlyDictionary<string, string[]> Possible => _possible;
 
     public static string KeyOf(TrafficContactState contact) => $"{contact.Id}@{contact.Generation}";
 
-    public void Clear() => _pairs.Clear();
+    public void Clear()
+    {
+        _pairs.Clear();
+        _possible.Clear();
+        _decisions = null;
+    }
+
+    /// <summary>Drops what was learned about a contact and a callsign whose owner became known in another way.</summary>
+    public void Forget(string contactKey, string? callsign)
+    {
+        foreach (var key in _pairs.Keys.Where(key => string.Equals(key.Contact, contactKey, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(key.Callsign, callsign, StringComparison.OrdinalIgnoreCase)).ToArray())
+            _pairs.Remove(key);
+        _decisions = null;
+    }
 
     /// <summary>Adds the pilot positions that are new since the previous call.</summary>
     /// <param name="confirmed">The callsign a contact already has. That pair is followed even when it stops matching.</param>
@@ -44,7 +77,10 @@ public sealed class CallsignTrajectoryEvidence
         var active = contacts.Select(KeyOf).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var newest = contacts.Count == 0 ? DateTimeOffset.MinValue : contacts.Max(contact => contact.Timestamp);
         foreach (var pair in _pairs.Where(pair => !active.Contains(pair.Key.Contact) || newest - pair.Value.LastUpdated > TimeSpan.FromSeconds(120)).ToArray())
+        {
             _pairs.Remove(pair.Key);
+            _decisions = null;
+        }
 
         foreach (var contact in contacts)
         {
@@ -58,9 +94,13 @@ public sealed class CallsignTrajectoryEvidence
                 var pairKey = (key, pilot.Callsign);
                 if (_pairs.TryGetValue(pairKey, out var pair) && pair.LastUpdated >= updated) continue;
                 if (VatsimCallsignMatcher.FindSurroundedContact(contact, history, updated) is not { } past) continue;
-                if (!isOwn && !VatsimCallsignMatcher.InspectMatch(past, pilot).IsMatch) continue;
+                // A pair that matched once is followed also when the two move apart, because that shows who is who.
+                if (!isOwn && pair is null && !VatsimCallsignMatcher.InspectMatch(past, pilot).IsMatch) continue;
                 if (pair is null) _pairs[pairKey] = pair = new Pair(key, pilot.Callsign);
+                pair.ContactType = AircraftTypeMatcher.Normalize(contact.AircraftType);
+                pair.PilotType = AircraftTypeMatcher.Normalize(pilot.AircraftType);
                 pair.Add(past, pilot, updated);
+                _decisions = null;
             }
         }
     }
@@ -80,7 +120,9 @@ public sealed class CallsignTrajectoryEvidence
     /// </summary>
     public IReadOnlyDictionary<string, string?> Resolve(DateTimeOffset now)
     {
+        if (_decisions is not null && (now - _decidedAt).Duration() < MaxDecisionAge) return _decisions;
         var decisions = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        _possible.Clear();
         var candidates = _pairs.Values.Where(pair => now - pair.LastUpdated <= MaxSampleAge && pair.IsClose).ToList();
         while (candidates.Count > 0)
         {
@@ -90,9 +132,13 @@ public sealed class CallsignTrajectoryEvidence
             var slow = group.All(pair => pair.IsSlow);
             if (!slow && (contacts.Length < 2 || callsigns.Length < 2)) continue;
             foreach (var contact in contacts) decisions[contact] = null;
+            foreach (var pair in group)
+                pair.TypeCost = pair.ContactType is not null && pair.PilotType is not null && !AircraftTypeMatcher.IsSame(pair.ContactType, pair.PilotType) &&
+                    group.Any(other => AircraftTypeMatcher.IsSame(pair.ContactType, other.PilotType)) ? WrongTypeCost : 0;
             var solved = slow ? SolveOnGround(group, contacts, callsigns) : SolveFormation(group, contacts, callsigns);
             foreach (var (contact, callsign) in solved) decisions[contact] = callsign;
         }
+        (_decisions, _decidedAt) = (decisions, now);
         return decisions;
     }
 
@@ -116,36 +162,53 @@ public sealed class CallsignTrajectoryEvidence
     /// <summary>Parked and taxiing aircraft are drawn where VATSIM has them, so their positions can be compared directly.</summary>
     private static IEnumerable<(string Contact, string Callsign)> SolveOnGround(List<Pair> group, string[] contacts, string[] callsigns) =>
         VatsimCallsignMatcher.FindBestAssignment(group.Select(pair => new VatsimCallsignMatcher.MatchCandidate(
-                    Array.IndexOf(contacts, pair.Contact), Array.IndexOf(callsigns, pair.Callsign), pair.Cost(0, 0, 0))).ToArray(),
+                    Array.IndexOf(contacts, pair.Contact), Array.IndexOf(callsigns, pair.Callsign), pair.Cost(0, 0, 0) + pair.TypeCost)).ToArray(),
                 RequiredMargin, UnmatchedCost)
             .Select(match => (contacts[match.ContactIndex], callsigns[match.PilotIndex]));
 
     /// <summary>Tries every way to pair the formation, each with the common shift that fits it best.</summary>
-    private static IEnumerable<(string Contact, string Callsign)> SolveFormation(List<Pair> group, string[] contacts, string[] callsigns)
+    private IEnumerable<(string Contact, string Callsign)> SolveFormation(List<Pair> group, string[] contacts, string[] callsigns)
     {
         if (System.Math.Max(contacts.Length, callsigns.Length) > MaxGroupSize) return [];
         var byContact = contacts.Length <= callsigns.Length;
         var rows = (byContact ? contacts : callsigns)
-            .Select(name => group.Where(pair => (byContact ? pair.Contact : pair.Callsign) == name).ToArray())
+            .Select(name => group.Where(pair => (byContact ? pair.Contact : pair.Callsign) == name)
+                .OrderBy(pair => pair.SpreadCost + pair.TypeCost).ToArray())
             .OrderBy(options => options.Length)
             .ToArray();
         var solutions = new List<(double Cost, Pair[] Pairs)>();
         var best = double.PositiveInfinity;
         var chosen = new Pair[rows.Length];
+        var steps = 0;
         Search(0);
         if (solutions.Count == 0) return [];
+        if (steps > MaxSearchSteps)
+        {
+            if (byContact)
+                foreach (var contact in contacts)
+                    _possible[contact] = group.Where(pair => pair.Contact == contact).Select(pair => pair.Callsign).ToArray();
+            return [];
+        }
 
         var winner = solutions.MinBy(solution => solution.Cost);
-        if (winner.Cost > MaxPairCost * rows.Length) return [];
+        if (ShapeCost(winner.Pairs) > MaxPairCost * rows.Length) return [];
+        var likely = solutions.Where(solution => solution.Cost < winner.Cost + RequiredMargin).ToArray();
+        // With more aircraft than pilots, someone here is not on VATSIM and cannot be named after the flight.
+        if (byContact)
+            foreach (var contact in contacts)
+                _possible[contact] = likely.SelectMany(solution => solution.Pairs).Where(pair => pair.Contact == contact)
+                    .Select(pair => pair.Callsign).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         return winner.Pairs
-            .Where(pair => !solutions.Any(other => other.Cost < winner.Cost + RequiredMargin && !other.Pairs.Contains(pair)))
+            .Where(pair => likely.All(solution => solution.Pairs.Contains(pair)))
             .Select(pair => (pair.Contact, pair.Callsign))
             .ToArray();
 
         void Search(int row)
         {
+            if (++steps > MaxSearchSteps) return;
             // Adding an aircraft never lowers the cost, so a bad start can be left at once.
-            var cost = FormationCost(chosen.AsSpan(0, row));
+            var cost = ShapeCost(chosen.AsSpan(0, row));
+            for (var i = 0; i < row; i++) cost += chosen[i].SpreadCost + chosen[i].TypeCost;
             if (cost > best + RequiredMargin) return;
             if (row == rows.Length)
             {
@@ -164,7 +227,7 @@ public sealed class CallsignTrajectoryEvidence
         }
     }
 
-    private static double FormationCost(ReadOnlySpan<Pair> pairs)
+    private static double ShapeCost(ReadOnlySpan<Pair> pairs)
     {
         if (pairs.Length < 2) return 0;
         // Each axis on its own: the weighted mean is the shift that gives the lowest cost.
@@ -184,11 +247,25 @@ public sealed class CallsignTrajectoryEvidence
 
     private sealed class Pair(string contact, string callsign)
     {
+        private const double RandomAlong = 0.06;
+        private const double RandomCross = 0.03;
+        private const double RandomHeight = 60;
+        private const double SteadyDelaySeconds = 0.7;
+
         public string Contact { get; } = contact;
         public string Callsign { get; } = callsign;
         public List<Sample> Samples { get; } = [];
         public DateTimeOffset LastUpdated { get; private set; } = DateTimeOffset.MinValue;
         public int Contradictions { get; private set; }
+        public string? ContactType { get; set; }
+        public string? PilotType { get; set; }
+        public double TypeCost { get; set; }
+
+        /// <summary>
+        /// How much the position of the contact beside this pilot has varied. It stays the same for the right pilot,
+        /// but changes for the others whenever the formation joins up, changes places, or splits.
+        /// </summary>
+        public double SpreadCost { get; private set; }
         public double Along { get; private set; }
         public double Cross { get; private set; }
         public double Height { get; private set; }
@@ -207,9 +284,12 @@ public sealed class CallsignTrajectoryEvidence
             Length(Along, Cross) <= (IsSlow ? 0.08 : 0.3 + Samples[^1].SpeedKt * 8 / 3600);
 
         // The first part shrinks with more updates. The second is a steady error of one aircraft, which more updates do not remove.
-        public double AlongVariance => IsSlow ? Variance(0.008, 0.005) + Square(Samples[^1].SpeedKt * 1.5 / 3600) : Variance(0.06, 0.03);
-        public double CrossVariance => IsSlow ? Variance(0.008, 0.005) : Variance(0.03, 0.02);
-        public double HeightVariance => IsSlow ? Variance(300, 300) : Variance(60, 50);
+        // Along the flight path that error is mostly time: some aircraft are drawn later than others.
+        public double AlongVariance => IsSlow
+            ? Variance(0.008, 0.005) + Square(Samples[^1].SpeedKt * 1.5 / 3600)
+            : Variance(RandomAlong, 0.03) + Square(Samples[^1].SpeedKt * SteadyDelaySeconds / 3600);
+        public double CrossVariance => IsSlow ? Variance(0.008, 0.005) : Variance(RandomCross, 0.02);
+        public double HeightVariance => IsSlow ? Variance(300, 300) : Variance(RandomHeight, 50);
 
         public double Cost(double along, double cross, double height) =>
             (Square(Along - along) / AlongVariance + Square(Cross - cross) / CrossVariance + Square(Height - height) / HeightVariance) / 2;
@@ -237,6 +317,8 @@ public sealed class CallsignTrajectoryEvidence
             Along = Samples.Average(sample => sample.Along);
             Cross = Samples.Average(sample => sample.Cross);
             Height = Samples.Average(sample => sample.Height);
+            SpreadCost = IsSlow ? 0 : Samples.Sum(sample => System.Math.Min(MaxSpreadCostPerSample, (
+                Square((sample.Along - Along) / RandomAlong) + Square((sample.Cross - Cross) / RandomCross) + Square((sample.Height - Height) / RandomHeight)) / 2));
         }
 
         private double Variance(double random, double steady) => Square(random) / Samples.Count + Square(steady);

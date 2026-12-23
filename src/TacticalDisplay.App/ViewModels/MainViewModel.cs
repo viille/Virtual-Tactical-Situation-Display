@@ -31,6 +31,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private ITrafficDataFeed _feed;
     private readonly TacticalLinkClient _tacticalLink;
     private readonly AarClient _aarClient;
+    private readonly CallsignSharingClient _callsignSharing;
     private readonly AarFuelTransferCoordinator _aarFuelTransferCoordinator;
     private AarViewModel? _aarViewModel;
     public AarViewModel Aar => _aarViewModel!;
@@ -129,8 +130,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _auth.StateChanged += OnCloudAuthStateChanged;
         _tacticalLink = new TacticalLinkClient(CloudBootstrapper.Provider.GetRequiredService<VtsdCloudClient>());
         _aarClient = new AarClient(_tacticalLink, _runCts.Token);
+        _callsignSharing = new CallsignSharingClient(_tacticalLink, _runCts.Token);
         _tacticalLink.StateChanged += OnTacticalLinkStateChanged;
-        _feed = TrafficFeedFactory.Create(Settings, () => _tacticalLink.NearbyPeers);
+        _feed = TrafficFeedFactory.Create(Settings, () => _tacticalLink.NearbyPeers, _callsignSharing);
         _aarFuelTransferCoordinator = new AarFuelTransferCoordinator(_aarClient, () => _feed as IAarFuelAdapter,
             () => _aarViewModel?.ProtectedReserveKg ?? 0, _runCts.Token);
         _aarViewModel = new AarViewModel(_aarClient, _aarFuelTransferCoordinator, _tacticalLink, Settings,
@@ -1092,6 +1094,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             Aar.Dispose();
             _aarFuelTransferCoordinator.Dispose();
             _aarClient.Dispose();
+            _callsignSharing.Dispose();
             await _tacticalLink.DisposeAsync();
             await _feed.StopAsync();
             if (_feed is IAarBridgeRuntimeStatusSource bridgeStatus) bridgeStatus.BridgeRuntimeStateChanged -= OnAarBridgeRuntimeStateChanged;
@@ -2034,7 +2037,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _rateWindowStart = DateTimeOffset.UtcNow;
         RefreshRateText = "0.0 Hz";
 
-        _feed = TrafficFeedFactory.Create(Settings, () => _tacticalLink.NearbyPeers);
+        _feed = TrafficFeedFactory.Create(Settings, () => _tacticalLink.NearbyPeers, _callsignSharing);
         _feed.ConnectionChanged += OnConnectionChanged;
         _feed.SnapshotReceived += OnSnapshotReceived;
         if (_feed is IAarPoseSource newPoseSource) newPoseSource.AarPoseSampled += OnAarPoseSampled;
@@ -2664,6 +2667,13 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             : targetId;
         RefreshPicture();
     }
+
+    public IReadOnlyList<CallsignChoice> GetCallsignChoices(string targetId) =>
+        (_feed as ICallsignCorrection)?.GetCallsignChoices(targetId) ?? [];
+
+    public string? GetCorrectedCallsign(string targetId) => (_feed as ICallsignCorrection)?.GetCorrectedCallsign(targetId);
+
+    public void CorrectCallsign(string targetId, string? callsign) => (_feed as ICallsignCorrection)?.CorrectCallsign(targetId, callsign);
 
     public string? GetManualName(string targetId) =>
         _manualTargetMetadata.TryGetValue(targetId, out var metadata) ? metadata.DisplayName : null;

@@ -1175,13 +1175,15 @@ public partial class MainWindow : Window
 
         if (e.Button == MouseButton.Right)
         {
-            var dialog = new InputDialog("Rename Target", $"Name for {e.TargetId}:", _viewModel.GetManualName(e.TargetId) ?? string.Empty)
+            var corrected = _viewModel.GetCorrectedCallsign(e.TargetId);
+            var dialog = new TargetNameDialog(_viewModel.GetCallsignChoices(e.TargetId), corrected, _viewModel.GetManualName(e.TargetId))
             {
                 Owner = this
             };
             if (dialog.ShowDialog() == true)
             {
-                _viewModel.SetManualName(e.TargetId, dialog.Value);
+                if (dialog.Callsign != corrected) _viewModel.CorrectCallsign(e.TargetId, dialog.Callsign);
+                _viewModel.SetManualName(e.TargetId, dialog.OwnName);
             }
         }
     }

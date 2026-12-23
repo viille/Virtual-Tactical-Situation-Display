@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -9,7 +10,7 @@ using TacticalDisplay.Core.Services;
 
 namespace TacticalDisplay.App.Data;
 
-public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource, IAarFuelAdapter, IAarBridgeRuntimeStatusSource
+public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource, IAarFuelAdapter, IAarBridgeRuntimeStatusSource, ICallsignCorrection
 {
     private const string LogSource = "VATSIM";
     private const int RequiredStableCallsignMatches = 2;
@@ -44,6 +45,19 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
     private IReadOnlyList<VatsimPilotCandidate>? _matchedPilots;
     private DateTimeOffset _matchedAt;
     private readonly CallsignPublicationOwnership _callSignOwnership = new();
+    private const double CorrectionRangeNm = 40;
+    private const int MaxCorrectionChoices = 40;
+    private readonly ICallsignSharing? _sharing;
+    private readonly Dictionary<string, CallsignTrajectoryEvidence> _sharedEvidence = new(StringComparer.Ordinal);
+    // The user's corrections. Changes wait in the queue, because everything else here belongs to the thread that enriches.
+    private readonly ConcurrentDictionary<string, string> _corrections = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentQueue<(string ContactId, string? Callsign)> _correctionRequests = new();
+    private readonly HashSet<string> _pendingRevocations = new(StringComparer.OrdinalIgnoreCase);
+    // Callsigns this client found out by itself with certainty. Only these are shared, so that a mistake does not go around.
+    private readonly Dictionary<string, string> _certainCallsigns = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, string[]> _possibleCallsigns = new(StringComparer.OrdinalIgnoreCase);
+    private volatile TrafficSnapshot? _lastPublished;
+    private volatile IReadOnlyList<VatsimPilotCandidate> _lastPilots = [];
     private readonly object _publicationLock = new();
     private IReadOnlyList<VatsimPilotCandidate> _cachedPilots = [];
     private Task<IReadOnlyList<VatsimPilotCandidate>>? _pilotRefresh;
@@ -62,8 +76,10 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
         ITrafficDataFeed inner,
         TacticalDisplaySettings settings,
         Func<VatsimOwnshipIdentity?>? getOwnshipIdentity = null,
-        HttpClient? httpClient = null)
+        HttpClient? httpClient = null,
+        ICallsignSharing? callsignSharing = null)
     {
+        _sharing = callsignSharing;
         _inner = inner;
         _settings = settings;
         _getOwnshipIdentity = getOwnshipIdentity ?? (() => new VatsimOwnshipIdentity(null, settings.OwnCallsign));
@@ -194,6 +210,7 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
         if (connectionEpoch != _lastObservedConnectionEpoch)
         {
             ClearMatches();
+            _corrections.Clear();
             _lastObservedConnectionEpoch = connectionEpoch;
         }
 
@@ -230,10 +247,15 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
             }
             ResetIdentityStateIfChanged(identity);
             pilots = ExcludeOwnshipPilots(pilots, identity);
+            _lastPilots = pilots;
+            TakeCorrectionRequests(snapshot);
+            snapshot = ApplyCorrections(snapshot);
             snapshot = ApplySimulatorCallsigns(snapshot, pilots);
+            var isMatchingRound = false;
             TrafficSnapshot confirmed;
             if (NeedsMatching(snapshot, allPilots))
             {
+                isMatchingRound = true;
                 var reservedCallsigns = snapshot.Contacts
                     .Where(contact => !string.IsNullOrWhiteSpace(contact.Callsign))
                     .Select(contact => contact.Callsign!)
@@ -262,8 +284,9 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
                     return null;
                 }
 
-                published = ReconcilePublication(confirmed, identity);
+                published = FinishPublication(ReconcilePublication(confirmed, identity));
             }
+            if (isMatchingRound) _sharing?.Offer(published.Contacts.Where(IsCertain).ToArray());
 
             LogEnrichmentSummary(snapshot, published, pilots);
             return published;
@@ -290,7 +313,111 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
         _callsignConfirmations.Clear();
         _evidence.Clear();
         _simulatorCallsigns.Clear();
+        _sharedEvidence.Clear();
+        _certainCallsigns.Clear();
+        _possibleCallsigns.Clear();
         _matchedPilots = null;
+    }
+
+    public IReadOnlyList<CallsignChoice> GetCallsignChoices(string contactId)
+    {
+        if (_lastPublished is not { } snapshot || snapshot.Contacts.FirstOrDefault(contact => IsContact(contact, contactId)) is not { } target ||
+            target.Source == TrackSource.TacticalLink)
+            return [];
+        var direct = snapshot.Contacts.Where(contact => contact.Source == TrackSource.TacticalLink && contact.Callsign is not null)
+            .Select(contact => contact.Callsign!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return _lastPilots.Where(pilot => !direct.Contains(pilot.Callsign))
+            .Select(pilot => new CallsignChoice(pilot.Callsign, pilot.AircraftType,
+                GeoMath.DistanceNm(target.LatitudeDeg, target.LongitudeDeg, pilot.LatitudeDeg, pilot.LongitudeDeg)))
+            .Where(choice => choice.DistanceNm <= CorrectionRangeNm)
+            .OrderBy(choice => choice.DistanceNm).Take(MaxCorrectionChoices).ToArray();
+    }
+
+    public string? GetCorrectedCallsign(string contactId) =>
+        _lastPublished?.Contacts.FirstOrDefault(contact => IsContact(contact, contactId)) is { } target &&
+        _corrections.TryGetValue(ContactIdentityKey(target), out var callsign) ? callsign : null;
+
+    public void CorrectCallsign(string contactId, string? callsign) =>
+        _correctionRequests.Enqueue((contactId, string.IsNullOrWhiteSpace(callsign) ? null : callsign.Trim().ToUpperInvariant()));
+
+    private static bool IsContact(TrafficContactState contact, string contactId) =>
+        string.Equals(contact.Id, contactId, StringComparison.OrdinalIgnoreCase);
+
+    private void TakeCorrectionRequests(TrafficSnapshot snapshot)
+    {
+        while (_correctionRequests.TryDequeue(out var request))
+        {
+            if (snapshot.Contacts.FirstOrDefault(contact => IsContact(contact, request.ContactId)) is not { } target) continue;
+            var key = ContactIdentityKey(target);
+            // Whoever had the callsign must let go of it, or it would come back from there.
+            foreach (var other in _corrections.Where(pair => pair.Key == key || SameCallsign(pair.Value, request.Callsign)).ToArray()) _corrections.TryRemove(other);
+            foreach (var other in _callsignConfirmations.Where(pair => pair.Key == key || SameCallsign(pair.Value.ConfirmedCallsign, request.Callsign)).ToArray())
+                _callsignConfirmations.Remove(other.Key);
+            foreach (var contact in _lastPublished?.Contacts ?? [])
+            {
+                if (ContactIdentityKey(contact) != key && !SameCallsign(contact.Callsign, request.Callsign)) continue;
+                _pendingRevocations.Add(ContactIdentityKey(contact));
+                if (contact.Callsign is { } released) lock (_publicationLock) _callSignOwnership.Release(released);
+            }
+            if (request.Callsign is not null)
+            {
+                _corrections[key] = request.Callsign;
+                lock (_publicationLock) _callSignOwnership.Release(request.Callsign);
+            }
+            ForgetEvidence(key, request.Callsign);
+            _matchedPilots = null;
+            DataSourceDebugLog.Info(LogSource, $"Callsign corrected by the user | contact={request.ContactId} callsign={request.Callsign ?? "automatic"}");
+        }
+    }
+
+    private static bool SameCallsign(string? first, string? second) =>
+        first is not null && second is not null && string.Equals(first.Trim(), second.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private void ForgetEvidence(string key, string? callsign)
+    {
+        _evidence.Forget(key, callsign);
+        foreach (var evidence in _sharedEvidence.Values) evidence.Forget(key, callsign);
+    }
+
+    private TrafficSnapshot ApplyCorrections(TrafficSnapshot snapshot) => _corrections.IsEmpty ? snapshot : snapshot with
+    {
+        Contacts = snapshot.Contacts.Select(contact => contact.Source != TrackSource.TacticalLink &&
+            _corrections.TryGetValue(ContactIdentityKey(contact), out var callsign)
+                ? contact with { Callsign = callsign, Source = TrackSource.SimConnectVatsim }
+                : contact).ToArray()
+    };
+
+    private bool IsCertain(TrafficContactState contact)
+    {
+        if (contact.Source == TrackSource.TacticalLink || contact.Callsign is null) return false;
+        var key = ContactIdentityKey(contact);
+        return SameCallsign(_corrections.GetValueOrDefault(key), contact.Callsign) ||
+            SameCallsign(_simulatorCallsigns.GetValueOrDefault(key).Callsign, contact.Callsign) ||
+            SameCallsign(_certainCallsigns.GetValueOrDefault(key), contact.Callsign);
+    }
+
+    /// <summary>Revokes what a correction took away, and names the flight of the aircraft that cannot be told apart.</summary>
+    private TrafficSnapshot FinishPublication(TrafficSnapshot snapshot)
+    {
+        if (_pendingRevocations.Count > 0 || _possibleCallsigns.Count > 0)
+        {
+            var known = snapshot.Contacts.Where(contact => contact.Callsign is not null).Select(contact => contact.Callsign!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            snapshot = snapshot with
+            {
+                Contacts = snapshot.Contacts.Select(contact =>
+                {
+                    var key = ContactIdentityKey(contact);
+                    if (!string.IsNullOrWhiteSpace(contact.Callsign)) return contact;
+                    if (_pendingRevocations.Contains(key)) contact = contact with { CallsignRevoked = true };
+                    return _possibleCallsigns.TryGetValue(key, out var possible)
+                        ? contact with { FlightLabel = FlightLabel.Create(possible.Where(callsign => !known.Contains(callsign))) }
+                        : contact;
+                }).ToArray()
+            };
+            _pendingRevocations.Clear();
+        }
+        _lastPublished = snapshot;
+        return snapshot;
     }
 
     private bool NeedsMatching(TrafficSnapshot snapshot, IReadOnlyList<VatsimPilotCandidate> pilots)
@@ -339,6 +466,7 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
                     GeoMath.DistanceNm(contact.LatitudeDeg, contact.LongitudeDeg, pilot.LatitudeDeg, pilot.LongitudeDeg) <= MaxSimulatorIdDistanceNm);
                 if (pilot is null) return contact;
                 _simulatorCallsigns[key] = known = (contact.SimulatorId, pilot.Callsign);
+                ForgetEvidence(key, pilot.Callsign);
                 DataSourceDebugLog.Debug(LogSource, $"Callsign from the simulator | contact={contact.Id} callsign={pilot.Callsign}");
             }
             return contact with { Callsign = known.Callsign, Source = TrackSource.SimConnectVatsim };
@@ -355,7 +483,13 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
     {
         var open = original.Contacts.Where(contact => string.IsNullOrWhiteSpace(contact.Callsign) && contact.Source != TrackSource.TacticalLink).ToArray();
         _evidence.Observe(open, history, pilots, key => _callsignConfirmations.GetValueOrDefault(key)?.ConfirmedCallsign);
-        var decisions = _evidence.Resolve(original.Timestamp);
+        var decisions = new Dictionary<string, string?>(_evidence.Resolve(original.Timestamp), StringComparer.OrdinalIgnoreCase);
+        var active = original.Contacts.Select(ContactIdentityKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in _certainCallsigns.Keys.Where(key => !active.Contains(key)).ToArray()) _certainCallsigns.Remove(key);
+        foreach (var pair in decisions) if (pair.Value is { } certain) _certainCallsigns[pair.Key] = certain;
+        AddSharedDecisions(decisions, original.Timestamp, open, history, pilots);
+        _possibleCallsigns = _evidence.Possible.Where(pair => decisions.GetValueOrDefault(pair.Key) is null)
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
         var proven = decisions.Where(pair => pair.Value is not null).Select(pair => pair.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var provenCallsigns = decisions.Values.Where(callsign => callsign is not null).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var openKeys = open.Select(ContactIdentityKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -374,6 +508,38 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
             var isFar = pilots.FirstOrDefault(pilot => string.Equals(pilot.Callsign, callsign, StringComparison.OrdinalIgnoreCase)) is { LastUpdated: not null } pilot &&
                 GeoMath.DistanceNm(contact.LatitudeDeg, contact.LongitudeDeg, pilot.LatitudeDeg, pilot.LongitudeDeg) > CallsignTrajectoryEvidence.FarMatchNm;
             return isFar && !_evidence.IsFarMatchProven(key, callsign) ? contact with { Callsign = null } : contact;
+        }
+    }
+
+    /// <summary>Uses what other members have found out for the aircraft that this client cannot tell apart.</summary>
+    private void AddSharedDecisions(
+        Dictionary<string, string?> decisions,
+        DateTimeOffset now,
+        IReadOnlyList<TrafficContactState> open,
+        IReadOnlyDictionary<string, TrafficContactState[]> history,
+        IReadOnlyList<VatsimPilotCandidate> pilots)
+    {
+        var reports = _sharing?.GetReports() ?? [];
+        foreach (var sender in _sharedEvidence.Keys.Except(reports.Select(report => report.SenderId)).ToArray()) _sharedEvidence.Remove(sender);
+        if (reports.Count == 0) return;
+        // A report can only name a pilot who is online nearby, and never this aircraft itself.
+        var online = pilots.Select(pilot => pilot.Callsign).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var shared = new List<(string Contact, string Callsign)>();
+        foreach (var report in reports)
+        {
+            // Every computer draws the traffic with a delay of its own, so the reports are not mixed.
+            if (!_sharedEvidence.TryGetValue(report.SenderId, out var evidence)) _sharedEvidence[report.SenderId] = evidence = new CallsignTrajectoryEvidence();
+            evidence.Observe(open, history, report.Aircraft.Where(aircraft => online.Contains(aircraft.Callsign)).ToArray(), _ => null);
+            shared.AddRange(evidence.Resolve(now).Where(pair => pair.Value is not null).Select(pair => (pair.Key, pair.Value!)));
+        }
+        var taken = decisions.Values.Where(callsign => callsign is not null).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var agreed = shared.Distinct().ToArray();
+        foreach (var (contact, callsign) in agreed)
+        {
+            // When the members disagree, nobody is believed.
+            if (taken.Contains(callsign) || decisions.GetValueOrDefault(contact) is not null ||
+                agreed.Count(other => other.Contact == contact || other.Callsign == callsign) != 1) continue;
+            decisions[contact] = callsign;
         }
     }
 
@@ -498,7 +664,8 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
                 pilot.Groundspeed,
                 pilot.Heading,
                 pilot.LastUpdated ?? feed.General?.UpdateTimestamp,
-                ReadCid(pilot.Cid)))
+                ReadCid(pilot.Cid),
+                AircraftTypeMatcher.Normalize(pilot.FlightPlan?.AircraftShort)))
             .ToArray();
     }
 
@@ -808,7 +975,13 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
         [property: JsonPropertyName("last_updated")]
         DateTimeOffset? LastUpdated,
         [property: JsonPropertyName("cid")]
-        JsonElement? Cid);
+        JsonElement? Cid,
+        [property: JsonPropertyName("flight_plan")]
+        VatsimFlightPlan? FlightPlan = null);
+
+    private sealed record VatsimFlightPlan(
+        [property: JsonPropertyName("aircraft_short")]
+        string? AircraftShort);
 
     private sealed record CallsignConfirmation(
         string CandidateCallsign,

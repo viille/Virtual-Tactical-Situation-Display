@@ -384,6 +384,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "GPS GROUND TRUE TRACK", "degrees", (uint)SimConnectDataType.Float64, 0, 16);
         // The ID that the program which drew the aircraft gave to it. It may be the callsign.
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "ATC ID", string.Empty, (uint)SimConnectDataType.String32, 0, 17);
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "ATC MODEL", string.Empty, (uint)SimConnectDataType.String32, 0, 18);
     }
 
     private bool DrainDispatch(NativeSimConnectApi api, IntPtr simHandle)
@@ -583,7 +584,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                 var contact = new TrafficContactState(
                     recv.dwObjectID.ToString(), null, trafficRaw.Latitude, trafficRaw.Longitude,
                     trafficRaw.AltitudeFt, GeoMath.NormalizeDegrees(trafficRaw.HeadingDeg), trafficRaw.SpeedKt, now,
-                    GroundTrackDeg: GeoMath.NormalizeDegrees(trafficRaw.GroundTrackDeg), SimulatorId: simulatorId);
+                    GroundTrackDeg: GeoMath.NormalizeDegrees(trafficRaw.GroundTrackDeg), AircraftType: AircraftTypeMatcher.Normalize(trafficRaw.AtcModel), SimulatorId: simulatorId);
                 _lastTrafficSampleAt = now;
                 _hasReceivedTrafficThisSession = true;
                 if (_ownshipMirrors.Observe(recv.dwObjectID, _latestOwnship, contact))
@@ -611,7 +612,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                     if (DataSourceDebugLog.IsEnabled)
                     {
                         DataSourceDebugLog.Debug(LogSource,
-                            $"Aircraft scan discovered track | objectId={recv.dwObjectID} generation={generation} atcId={simulatorId ?? "none"}");
+                            $"Aircraft scan discovered track | objectId={recv.dwObjectID} generation={generation} atcId={simulatorId ?? "none"} model={AircraftTypeMatcher.Normalize(trafficRaw.AtcModel) ?? "none"}");
                     }
                 }
                 _latestTraffic[recv.dwObjectID] = contact with { Generation = generation };
@@ -622,7 +623,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                 LogSource,
                 "traffic-sample",
                 TimeSpan.FromSeconds(3),
-                () => $"Traffic sample | objectId={recv.dwObjectID} lat={trafficRaw.Latitude:F5} lon={trafficRaw.Longitude:F5} altFt={trafficRaw.AltitudeFt:F0} hdg={GeoMath.NormalizeDegrees(trafficRaw.HeadingDeg):F1} spdKt={trafficRaw.SpeedKt:F0} atcId={simulatorId ?? "none"}");
+                () => $"Traffic sample | objectId={recv.dwObjectID} lat={trafficRaw.Latitude:F5} lon={trafficRaw.Longitude:F5} altFt={trafficRaw.AltitudeFt:F0} hdg={GeoMath.NormalizeDegrees(trafficRaw.HeadingDeg):F1} spdKt={trafficRaw.SpeedKt:F0} atcId={simulatorId ?? "none"} model={AircraftTypeMatcher.Normalize(trafficRaw.AtcModel) ?? "none"}");
         }
     }
 
@@ -1185,6 +1186,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         public double GroundTrackDeg;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
         public string AtcId;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string AtcModel;
     }
 
     private enum SimConnectRecvId : uint
