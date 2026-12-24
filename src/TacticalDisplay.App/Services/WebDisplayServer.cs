@@ -1566,6 +1566,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         turn.ownship.headingDeg = normalize(turn.fromDeg + turn.delta * progress);
         if (progress >= 1) turn = null;
         else turnTimer = setTimeout(drawTurn, turnFrameMilliseconds);
+        moveMap();
         draw();
       });
     }
@@ -2488,11 +2489,20 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
     function updateMap() {
       initMap();
-      const show = snapshot?.available && snapshot?.ownship && snapshot?.showMapLayer && mapReady;
+      const show = isMapShown();
       mapElement.style.opacity = show ? Math.max(0, Math.min(snapshot.mapOpacity ?? 0.65, 1)).toString() : '0';
       if (!show || !map) return;
 
       map.resize();
+      moveMap();
+    }
+
+    function isMapShown() {
+      return snapshot?.available && snapshot?.ownship && snapshot?.showMapLayer && mapReady;
+    }
+
+    function moveMap() {
+      if (!isMapShown() || !map) return;
       map.jumpTo({
         center: [snapshot.ownship.longitudeDeg, snapshot.ownship.latitudeDeg],
         zoom: calculateZoom(),

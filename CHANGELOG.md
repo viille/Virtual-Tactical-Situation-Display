@@ -10,6 +10,8 @@
 - Thin the ADIZ outlines from 23941 to about 4000 points when they are loaded (`OutlineSimplifier`, at most 9 m off the original line). They were projected and drawn in full on every frame.
 - Skip the MSFS closure diagnostics when debug logging is off. They calculated the whole picture once more for every snapshot.
 - Compress `/api/snapshot` with gzip when the browser accepts it.
+- Tablet: turn the map on every frame of a turn together with the scope. Only the scope was animated, and the map turned twice a second.
+- Move the desktop map in straight flight whenever the aircraft has flown a pixel instead of twice a second.
 
 ## 0.16.4-rc.4 - 2026-12-24
 - Explain every button on the main display with a tooltip, and start the help with the target symbols and colors.

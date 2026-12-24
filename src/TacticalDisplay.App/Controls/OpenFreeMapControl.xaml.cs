@@ -606,6 +606,9 @@ public partial class OpenFreeMapControl : UserControl
               const frame = requestAnimationFrame(finish);
             };
 
+            const mapShiftPixels = state =>
+              map.project([state.longitudeDeg, state.latitudeDeg]).dist(map.project(map.getCenter()));
+
             const bearingDelta = (a, b) => Math.abs((((a - b) % 360 + 540) % 360) - 180);
 
             const applyLatestMapState = () => {
@@ -630,7 +633,7 @@ public partial class OpenFreeMapControl : UserControl
                 if (lastAppliedBearingDeg !== null &&
                     bearingDelta(state.bearingDeg, lastAppliedBearingDeg) < bearingUpdateThresholdDeg &&
                     Math.abs(zoom - map.getZoom()) < zoomUpdateThreshold &&
-                    map.project(center).dist(map.project(map.getCenter())) < 1) {
+                    mapShiftPixels(state) < 1) {
                   return;
                 }
 
@@ -648,13 +651,15 @@ public partial class OpenFreeMapControl : UserControl
 
             window.updateTacticalMap = state => {
               // Mapbox keeps native render resources alive while jumpTo calls are queued, so there is never
-              // more than one update waiting, and straight flight is updated only twice a second.
-              const isTurning = lastAppliedBearingDeg === null || !map ||
+              // more than one update waiting, and it is moved only when the change can be seen: in a turn, or when
+              // the aircraft has flown at least a pixel. On long ranges that is only once or twice a second.
+              const isMoving = lastAppliedBearingDeg === null || !map ||
                 bearingDelta(state.bearingDeg, lastAppliedBearingDeg) >= bearingUpdateThresholdDeg ||
-                Math.abs(calculateZoom(state) - map.getZoom()) >= zoomUpdateThreshold;
-              const interval = isTurning ? 1000 / state.turnRefreshRateHz : steadyMapUpdateIntervalMs;
+                Math.abs(calculateZoom(state) - map.getZoom()) >= zoomUpdateThreshold ||
+                mapShiftPixels(state) >= 1;
+              const interval = isMoving ? 1000 / state.turnRefreshRateHz : steadyMapUpdateIntervalMs;
               const delay = interval - (performance.now() - lastMapUpdateAt);
-              if (!isTurning && delay > 0) {
+              if (!isMoving && delay > 0) {
                 // Nothing to draw yet. Ask for the next state, so that the start of a turn is seen at once.
                 acknowledgeMapState();
                 return;
