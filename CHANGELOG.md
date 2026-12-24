@@ -24,6 +24,7 @@ Cloud only. The display, traffic, and refueling are the same as in 0.16.4-rc.5.
 - Show the sign-in code (`userCode`) when the service sends one. It comes with the next update of the service.
 - Sync the other collections when one cannot be read (`SyncAllAsync`), and update collections without an offline copy when their version changes (`NeedsSync`).
 - Show errors such as a full disk in the Cloud settings. They ended the app from `async void` handlers.
+- Create Release Tag: do not take every new tag for an existing one. `git rev-parse` prints an unknown name back.
 
 ## 0.16.4-rc.5 - 2026-12-24
 - Mark air refueling (AAR) as experimental in the TacticalLink panel and the help. Its live test with two aircraft moves to 0.17.
