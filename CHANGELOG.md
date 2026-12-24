@@ -2,6 +2,25 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## 0.16.4-rc.5 - 2026-12-24
+- Mark air refueling (AAR) as experimental in the TacticalLink panel and the help. Its live test with two aircraft moves to 0.17.
+- Updater: check that the new file is a complete x64 program before replacing the installed one (`UpdateInstallation.IsCompleteProgram`). Windows answered a damaged file with an error window, and the previous version came back only after someone closed it.
+- Give the map its own WebView2 folder (`WebView2-map`). Recent runtimes refuse to open the windowed kneepad pages in the browser of the composited map (`0x8007139F`), so web pages in the kneepad stayed empty. Handle a kneepad change that arrives during a failed attempt.
+- Always draw the ADIZ (EFR100, EFD400) at full strength on the desktop and tablet, also when `LARA` is off or the areas are dimmed, and show it at startup before the reservations have been downloaded.
+- Thin the ADIZ outlines from 23941 to about 4000 points when they are loaded (`OutlineSimplifier`, at most 9 m off the original line). They were projected and drawn in full on every frame.
+- Skip the MSFS closure diagnostics when debug logging is off. They calculated the whole picture once more for every snapshot.
+- Compress `/api/snapshot` with gzip when the browser accepts it.
+- Tablet: turn the map on every frame of a turn together with the scope. Only the scope was animated, and the map turned twice a second.
+- Move the desktop map in straight flight whenever the aircraft has flown a pixel instead of twice a second.
+- Draw turns 60 times a second. The map page interpolates the timed headings on its own frames (about 0.25 s behind the simulator in all), and the scope follows the bearing that the map shows. Without the map, the render timer draws the turn at this rate. The `RenderRateFps` setting is replaced by `TurnRateHz`; a changed value is kept.
+- Recalculate the picture only for new data or ten times a second, and draw the scope once per step instead of twice.
+- Thin the target trails to about two pixels a point (`TrailThinner`). Drawing them took most of a processor core in turns with 60 targets.
+- Project the areas, ATC sectors, and trails once for each new picture, and only rotate the ready drawings in turns. Keep texts (`ScopeTextCache`), pens, and range rings until they change. The app takes about a third less processor time in turns.
+- Keep the picture alive when Windows turns the display off (`RenderThreadMonitor`). On a test computer this killed the WPF render thread (`UCEERR_RENDERTHREADFAILURE`), also without the map, and the last picture stayed on the screen while the app ran on. WPF now draws without the graphics card while the display is off, and the map and scope rest. A check after display changes and every 30 seconds finds a thread that died anyway. The app then ends with the fatal exit code and the watchdog restarts it.
+- End a crashed app in five seconds with the fatal exit code. The shutdown could hang after a crash, and the time limit then ended the process with exit code 0, so the watchdog did not restart it.
+- Fix an error when Demo stops exactly between two updates, which skipped the rest of the shutdown step.
+- Demo: fly everything in circles (`DemoScenario`) near EFHK, a TSA, and the ADIZ. Demo makes the nearest TSA active and opens EFHK, unless it is really open on VATSIM. Both disappear when a simulator is selected.
+
 ## 0.16.4-rc.4 - 2026-12-24
 - Explain every button on the main display with a tooltip, and start the help with the target symbols and colors.
 - Mark demo traffic clearly on the scope and tablet, and tell in plain words what to do when the simulator is not connected. The MSFS diagnostics open only when MSFS has been running for 90 seconds without a connection.

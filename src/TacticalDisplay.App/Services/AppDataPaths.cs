@@ -8,6 +8,11 @@ public static class AppDataPaths
 
     public static string ApplicationDataDirectory => Path.Combine(GetRoamingAppDataDirectory(), ApplicationDirectoryName);
     public static string WebViewUserDataDirectory => Path.Combine(ApplicationDataDirectory, "WebView2");
+    /// <summary>
+    /// The map needs a browser of its own: WebView2 refuses (0x8007139F) to open the windowed kneepad pages in the browser
+    /// that draws the composited map. The kneepad keeps the older folder, which has the sign-ins of its web pages.
+    /// </summary>
+    public static string MapWebViewUserDataDirectory => Path.Combine(ApplicationDataDirectory, "WebView2-map");
     public static string CacheDirectory => Path.Combine(ApplicationDataDirectory, "cache");
     public static string AirspaceCacheDirectory => Path.Combine(CacheDirectory, "airspace");
     public static string DataSourceDebugLogFilePath => Path.Combine(ApplicationDataDirectory, "logs", "debug.log");

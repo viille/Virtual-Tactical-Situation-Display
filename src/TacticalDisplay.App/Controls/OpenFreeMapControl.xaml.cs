@@ -37,6 +37,7 @@ public partial class OpenFreeMapControl : UserControl
     private DateTimeOffset _mapHeartbeatWatchStartedAt;
     private DateTimeOffset _lastMapHeartbeatAt;
     private bool _mapShouldRender;
+    private bool _paused;
     private bool _recreateBrowserPending;
     private static readonly TimeSpan MapRecoveryInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan BrowserStartTimeout = TimeSpan.FromSeconds(60);
@@ -90,6 +91,13 @@ public partial class OpenFreeMapControl : UserControl
     }
 
     public void RefreshMapState() => UpdateMapState();
+
+    /// <summary>Hides the map without touching the setting, for the time that the display is off.</summary>
+    internal void SetPaused(bool paused)
+    {
+        _paused = paused;
+        UpdateMapState();
+    }
 
     private static void OnMapStateChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -204,7 +212,7 @@ public partial class OpenFreeMapControl : UserControl
 
         var settings = Settings;
         var picture = Picture;
-        var showMap = settings?.ShowMapLayer == true && picture is not null;
+        var showMap = !_paused && settings?.ShowMapLayer == true && picture is not null;
         _mapShouldRender = showMap;
         Opacity = showMap ? Math.Clamp(settings!.MapOpacity, 0.0, 1.0) : 0.0;
         Visibility = showMap ? Visibility.Visible : Visibility.Collapsed;
@@ -221,7 +229,8 @@ public partial class OpenFreeMapControl : UserControl
             ownship.LongitudeDeg,
             settings.SelectedRangeNm,
             headingUp ? ownship.HeadingDeg : 0.0,
-            settings.RenderRateFps,
+            settings.EffectiveTurnRateHz,
+            Stopwatch.GetElapsedTime(0).TotalMilliseconds,
             MapboxDefaults.ResolveAccessToken(),
             MapboxDefaults.ResolveDisplayStyleUrl(settings.ShowControlledAirspaceLayer));
 
@@ -290,6 +299,14 @@ public partial class OpenFreeMapControl : UserControl
             return;
         }
 
+        if (string.Equals(message, "map-state-received", StringComparison.Ordinal))
+        {
+            _mapStateInFlight = false;
+            _mapStateSentAt = DateTimeOffset.MinValue;
+            SendPendingMapState();
+            return;
+        }
+
         const string appliedPrefix = "map-state-applied:";
         if (message?.StartsWith(appliedPrefix, StringComparison.Ordinal) != true)
         {
@@ -302,10 +319,6 @@ public partial class OpenFreeMapControl : UserControl
             : null;
         if (_webViewReady && DisplayedBearingDeg != bearing)
             SetValue(DisplayedBearingDegPropertyKey, bearing);
-
-        _mapStateInFlight = false;
-        _mapStateSentAt = DateTimeOffset.MinValue;
-        SendPendingMapState();
     }
 
     /// <summary>The property throws once the browser process has exited or the control is disposed.</summary>
@@ -512,7 +525,8 @@ public partial class OpenFreeMapControl : UserControl
             let lastAppliedBearingDeg = null;
             let lastMapUpdateAt = -Infinity;
             let pendingState = null;
-            let updateTimer = null;
+            let frameRequest = null;
+            let hiddenTimer = null;
             let heartbeatTimer = null;
 
             const setStatus = text => {
@@ -587,80 +601,110 @@ public partial class OpenFreeMapControl : UserControl
               return true;
             };
 
-            const acknowledgeMapState = () => {
+            // The scope turns to the bearing that the map shows, so that they always match.
+            const reportShownBearing = () => {
               window.chrome?.webview?.postMessage('map-state-applied:' + (lastAppliedBearingDeg ?? ''));
             };
 
-            // VTSD sends the next state only after this. Waiting for the frame keeps updates from piling up
-            // on a slow graphics card. The timer is for a hidden window, which draws no frames.
-            const acknowledgeAfterFrame = () => {
-              let done = false;
-              const finish = () => {
-                if (done) return;
-                done = true;
-                clearTimeout(timer);
-                cancelAnimationFrame(frame);
-                acknowledgeMapState();
-              };
-              const timer = setTimeout(finish, 250);
-              const frame = requestAnimationFrame(finish);
-            };
+            const mapShiftPixels = state =>
+              map.project([state.longitudeDeg, state.latitudeDeg]).dist(map.project(map.getCenter()));
 
             const bearingDelta = (a, b) => Math.abs((((a - b) % 360 + 540) % 360) - 180);
 
-            const applyLatestMapState = () => {
-              updateTimer = null;
-              const state = pendingState;
-              pendingState = null;
-              if (!state) {
-                acknowledgeMapState();
+            const applyMapState = state => {
+              lastMapUpdateAt = performance.now();
+              if (!ensureMap(state)) {
+                lastAppliedBearingDeg = null;
+                reportShownBearing();
                 return;
               }
 
-              try {
-                lastMapUpdateAt = performance.now();
-                if (!ensureMap(state)) {
-                  lastAppliedBearingDeg = null;
-                  return;
-                }
-
-                setStatus('');
-                const center = [state.longitudeDeg, state.latitudeDeg];
-                const zoom = calculateZoom(state);
-                if (lastAppliedBearingDeg !== null &&
-                    bearingDelta(state.bearingDeg, lastAppliedBearingDeg) < bearingUpdateThresholdDeg &&
-                    Math.abs(zoom - map.getZoom()) < zoomUpdateThreshold &&
-                    map.project(center).dist(map.project(map.getCenter())) < 1) {
-                  return;
-                }
-
-                map.jumpTo({
-                  center,
-                  zoom,
-                  bearing: state.bearingDeg,
-                  pitch: 0,
-                });
-                lastAppliedBearingDeg = map.getBearing();
-              } finally {
-                acknowledgeAfterFrame();
+              setStatus('');
+              const center = [state.longitudeDeg, state.latitudeDeg];
+              const zoom = calculateZoom(state);
+              if (lastAppliedBearingDeg !== null &&
+                  bearingDelta(state.bearingDeg, lastAppliedBearingDeg) < bearingUpdateThresholdDeg &&
+                  Math.abs(zoom - map.getZoom()) < zoomUpdateThreshold &&
+                  mapShiftPixels(state) < 1) {
+                return;
               }
+
+              map.jumpTo({
+                center,
+                zoom,
+                bearing: state.bearingDeg,
+                pitch: 0,
+              });
+              lastAppliedBearingDeg = map.getBearing();
+              reportShownBearing();
+            };
+
+            // VTSD sends headings about 24 times a second and not quite evenly. The page shows them a moment later,
+            // so that it can fill in the bearing of each of its own, even frames.
+            const playbackDelayMs = 75;
+            let samples = [];
+            let clockOffsetMs = null;
+
+            const addSample = state => {
+              const now = performance.now();
+              const offset = now - state.sentAtMs;
+              // The quickest message tells best how the two clocks compare.
+              clockOffsetMs = clockOffsetMs === null || Math.abs(offset - clockOffsetMs) > 1000
+                ? offset
+                : Math.min(clockOffsetMs + 0.05, offset);
+              samples.push({ at: state.sentAtMs, bearingDeg: state.bearingDeg });
+              while (samples.length > 2 && samples[1].at + clockOffsetMs < now - playbackDelayMs) samples.shift();
+              if (samples.length > 60) samples.shift();
+            };
+
+            const bearingAt = now => {
+              const time = now - playbackDelayMs - clockOffsetMs;
+              const next = samples.findIndex(sample => sample.at > time);
+              if (next < 0) return samples[samples.length - 1].bearingDeg;
+              const to = samples[next];
+              const from = samples[next - 1] ?? to;
+              const share = to.at - from.at > 250 || to === from ? 1 : (time - from.at) / (to.at - from.at);
+              const turn = ((to.bearingDeg - from.bearingDeg) % 360 + 540) % 360 - 180;
+              return from.bearingDeg + turn * share;
+            };
+
+            // Mapbox keeps native render resources alive while jumpTo calls are queued. The map is therefore moved
+            // at most once per frame of the screen, and only when the change can be seen: in a turn, or when
+            // the aircraft has flown at least a pixel. On long ranges that is once or twice a second.
+            const isMoving = state => lastAppliedBearingDeg === null || !map ||
+              bearingDelta(state.bearingDeg, lastAppliedBearingDeg) >= bearingUpdateThresholdDeg ||
+              Math.abs(calculateZoom(state) - map.getZoom()) >= zoomUpdateThreshold ||
+              mapShiftPixels(state) >= 1;
+
+            const requestMapFrame = () => {
+              if (frameRequest === null) frameRequest = requestAnimationFrame(onMapFrame);
+              // A hidden window draws no frames.
+              if (hiddenTimer === null) hiddenTimer = setTimeout(onMapFrame, 250);
+            };
+
+            const onMapFrame = () => {
+              cancelAnimationFrame(frameRequest);
+              clearTimeout(hiddenTimer);
+              frameRequest = null;
+              hiddenTimer = null;
+              if (!pendingState) return;
+              const now = performance.now();
+              const state = { ...pendingState, bearingDeg: bearingAt(now) };
+              // Whole frames, and at least about this many of them a second on any screen.
+              const interval = isMoving(state) ? 800 / state.turnRefreshRateHz - 0.3 : steadyMapUpdateIntervalMs;
+              if (now - lastMapUpdateAt >= interval) {
+                applyMapState(state);
+                if (lastAppliedBearingDeg === null) return;
+              }
+              if (isMoving(pendingState)) requestMapFrame();
             };
 
             window.updateTacticalMap = state => {
-              // Mapbox keeps native render resources alive while jumpTo calls are queued, so there is never
-              // more than one update waiting, and straight flight is updated only twice a second.
-              const isTurning = lastAppliedBearingDeg === null || !map ||
-                bearingDelta(state.bearingDeg, lastAppliedBearingDeg) >= bearingUpdateThresholdDeg ||
-                Math.abs(calculateZoom(state) - map.getZoom()) >= zoomUpdateThreshold;
-              const interval = isTurning ? 1000 / state.turnRefreshRateHz : steadyMapUpdateIntervalMs;
-              const delay = interval - (performance.now() - lastMapUpdateAt);
-              if (!isTurning && delay > 0) {
-                // Nothing to draw yet. Ask for the next state, so that the start of a turn is seen at once.
-                acknowledgeMapState();
-                return;
-              }
               pendingState = state;
-              if (updateTimer === null) updateTimer = setTimeout(applyLatestMapState, Math.max(0, delay));
+              addSample(state);
+              // VTSD sends the next state only after this, so that they do not pile up when the page is busy.
+              window.chrome?.webview?.postMessage('map-state-received');
+              requestMapFrame();
             };
 
             if (window.chrome?.webview) {
@@ -670,7 +714,8 @@ public partial class OpenFreeMapControl : UserControl
               heartbeatTimer = setInterval(() => window.chrome.webview.postMessage('map-heartbeat'), 3000);
             }
             window.addEventListener('pagehide', () => {
-              clearTimeout(updateTimer);
+              cancelAnimationFrame(frameRequest);
+              clearTimeout(hiddenTimer);
               clearInterval(heartbeatTimer);
               pendingState = null;
               map?.remove();
@@ -683,7 +728,7 @@ public partial class OpenFreeMapControl : UserControl
 
     private static string ResolveWebViewUserDataFolder()
     {
-        return AppDataPaths.WebViewUserDataDirectory;
+        return AppDataPaths.MapWebViewUserDataDirectory;
     }
 
     private static void ShowWebViewRuntimeMissingDialog()
@@ -712,6 +757,7 @@ public partial class OpenFreeMapControl : UserControl
         double SelectedRangeNm,
         double BearingDeg,
         double TurnRefreshRateHz,
+        double SentAtMs,
         string MapboxAccessToken,
         string MapboxStyleUrl);
 }

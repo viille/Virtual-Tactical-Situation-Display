@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -203,7 +204,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
             {
                 var snapshot = await CaptureSnapshotAsync(request.Query("airspaces"), request.Query("mission"), request.Query("atc"), cancellationToken).ConfigureAwait(false);
                 var json = JsonSerializer.Serialize(snapshot, JsonOptions);
-                await WriteResponseAsync(stream, 200, "OK", "application/json; charset=utf-8", json, cancellationToken).ConfigureAwait(false);
+                await WriteResponseAsync(stream, 200, "OK", "application/json; charset=utf-8", json, cancellationToken, compress: request.AcceptsGzip).ConfigureAwait(false);
                 return;
             }
 
@@ -365,9 +366,18 @@ public sealed class WebDisplayServer : IAsyncDisposable
         string contentType,
         string body,
         CancellationToken cancellationToken,
-        string extraHeaders = "")
+        string extraHeaders = "",
+        bool compress = false)
     {
         var bodyBytes = Encoding.UTF8.GetBytes(body);
+        if (compress)
+        {
+            using var compressed = new MemoryStream();
+            using (var gzip = new GZipStream(compressed, CompressionLevel.Fastest, leaveOpen: true)) gzip.Write(bodyBytes);
+            bodyBytes = compressed.ToArray();
+            extraHeaders += "Content-Encoding: gzip\r\n";
+        }
+
         var header =
             $"HTTP/1.1 {statusCode} {reason}\r\n" +
             extraHeaders +
@@ -451,6 +461,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
             return WebSnapshot.Unavailable(ex.Message);
         }
     }
+
+    /// <summary>One or two pixels on a tablet.</summary>
+    private const double TrailStepInRanges = 1.0 / 300;
 
     private (WebSnapshot Snapshot, AirspaceRequest Airspaces, string? ImagePath) BuildSnapshot()
     {
@@ -541,7 +554,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 picture.Ownship.MagneticVariationDeg,
                 picture.Ownship.SpeedKt,
                 picture.Ownship.Timestamp),
-            picture.Targets.Select(static target => new WebTarget(
+            picture.Targets.Select(target => new WebTarget(
                 target.Id,
                 target.DisplayName,
                 target.Category.ToString(),
@@ -554,7 +567,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 target.SpeedKt,
                 target.ClosureKt,
                 target.Timestamp,
-                target.History
+                TrailThinner.Thin(target.History, settings.SelectedRangeNm * TrailStepInRanges)
                     .Select(static point => new WebHistoryPoint(
                         Math.Round(point.LatitudeDeg, 5),
                         Math.Round(point.LongitudeDeg, 5)))
@@ -630,18 +643,14 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
     private static IReadOnlyList<WebAirspace> BuildWebAirspaces(AirspaceRequest request)
     {
-        if (!request.Show)
-        {
-            return [];
-        }
-
         var nowUtc = DateTimeOffset.UtcNow;
         return request.Areas
+            .Where(area => request.Show || AdizAirspace.IsAdiz(area))
             .Select(area => AirspaceBookingVisibility.Resolve(area, nowUtc, request.ShowUpcoming))
-            .Where(area => !request.OnlyActive || area.IsActive || area.IsUpcoming || IsAdizAirspace(area))
+            .Where(area => !request.OnlyActive || area.IsActive || area.IsUpcoming || AdizAirspace.IsAdiz(area))
             .Select(area =>
             {
-                var isAdiz = IsAdizAirspace(area);
+                var isAdiz = AdizAirspace.IsAdiz(area);
                 var activeNow = area.IsActive || area.IsUpcoming && area.ReservationStartUtc <= DateTimeOffset.UtcNow && area.ReservationEndUtc > DateTimeOffset.UtcNow;
                 var upcoming = area.IsUpcoming && !activeNow;
                 return new WebAirspace(
@@ -666,12 +675,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
             })
             .ToArray();
     }
-
-    private static bool IsAdizAirspace(AirspaceArea airspace) =>
-        airspace.Name.Contains("ADIZ", StringComparison.OrdinalIgnoreCase) ||
-        airspace.Name.Equals("EFR100", StringComparison.OrdinalIgnoreCase) ||
-        airspace.Name.Equals("EFD400", StringComparison.OrdinalIgnoreCase) ||
-        airspace.Type.Contains("ADIZ", StringComparison.OrdinalIgnoreCase);
 
     private async Task<CommandResult> ExecuteCommandAsync(string command, CancellationToken cancellationToken)
     {
@@ -1541,11 +1544,12 @@ public sealed class WebDisplayServer : IAsyncDisposable
       }
     }
 
-    // The display gets two headings a second. A turn is drawn evenly between them, and only then more often.
+    // The display gets two headings a second. A turn is drawn evenly between them, on the frames of the screen.
     const turnMilliseconds = 550;
-    const turnFrameMilliseconds = 40;
+    const shortestTurnFrameMilliseconds = 11;
     let turn = null;
-    let turnTimer = null;
+    let turnFrame = null;
+    let turnDrawnAt = 0;
 
     function startTurn(fromDeg) {
       turn = null;
@@ -1555,19 +1559,22 @@ public sealed class WebDisplayServer : IAsyncDisposable
       if (Math.abs(delta) < 0.1 || Math.abs(delta) > 45) return;
       turn = { ownship: snapshot.ownship, fromDeg, delta, startedAt: performance.now() };
       snapshot.ownship.headingDeg = fromDeg;
-      if (turnTimer === null) turnTimer = setTimeout(drawTurn, turnFrameMilliseconds);
+      if (turnFrame === null) turnFrame = requestAnimationFrame(drawTurn);
     }
 
     function drawTurn() {
-      requestAnimationFrame(() => {
-        turnTimer = null;
-        if (!turn) return;
-        const progress = Math.min(1, (performance.now() - turn.startedAt) / turnMilliseconds);
+      turnFrame = null;
+      if (!turn) return;
+      const now = performance.now();
+      if (now - turnDrawnAt >= shortestTurnFrameMilliseconds) {
+        turnDrawnAt = now;
+        const progress = Math.min(1, (now - turn.startedAt) / turnMilliseconds);
         turn.ownship.headingDeg = normalize(turn.fromDeg + turn.delta * progress);
         if (progress >= 1) turn = null;
-        else turnTimer = setTimeout(drawTurn, turnFrameMilliseconds);
+        moveMap();
         draw();
-      });
+      }
+      if (turn) turnFrame = requestAnimationFrame(drawTurn);
     }
 
     function updateText() {
@@ -1979,7 +1986,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     }
 
     function drawAirspaces(center, radius) {
-      if (!snapshot?.showAirspaceBoundaries || !snapshot?.airspaces?.length) return;
+      if (!snapshot?.airspaces?.length) return;
       const opacity = Math.max(0.1, Math.min(snapshot.airspaceOpacity ?? 1, 1));
       ctx.save();
       ctx.beginPath();
@@ -1989,14 +1996,16 @@ public sealed class WebDisplayServer : IAsyncDisposable
       const upcoming = [];
       const usedLabelAreas = [];
       for (const airspace of snapshot.airspaces) {
+        // The ADIZ stays visible also when the reservations are hidden or dimmed.
+        if (!snapshot.showAirspaceBoundaries && !airspace.isAdiz) continue;
         if (airspace.isUpcoming && !snapshot.showUpcomingAirspaceBookings) continue;
         if (snapshot.showOnlyActiveAirspaceBoundaries && !airspace.isActive && !airspace.isUpcoming && !airspace.isAdiz) continue;
         const style = airspace.isAdiz
           ? {
-              stroke: `rgba(255,80,80,${0.86 * opacity})`,
-              fill: `rgba(255,80,80,${0.11 * opacity})`,
+              stroke: 'rgba(255,80,80,0.86)',
+              fill: 'rgba(255,80,80,0.11)',
               width: 1.4,
-              label: `rgba(255,120,120,${opacity})`
+              label: 'rgb(255,120,120)'
             }
           : airspace.isUpcoming
             ? { stroke: `rgba(247,200,115,${0.74 * opacity})`, fill: 'transparent', width: 1, label: `rgba(247,200,115,${0.84 * opacity})` }
@@ -2486,11 +2495,20 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
     function updateMap() {
       initMap();
-      const show = snapshot?.available && snapshot?.ownship && snapshot?.showMapLayer && mapReady;
+      const show = isMapShown();
       mapElement.style.opacity = show ? Math.max(0, Math.min(snapshot.mapOpacity ?? 0.65, 1)).toString() : '0';
       if (!show || !map) return;
 
       map.resize();
+      moveMap();
+    }
+
+    function isMapShown() {
+      return snapshot?.available && snapshot?.ownship && snapshot?.showMapLayer && mapReady;
+    }
+
+    function moveMap() {
+      if (!isMapShown() || !map) return;
       map.jumpTo({
         center: [snapshot.ownship.longitudeDeg, snapshot.ownship.latitudeDeg],
         zoom: calculateZoom(),

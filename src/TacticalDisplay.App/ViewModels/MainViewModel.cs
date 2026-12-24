@@ -5,6 +5,7 @@ using System.IO;
 using System.Text.Json;
 using Microsoft.Win32;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using TacticalDisplay.App.Commands;
@@ -46,12 +47,21 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private readonly DispatcherTimer _tacticalTelemetryTimer;
     private OwnshipState? _latestOwnship;
     private readonly DispatcherTimer _renderTimer;
+    private static readonly TimeSpan CalculationInterval = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan TurnEndDelay = TimeSpan.FromMilliseconds(500);
+    private const double VisibleHeadingChangeDeg = 0.02;
     private readonly HeadingSmoother _headingSmoother = new();
+    private bool _hasNewData;
+    private long _calculatedAt;
+    private long _headingMovedAt;
+    private static readonly TimeSpan SteadyFrameInterval = TimeSpan.FromMilliseconds(1000.0 / 24);
     private readonly DispatcherTimer _airspaceTimer;
     private static readonly TimeSpan AtcRefreshInterval = TimeSpan.FromSeconds(60);
     private readonly VatsimAtcService _atcService = new();
     private readonly DispatcherTimer _atcTimer;
+    private IReadOnlyList<AtcSector> _loadedAtcSectors = [];
     private IReadOnlyList<AtcSector> _openAtcSectors = [];
+    private IReadOnlyList<AirspaceArea> _loadedAirspaces = [];
     private IReadOnlyList<AtcSector> _atcSectors = [];
     private (IReadOnlyList<AtcSector> Source, double LatitudeDeg, double LongitudeDeg, int RangeNm)? _atcLayout;
     private IReadOnlyList<AtcListGroup> _atcList = [];
@@ -206,10 +216,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             CreateAirspaceRegionOptions());
 
         // At a lower priority, frames come unevenly and a turn looks jerky.
-        _renderTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(1000.0 / Settings.RenderRateFps) };
+        _renderTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = SteadyFrameInterval };
         _renderTimer.Tick += (_, _) =>
         {
-            RefreshPicture();
+            RefreshFrame();
             UpdateSimConnectCheckingTimeout();
             RunPeriodicUpkeep();
         };
@@ -391,15 +401,14 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     public double DisplayRefreshRateHz
     {
-        get => Settings.RenderRateFps;
+        get => Settings.EffectiveTurnRateHz;
         set
         {
             var rate = Math.Clamp(value, 10, 120);
-            if (Settings.RenderRateFps == rate)
+            if (Settings.EffectiveTurnRateHz == rate)
                 return;
 
-            Settings.RenderRateFps = rate;
-            _renderTimer.Interval = TimeSpan.FromMilliseconds(1000.0 / rate);
+            Settings.TurnRateHz = rate;
             Raise();
             Raise(nameof(Settings));
         }
@@ -1390,7 +1399,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         if (!Settings.ShowAtcSectors)
         {
             // Nothing is downloaded while the overlay is hidden, so do not bring back old frequencies later.
-            _openAtcSectors = [];
+            _loadedAtcSectors = _openAtcSectors = [];
             _atcLayout = null;
             _atcRequestedAt = DateTimeOffset.MinValue;
             if (AtcSectors.Count > 0) AtcSectors = [];
@@ -1461,7 +1470,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         if (!Settings.ShowAtcSectors) return;
-        _openAtcSectors = overview.Sectors;
+        _loadedAtcSectors = overview.Sectors;
+        _openAtcSectors = IsDemo ? DemoScenario.WithOpenAirport(_loadedAtcSectors) : _loadedAtcSectors;
         _atcFailed = failed;
         var placed = overview.Sectors.SelectMany(sector => sector.Positions).DistinctBy(position => position.Callsign).Count();
         AtcText = failed ? "ATC: unavailable, trying again" :
@@ -2219,6 +2229,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         _repository.ApplySnapshot(snapshot, _classification, Settings);
+        _hasNewData = true;
         _latestOwnship = snapshot.Ownship;
         if (DataSourceModes.IsMsfs(Settings.DataSourceMode))
         {
@@ -2496,6 +2507,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void LogMsfsClosureDiagnostics(TrafficSnapshot snapshot)
     {
+        // The picture is calculated only for the log.
+        if (!DataSourceDebugLog.IsEnabled) return;
         var picture = _repository.BuildPicture(Settings);
         foreach (var target in picture.Targets)
         {
@@ -2513,6 +2526,41 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
+    /// <summary>Calculates the picture only for new data. Between them only the heading changes, which costs next to nothing.</summary>
+    private void RefreshFrame()
+    {
+        if (_picture is not { } picture || _repository.Ownship is not { } ownship || _hasNewData ||
+            Stopwatch.GetElapsedTime(_calculatedAt) >= CalculationInterval)
+        {
+            RefreshPicture();
+            return;
+        }
+
+        var heading = GetShownHeading(ownship);
+        if (Math.Abs(GeoMath.SignedRelativeBearingDeg(picture.Ownship.HeadingDeg, heading)) < VisibleHeadingChangeDeg) return;
+        FollowTurn(heading);
+        Picture = picture with { Ownship = picture.Ownship with { HeadingDeg = heading } };
+    }
+
+    private double GetShownHeading(OwnshipState ownship) =>
+        _headingSmoother.GetHeading(ownship.HeadingDeg, ownship.Timestamp, ownship.SessionGeneration, DateTimeOffset.UtcNow);
+
+    /// <summary>
+    /// Without the map, the timer draws the frames of a turn. The map fills in the frames of a turn itself and the scope follows it,
+    /// so then, and in straight flight, a slower pace is enough. CompositionTarget.Rendering is no use for this:
+    /// on some computers it comes only 25 times a second.
+    /// </summary>
+    private void FollowTurn(double heading)
+    {
+        if (_picture is { } shown && Math.Abs(GeoMath.SignedRelativeBearingDeg(shown.Ownship.HeadingDeg, heading)) >= VisibleHeadingChangeDeg)
+            _headingMovedAt = Stopwatch.GetTimestamp();
+        var drawsTurn = Settings is { OrientationMode: ScopeOrientationMode.HeadingUp, ShowMapLayer: false } && _headingMovedAt != 0 &&
+            Stopwatch.GetElapsedTime(_headingMovedAt) < TurnEndDelay;
+        // The timer comes at most once in 15.6 ms and always a little late.
+        var interval = drawsTurn ? TimeSpan.FromMilliseconds(900 / Settings.EffectiveTurnRateHz) : SteadyFrameInterval;
+        if (_renderTimer.Interval != interval) _renderTimer.Interval = interval;
+    }
+
     private void RefreshPicture()
     {
         if (_repository.Ownship is null)
@@ -2523,14 +2571,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         var basePicture = _repository.BuildPicture(Settings);
         var mappedTargets = basePicture.Targets.Select(ApplyManualOverride).ToList();
         var ownship = basePicture.Ownship;
-        Picture = basePicture with
-        {
-            Targets = mappedTargets,
-            Ownship = ownship with
-            {
-                HeadingDeg = _headingSmoother.GetHeading(ownship.HeadingDeg, ownship.Timestamp, ownship.SessionGeneration, DateTimeOffset.UtcNow)
-            }
-        };
+        var heading = GetShownHeading(ownship);
+        FollowTurn(heading);
+        Picture = basePicture with { Targets = mappedTargets, Ownship = ownship with { HeadingDeg = heading } };
+        _hasNewData = false;
+        _calculatedAt = Stopwatch.GetTimestamp();
         Raise(nameof(HeaderText));
         UpdateRefreshRate();
     }
@@ -2539,6 +2584,13 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         try
         {
+            if (Airspaces.Count == 0)
+            {
+                // The reservations can take a while to download; the ADIZ must not wait for them.
+                var adiz = await AirspaceDataService.LoadLocalAdizAsync();
+                if (Airspaces.Count == 0) Airspaces = _loadedAirspaces = adiz;
+            }
+
             var airspaces = await _airspaceDataService.LoadAsync(Settings, _runCts.Token);
             if (!Application.Current.Dispatcher.CheckAccess())
             {
@@ -2561,7 +2613,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void ApplyLoadedAirspaces(IReadOnlyList<AirspaceArea> airspaces)
     {
-        Airspaces = airspaces;
+        _loadedAirspaces = airspaces;
+        Airspaces = IsDemo ? DemoScenario.WithActiveTsa(airspaces) : airspaces;
         _airspacesLoaded = true;
         UpdateAirspaceText();
     }
@@ -2761,6 +2814,15 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         RefreshPicture();
     }
 
+    /// <summary>The made-up area and airport of the demo must be gone as soon as a simulator is chosen.</summary>
+    private void UpdateDemoAreas()
+    {
+        if (_airspacesLoaded) ApplyLoadedAirspaces(_loadedAirspaces);
+        if (!Settings.ShowAtcSectors) return;
+        _openAtcSectors = IsDemo ? DemoScenario.WithOpenAirport(_loadedAtcSectors) : _loadedAtcSectors;
+        UpdateAtcSectors();
+    }
+
     private void UpdateSourceState(string sourceMode)
     {
         Settings.DataSourceMode = DataSourceModes.Normalize(sourceMode);
@@ -2768,6 +2830,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         SourceText = $"Source: {Settings.DataSourceMode}";
         ConnectionText = ConnectionGuidance.DescribeStatus(Settings.DataSourceMode, connected: false);
         Raise(nameof(IsDemo));
+        UpdateDemoAreas();
         _msfsCheckedAt = DateTimeOffset.MinValue;
         UpdateConnectionGuidance();
         Raise(nameof(SimulatorStatusLabel));

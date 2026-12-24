@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -19,6 +18,7 @@ public sealed class TacticalScopeControl : FrameworkElement
     private const double LabelLineGap = 1;
     private const double LabelSeparation = 4;
     private const double MaxOverlayCoordinate = 100_000;
+    private const double TrailStepPixels = 2;
 
     private readonly List<(string id, Point point)> _hitTargets = [];
     private readonly List<HitLabel> _hitLabels = [];
@@ -28,7 +28,19 @@ public sealed class TacticalScopeControl : FrameworkElement
         nameof(Picture),
         typeof(TacticalPicture),
         typeof(TacticalScopeControl),
-        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(null, OnPictureChanged));
+
+    /// <summary>While the scope turns with the map, a picture with only a new heading is drawn when the map shows that heading.</summary>
+    private static void OnPictureChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var scope = (TacticalScopeControl)d;
+        if (scope.TurnsWithMap && scope.MapBearingDeg is not null &&
+            e.OldValue is TacticalPicture previous && e.NewValue is TacticalPicture picture &&
+            ReferenceEquals(previous.Targets, picture.Targets)) return;
+        scope.InvalidateVisual();
+    }
+
+    private bool TurnsWithMap => Settings is { ShowMapLayer: true, OrientationMode: ScopeOrientationMode.HeadingUp };
 
     public static readonly DependencyProperty MapBearingDegProperty = DependencyProperty.Register(
         nameof(MapBearingDeg), typeof(double?), typeof(TacticalScopeControl),
@@ -166,6 +178,7 @@ public sealed class TacticalScopeControl : FrameworkElement
         base.OnRender(dc);
         _hitTargets.Clear();
         _hitLabels.Clear();
+        _texts.StartFrame(GetPixelsPerDip());
         DrawBackground(dc);
         if (Picture is null || Settings is null)
         {
@@ -174,15 +187,19 @@ public sealed class TacticalScopeControl : FrameworkElement
 
         var center = new Point(RenderSize.Width / 2.0, RenderSize.Height / 2.0);
         var radius = GetCompassRadius();
-        var ownshipHeadingDeg = Settings.ShowMapLayer && Settings.OrientationMode == ScopeOrientationMode.HeadingUp
+        var ownshipHeadingDeg = TurnsWithMap
             ? MapBearingDeg ?? Picture.Ownship.HeadingDeg
             : Picture.Ownship.HeadingDeg;
-        DrawOptionalOverlay(() => DrawAirspaces(dc, center, radius, ownshipHeadingDeg));
-        DrawOptionalOverlay(() => DrawAtcSectors(dc, center, radius, ownshipHeadingDeg));
+        UpdateTurningLayers(radius);
+        var turn = GetTurn(center, ownshipHeadingDeg);
+        DrawTurningLayer(dc, _areaLayer, turn);
+        DrawOptionalOverlay(() => DrawAirspaceLabels(dc, turn));
+        DrawTurningLayer(dc, _sectorLayer, turn);
         DrawOptionalOverlay(() => DrawBullseye(dc, center, radius, ownshipHeadingDeg));
         DrawRings(dc, center, radius);
         DrawFrameCompass(dc, center, ownshipHeadingDeg);
         DrawHeadingReadout(dc, center, Picture.Ownship.HeadingDeg);
+        DrawTurningLayer(dc, _trailLayer, turn);
         DrawTargets(dc, center, radius, ownshipHeadingDeg);
         DrawOptionalOverlay(() => CollectionOverlayLayer.Draw(dc, CloudMapFeatures, Picture, Settings, center, radius,
             ownshipHeadingDeg, VisualTreeHelper.GetDpi(this).PixelsPerDip));
@@ -204,6 +221,19 @@ public sealed class TacticalScopeControl : FrameworkElement
         }
     }
 
+    private static readonly Brush BackgroundBrush = CreateBackgroundBrush();
+
+    private static Brush CreateBackgroundBrush()
+    {
+        var brush = new LinearGradientBrush(
+            Color.FromRgb(4, 12, 18),
+            Color.FromRgb(8, 26, 28),
+            new Point(0, 0),
+            new Point(1, 1));
+        brush.Freeze();
+        return brush;
+    }
+
     private void DrawBackground(DrawingContext dc)
     {
         if (RenderSize.Width <= 0 || RenderSize.Height <= 0)
@@ -217,13 +247,13 @@ public sealed class TacticalScopeControl : FrameworkElement
         }
 
         var rect = new Rect(0, 0, RenderSize.Width, RenderSize.Height);
-        var brush = new LinearGradientBrush(
-            Color.FromRgb(4, 12, 18),
-            Color.FromRgb(8, 26, 28),
-            new Point(0, 0),
-            new Point(1, 1));
-        dc.DrawRectangle(brush, null, rect);
+        dc.DrawRectangle(BackgroundBrush, null, rect);
     }
+
+    private static readonly Pen RingHaloPen = CreateFrozenPen(Color.FromArgb(230, 0, 8, 10), 3.6);
+    private static readonly Pen RingPen = CreateFrozenPen(Color.FromArgb(210, 180, 255, 235), 1.2);
+    private Drawing? _rings;
+    private (double Radius, int RangeNm, double PixelsPerDip) _ringsKey;
 
     private void DrawRings(DrawingContext dc, Point center, double radius)
     {
@@ -232,25 +262,43 @@ public sealed class TacticalScopeControl : FrameworkElement
             return;
         }
 
-        var ringHaloPen = new Pen(new SolidColorBrush(Color.FromArgb(230, 0, 8, 10)), 3.6);
-        var ringPen = new Pen(new SolidColorBrush(Color.FromArgb(210, 180, 255, 235)), 1.2);
-        var lastLabelNm = int.MinValue;
-        for (var i = 1; i <= 4; i++)
+        var key = (radius, Settings.SelectedRangeNm, GetPixelsPerDip());
+        if (_rings is null || _ringsKey != key)
         {
-            var ringRadius = radius * i / 4.0;
-            dc.DrawEllipse(null, ringHaloPen, center, ringRadius, ringRadius);
-            dc.DrawEllipse(null, ringPen, center, ringRadius, ringRadius);
-            var rangeNm = (int)Math.Round(Settings.SelectedRangeNm * i / 4.0, MidpointRounding.AwayFromZero);
-            if (rangeNm <= lastLabelNm)
-            {
-                continue;
-            }
-
-            lastLabelNm = rangeNm;
-            var label = $"{rangeNm} NM";
-            var labelY = center.Y - ringRadius - 13;
-            DrawCenteredHaloText(dc, label, center.X, labelY, Color.FromRgb(175, 255, 220), 10, FontWeights.SemiBold);
+            _rings = CreateRings(radius, Settings.SelectedRangeNm);
+            _ringsKey = key;
         }
+
+        dc.PushTransform(new TranslateTransform(center.X, center.Y));
+        dc.DrawDrawing(_rings);
+        dc.Pop();
+    }
+
+    private Drawing CreateRings(double radius, int selectedRangeNm)
+    {
+        var rings = new DrawingGroup();
+        using (var dc = rings.Open())
+        {
+            var lastLabelNm = int.MinValue;
+            for (var i = 1; i <= 4; i++)
+            {
+                var ringRadius = radius * i / 4.0;
+                dc.DrawEllipse(null, RingHaloPen, new Point(), ringRadius, ringRadius);
+                dc.DrawEllipse(null, RingPen, new Point(), ringRadius, ringRadius);
+                var rangeNm = (int)Math.Round(selectedRangeNm * i / 4.0, MidpointRounding.AwayFromZero);
+                if (rangeNm <= lastLabelNm)
+                {
+                    continue;
+                }
+
+                lastLabelNm = rangeNm;
+                var label = _texts.Get($"{rangeNm} NM", Color.FromRgb(175, 255, 220), 10, FontWeights.SemiBold, halo: true);
+                label.Draw(dc, -label.Width / 2.0, -ringRadius - 13 - label.Height / 2.0);
+            }
+        }
+
+        rings.Freeze();
+        return rings;
     }
 
     private double GetCompassRadius() => Math.Max(12, Math.Min(RenderSize.Width, RenderSize.Height) / 2.0 - 8);
@@ -323,7 +371,7 @@ public sealed class TacticalScopeControl : FrameworkElement
     /// <summary>The letter centered on the origin, drawn as a shape so that it can stand between two pixels without jumping.</summary>
     private Drawing CreateCardinal(string label)
     {
-        var formatted = CreateFormattedText(label, Color.FromRgb(236, 250, 246), 18, FontWeights.Bold);
+        var formatted = _texts.CreateFormattedText(label, Color.FromRgb(236, 250, 246), 18, FontWeights.Bold);
         var geometry = formatted.BuildGeometry(new Point(-formatted.Width / 2.0, -formatted.Height / 2.0));
         var cardinal = new DrawingGroup();
         cardinal.Children.Add(new GeometryDrawing(null, CardinalHaloPen, geometry));
@@ -350,35 +398,36 @@ public sealed class TacticalScopeControl : FrameworkElement
         DrawTopReadout(dc, $"HDG {FormatDirection(ownHeadingDeg)}", center.X, 10.0, Color.FromRgb(175, 255, 225));
     }
 
+    private static readonly Brush ReadoutBrush = CreateFrozenBrush(Color.FromArgb(176, 3, 10, 16));
+    private static readonly Pen ReadoutPen = CreateFrozenPen(Color.FromArgb(110, 110, 180, 170), 1);
+
     private void DrawTopReadout(DrawingContext dc, string text, double centerX, double y, Color foreground)
     {
-        var formatted = CreateFormattedText(text, foreground, 14, FontWeights.Bold);
+        var formatted = _texts.Get(text, foreground, 14, FontWeights.Bold, halo: true);
         var point = new Point(centerX - formatted.Width / 2.0, y);
         if (RenderSize.Width > 0)
         {
             point.X = Math.Clamp(point.X, 2, Math.Max(2, RenderSize.Width - formatted.Width - 18));
         }
 
-        var background = new SolidColorBrush(Color.FromArgb(176, 3, 10, 16));
-        var border = new Pen(new SolidColorBrush(Color.FromArgb(110, 110, 180, 170)), 1);
         dc.DrawRoundedRectangle(
-            background,
-            border,
+            ReadoutBrush,
+            ReadoutPen,
             new Rect(point.X - 8, point.Y - 3, formatted.Width + 16, formatted.Height + 6),
             2,
             2);
-        DrawTextHalo(dc, CreateFormattedText(text, Color.FromArgb(245, 0, 8, 10), 14, FontWeights.Bold), point);
-        dc.DrawText(formatted, point);
+        formatted.Draw(dc, point.X, point.Y);
     }
+
+    private static readonly Pen OwnshipHaloPen = CreateFrozenPen(Color.FromArgb(245, 0, 8, 10), 3.2);
+    private static readonly Pen OwnshipPen = CreateFrozenPen(Color.FromRgb(220, 252, 246), 1.5);
 
     private void DrawOwnship(DrawingContext dc, Point center, double headingDeg)
     {
         var rotation = Settings?.OrientationMode == ScopeOrientationMode.HeadingUp ? 0 : headingDeg;
-        var haloPen = new Pen(new SolidColorBrush(Color.FromArgb(245, 0, 8, 10)), 3.2);
-        var symbolPen = new Pen(new SolidColorBrush(Color.FromRgb(220, 252, 246)), 1.5);
         dc.PushTransform(new RotateTransform(rotation, center.X, center.Y));
-        DrawOwnshipCross(dc, center, haloPen);
-        DrawOwnshipCross(dc, center, symbolPen);
+        DrawOwnshipCross(dc, center, OwnshipHaloPen);
+        DrawOwnshipCross(dc, center, OwnshipPen);
         dc.Pop();
     }
 
@@ -389,136 +438,147 @@ public sealed class TacticalScopeControl : FrameworkElement
         dc.DrawLine(pen, new Point(center.X - 4.5, center.Y + 13), new Point(center.X + 4.5, center.Y + 13));
     }
 
-    private void DrawAirspaces(DrawingContext dc, Point center, double radius, double ownshipHeadingDeg)
+    // The areas and trails are projected north up around the ownship when there is new data, at most about ten times a second.
+    // On the frames of a turn they are only rotated.
+    private readonly ScopeTextCache _texts = new();
+    private LayerKey? _layerKey;
+    private Drawing? _areaLayer;
+    private Drawing? _sectorLayer;
+    private Drawing? _trailLayer;
+    private List<AreaLabel> _areaLabels = [];
+
+    private void UpdateTurningLayers(double radius)
+    {
+        var (picture, settings) = (Picture!, Settings!);
+        var key = new LayerKey(picture.Targets, Airspaces, AtcSectors, picture.Ownship.LatitudeDeg, picture.Ownship.LongitudeDeg, radius,
+            RenderSize, settings.SelectedRangeNm, settings.AirspaceOpacity, settings.ShowAirspaceBoundaries, settings.ShowOnlyActiveAirspaceBoundaries,
+            settings.ShowUpcomingAirspaceBookings, settings.ShowAtcSectors, settings.TrailsEnabled && !settings.Declutter);
+        if (key == _layerKey) return;
+        _layerKey = key;
+        _areaLabels = [];
+        _areaLayer = CreateLayer(dc => DrawAirspaces(dc, radius));
+        _sectorLayer = CreateLayer(dc => DrawAtcSectors(dc, radius));
+        _trailLayer = CreateLayer(dc => DrawTrails(dc, radius));
+    }
+
+    /// <summary>What was drawn before an error is kept, and an error in one layer does not affect the others.</summary>
+    private static Drawing CreateLayer(Action<DrawingContext> draw)
+    {
+        var layer = new DrawingGroup();
+        using (var dc = layer.Open()) DrawOptionalOverlay(() => draw(dc));
+        layer.Freeze();
+        return layer;
+    }
+
+    private void DrawTurningLayer(DrawingContext dc, Drawing? layer, Matrix turn)
+    {
+        if (layer is null) return;
+        var transform = new MatrixTransform(turn);
+        transform.Freeze();
+        dc.PushClip(new RectangleGeometry(new Rect(0, 0, RenderSize.Width, RenderSize.Height)));
+        dc.PushTransform(transform);
+        dc.DrawDrawing(layer);
+        dc.Pop();
+        dc.Pop();
+    }
+
+    /// <summary>From north up around the ownship to the scope.</summary>
+    private Matrix GetTurn(Point center, double ownshipHeadingDeg)
+    {
+        var turn = Matrix.Identity;
+        if (Settings!.OrientationMode == ScopeOrientationMode.HeadingUp) turn.Rotate(-ownshipHeadingDeg);
+        turn.Translate(center.X, center.Y);
+        return turn;
+    }
+
+    private Point ProjectNorthUp(double latitudeDeg, double longitudeDeg, double radius) =>
+        ProjectGeographicPoint(latitudeDeg, longitudeDeg, new Point(), radius, 0, clampToRange: false);
+
+    private void DrawAirspaces(DrawingContext dc, double radius)
     {
         if (Picture is null ||
             Settings is null ||
-            Airspaces is null ||
-            !Settings.ShowAirspaceBoundaries)
+            Airspaces is null)
         {
             return;
         }
 
         var opacity = Math.Clamp(Settings.AirspaceOpacity, 0.1, 1.0);
-        var pen = new Pen(new SolidColorBrush(WithScaledAlpha(210, 247, 200, 115, opacity)), 1.2);
-        var activeFill = new SolidColorBrush(WithScaledAlpha(34, 247, 200, 115, opacity));
-        var adizPen = new Pen(new SolidColorBrush(WithScaledAlpha(220, 255, 80, 80, opacity)), 1.4);
-        var adizFill = new SolidColorBrush(WithScaledAlpha(28, 255, 80, 80, opacity));
-        var inactivePen = new Pen(new SolidColorBrush(WithScaledAlpha(70, 110, 180, 170, opacity)), 0.8);
-        var inactiveFill = new SolidColorBrush(WithScaledAlpha(12, 110, 180, 170, opacity));
+        var pen = CreateFrozenPen(WithScaledAlpha(210, 247, 200, 115, opacity), 1.2);
+        var activeFill = CreateFrozenBrush(WithScaledAlpha(34, 247, 200, 115, opacity));
+        var inactivePen = CreateFrozenPen(WithScaledAlpha(70, 110, 180, 170, opacity), 0.8);
+        var inactiveFill = CreateFrozenBrush(WithScaledAlpha(12, 110, 180, 170, opacity));
+        var upcomingPen = new Pen(CreateFrozenBrush(WithScaledAlpha(190, 247, 200, 115, opacity)), 1.0) { DashStyle = DashStyles.Dash };
+        upcomingPen.Freeze();
 
+        var now = DateTimeOffset.UtcNow;
         var upcomingAirspaces = new List<AirspaceArea>();
-        var usedLabelAreas = new List<Rect>();
-        dc.PushClip(new RectangleGeometry(new Rect(0, 0, RenderSize.Width, RenderSize.Height)));
-        try
+        // The ADIZ comes first, so that nothing in the reservations can keep it from being drawn.
+        foreach (var sourceAirspace in Airspaces.OrderByDescending(AdizAirspace.IsAdiz))
         {
-            foreach (var sourceAirspace in Airspaces)
-            {
-                var airspace = AirspaceBookingVisibility.Resolve(sourceAirspace, DateTimeOffset.UtcNow, Settings.ShowUpcomingAirspaceBookings);
-                var isAdiz = IsAdizAirspace(airspace);
-                var isActive = airspace.IsActive || airspace.IsUpcoming && airspace.ReservationStartUtc <= DateTimeOffset.UtcNow && airspace.ReservationEndUtc > DateTimeOffset.UtcNow;
-                var isUpcoming = airspace.IsUpcoming && !isActive && airspace.ReservationStartUtc > DateTimeOffset.UtcNow;
-                if (Settings.ShowOnlyActiveAirspaceBoundaries && !isActive && !isUpcoming && !isAdiz)
-                {
-                    continue;
-                }
-
-                foreach (var polygon in airspace.Polygons)
-                {
-                    var projected = ProjectAirspacePolygon(polygon, center, radius, ownshipHeadingDeg);
-                    if (projected.Count < 2 || !IntersectsViewport(projected))
-                    {
-                        continue;
-                    }
-
-                    var geometry = BuildAirspaceGeometry(projected);
-                    if (isAdiz)
-                    {
-                        dc.DrawGeometry(adizFill, adizPen, geometry);
-                    }
-                    else
-                    {
-                        if (isUpcoming)
-                        {
-                            var upcomingPen = new Pen(new SolidColorBrush(WithScaledAlpha(190, 247, 200, 115, opacity)), 1.0) { DashStyle = DashStyles.Dash };
-                            dc.DrawGeometry(Brushes.Transparent, upcomingPen, geometry);
-                        }
-                        else dc.DrawGeometry(isActive ? activeFill : inactiveFill, isActive ? pen : inactivePen, geometry);
-                    }
-                }
-
-                if ((isActive || isUpcoming || isAdiz) && !string.IsNullOrWhiteSpace(airspace.Name))
-                {
-                    if (isUpcoming && !isAdiz) upcomingAirspaces.Add(airspace);
-                    else DrawAirspaceLabel(dc, airspace, center, radius, opacity, ownshipHeadingDeg, isAdiz, usedLabelAreas);
-                }
-            }
-
-            // Bookings that have not started give way to everything else, and the next one to start comes first.
-            foreach (var airspace in upcomingAirspaces.OrderBy(area => area.ReservationStartUtc))
-                DrawAirspaceLabel(dc, airspace, center, radius, opacity, ownshipHeadingDeg, false, usedLabelAreas);
-        }
-        finally
-        {
-            dc.Pop();
-        }
-    }
-
-    private void DrawAtcSectors(DrawingContext dc, Point center, double radius, double ownshipHeadingDeg)
-    {
-        if (Picture is null || Settings is null || !Settings.ShowAtcSectors) return;
-        dc.PushClip(new RectangleGeometry(new Rect(0, 0, RenderSize.Width, RenderSize.Height)));
-        try
-        {
-            foreach (var sector in AtcSectors ?? [])
-            {
-                foreach (var polygon in sector.Polygons)
-                {
-                    var projected = ProjectAirspacePolygon(polygon, center, radius, ownshipHeadingDeg);
-                    if (projected.Count >= 3 && IntersectsViewport(projected)) dc.DrawGeometry(AtcSectorBrush, AtcSectorPen, BuildAirspaceGeometry(projected));
-                }
-
-                if (sector.Location is not { } position) continue;
-                var point = ScopeProjection.ProjectGeographicToScope(center.X, center.Y, radius, Picture.Ownship.LatitudeDeg, Picture.Ownship.LongitudeDeg,
-                    position.LatitudeDeg, position.LongitudeDeg, Settings.SelectedRangeNm, ownshipHeadingDeg,
-                    Settings.OrientationMode == ScopeOrientationMode.HeadingUp, clampToRange: false);
-                dc.DrawEllipse(AtcAirportBrush, null, new Point(point.x, point.y), 4.5, 4.5);
-            }
-        }
-        finally
-        {
-            dc.Pop();
-        }
-    }
-
-    private IReadOnlyList<Point> ProjectAirspacePolygon(AirspacePolygon polygon, Point center, double radius, double ownshipHeadingDeg)
-    {
-        if (Picture is null || Settings is null)
-        {
-            return [];
-        }
-
-        var projected = new List<Point>(polygon.Exterior.Count);
-        foreach (var coordinate in polygon.Exterior)
-        {
-            var point = ScopeProjection.ProjectGeographicToScope(
-                center.X,
-                center.Y,
-                radius,
-                Picture.Ownship.LatitudeDeg,
-                Picture.Ownship.LongitudeDeg,
-                coordinate.LatitudeDeg,
-                coordinate.LongitudeDeg,
-                Settings.SelectedRangeNm,
-                ownshipHeadingDeg,
-                Settings.OrientationMode == ScopeOrientationMode.HeadingUp,
-                clampToRange: false);
-            if (!IsDrawableOverlayPoint(point.x, point.y))
+            // The ADIZ stays visible also when the reservations are hidden or dimmed.
+            if (!Settings.ShowAirspaceBoundaries && !AdizAirspace.IsAdiz(sourceAirspace)) continue;
+            var airspace = AirspaceBookingVisibility.Resolve(sourceAirspace, now, Settings.ShowUpcomingAirspaceBookings);
+            var isAdiz = AdizAirspace.IsAdiz(airspace);
+            var isActive = airspace.IsActive || airspace.IsUpcoming && airspace.ReservationStartUtc <= now && airspace.ReservationEndUtc > now;
+            var isUpcoming = airspace.IsUpcoming && !isActive && airspace.ReservationStartUtc > now;
+            if (Settings.ShowOnlyActiveAirspaceBoundaries && !isActive && !isUpcoming && !isAdiz)
             {
                 continue;
             }
 
-            projected.Add(new Point(point.x, point.y));
+            foreach (var polygon in airspace.Polygons)
+            {
+                var projected = ProjectAirspacePolygon(polygon, radius);
+                if (projected.Count < 2 || !CanBeSeen(projected))
+                {
+                    continue;
+                }
+
+                var geometry = BuildAirspaceGeometry(projected);
+                if (isAdiz) dc.DrawGeometry(AdizBrush, AdizPen, geometry);
+                else if (isUpcoming) dc.DrawGeometry(null, upcomingPen, geometry);
+                else dc.DrawGeometry(isActive ? activeFill : inactiveFill, isActive ? pen : inactivePen, geometry);
+            }
+
+            if ((isActive || isUpcoming || isAdiz) && !string.IsNullOrWhiteSpace(airspace.Name))
+            {
+                if (isUpcoming && !isAdiz) upcomingAirspaces.Add(airspace);
+                else AddAirspaceLabel(airspace, radius, opacity, isAdiz);
+            }
+        }
+
+        // Bookings that have not started give way to everything else, and the next one to start comes first.
+        foreach (var airspace in upcomingAirspaces.OrderBy(area => area.ReservationStartUtc))
+            AddAirspaceLabel(airspace, radius, opacity, false);
+    }
+
+    private static readonly Pen AdizPen = CreateFrozenPen(Color.FromArgb(220, 255, 80, 80), 1.4);
+    private static readonly Brush AdizBrush = CreateFrozenBrush(Color.FromArgb(28, 255, 80, 80));
+
+    private void DrawAtcSectors(DrawingContext dc, double radius)
+    {
+        if (Settings is null || !Settings.ShowAtcSectors) return;
+        foreach (var sector in AtcSectors ?? [])
+        {
+            foreach (var polygon in sector.Polygons)
+            {
+                var projected = ProjectAirspacePolygon(polygon, radius);
+                if (projected.Count >= 3 && CanBeSeen(projected)) dc.DrawGeometry(AtcSectorBrush, AtcSectorPen, BuildAirspaceGeometry(projected));
+            }
+
+            if (sector.Location is not { } position) continue;
+            dc.DrawEllipse(AtcAirportBrush, null, ProjectNorthUp(position.LatitudeDeg, position.LongitudeDeg, radius), 4.5, 4.5);
+        }
+    }
+
+    private List<Point> ProjectAirspacePolygon(AirspacePolygon polygon, double radius)
+    {
+        var projected = new List<Point>(polygon.Exterior.Count);
+        foreach (var coordinate in polygon.Exterior)
+        {
+            var point = ProjectNorthUp(coordinate.LatitudeDeg, coordinate.LongitudeDeg, radius);
+            if (IsDrawableOverlayPoint(point.X, point.Y)) projected.Add(point);
         }
 
         return projected;
@@ -538,9 +598,17 @@ public sealed class TacticalScopeControl : FrameworkElement
         return geometry;
     }
 
-    private bool IntersectsViewport(IReadOnlyList<Point> points)
+    /// <summary>Whether a shape around the ownship can come into view on any heading.</summary>
+    private bool CanBeSeen(IReadOnlyList<Point> points)
     {
-        var viewport = new Rect(0, 0, RenderSize.Width, RenderSize.Height);
+        var reach = new Vector(RenderSize.Width, RenderSize.Height).Length / 2.0;
+        return Intersects(points, new Rect(-reach, -reach, reach * 2, reach * 2));
+    }
+
+    private bool IntersectsViewport(IReadOnlyList<Point> points) => Intersects(points, new Rect(0, 0, RenderSize.Width, RenderSize.Height));
+
+    private static bool Intersects(IReadOnlyList<Point> points, Rect viewport)
+    {
         var bounds = new Rect(points[0], points[0]);
         foreach (var point in points)
         {
@@ -560,74 +628,63 @@ public sealed class TacticalScopeControl : FrameworkElement
         Math.Abs(x) <= MaxOverlayCoordinate &&
         Math.Abs(y) <= MaxOverlayCoordinate;
 
-    private static bool IsAdizAirspace(AirspaceArea airspace) =>
-        airspace.Name.Contains("ADIZ", StringComparison.OrdinalIgnoreCase) ||
-        airspace.Name.Equals("EFR100", StringComparison.OrdinalIgnoreCase) ||
-        airspace.Name.Equals("EFD400", StringComparison.OrdinalIgnoreCase) ||
-        airspace.Type.Contains("ADIZ", StringComparison.OrdinalIgnoreCase);
-
-    private void DrawAirspaceLabel(
-        DrawingContext dc,
-        AirspaceArea airspace,
-        Point center,
-        double radius,
-        double opacity,
-        double ownshipHeadingDeg,
-        bool isAdiz,
-        List<Rect> usedLabelAreas)
+    private void AddAirspaceLabel(AirspaceArea airspace, double radius, double opacity, bool isAdiz)
     {
-        if (Picture is null || Settings is null)
+        var (count, latitude, longitude) = (0, 0.0, 0.0);
+        foreach (var coordinate in airspace.Polygons.SelectMany(p => p.Exterior))
+        {
+            count++;
+            latitude += coordinate.LatitudeDeg;
+            longitude += coordinate.LongitudeDeg;
+        }
+
+        if (count == 0)
         {
             return;
         }
 
-        var coordinates = airspace.Polygons.SelectMany(p => p.Exterior).ToList();
-        if (coordinates.Count == 0)
+        latitude /= count;
+        longitude /= count;
+        var range = GeoMath.DistanceNm(Picture!.Ownship.LatitudeDeg, Picture.Ownship.LongitudeDeg, latitude, longitude);
+        if (range > Settings!.SelectedRangeNm)
         {
             return;
         }
 
-        var latitude = coordinates.Average(c => c.LatitudeDeg);
-        var longitude = coordinates.Average(c => c.LongitudeDeg);
-        var range = GeoMath.DistanceNm(Picture.Ownship.LatitudeDeg, Picture.Ownship.LongitudeDeg, latitude, longitude);
-        if (range > Settings.SelectedRangeNm)
-        {
-            return;
-        }
-
-        var point = ScopeProjection.ProjectGeographicToScope(
-            center.X,
-            center.Y,
-            radius,
-            Picture.Ownship.LatitudeDeg,
-            Picture.Ownship.LongitudeDeg,
-            latitude,
-            longitude,
-            Settings.SelectedRangeNm,
-            ownshipHeadingDeg,
-            Settings.OrientationMode == ScopeOrientationMode.HeadingUp);
         var labelColor = isAdiz
-            ? WithScaledAlpha(255, 255, 120, 120, opacity)
+            ? Color.FromRgb(255, 120, 120)
             : WithScaledAlpha(255, 247, 200, 115, opacity);
         var upcoming = airspace.IsUpcoming && airspace.ReservationStartUtc > DateTimeOffset.UtcNow;
         var color = upcoming ? WithScaledAlpha(215, 247, 200, 115, opacity) : labelColor;
         IEnumerable<string> titles = upcoming ? AirspaceLabel.UpcomingTitles(airspace) : [airspace.Name];
         if (upcoming && AirspaceLabel.SmallestExtentNm(airspace) * radius / Settings.SelectedRangeNm < AirspaceLabel.EndTimeMinimumPixels && airspace.ReservationEndUtc.HasValue)
             titles = titles.Skip(1);
-        var blockText = AirspaceLabel.Block(airspace);
-        var block = blockText.Length == 0 ? null : CreateFormattedText(blockText, color, 11, FontWeights.SemiBold);
-        foreach (var titleText in titles)
+        _areaLabels.Add(new AreaLabel(ProjectNorthUp(latitude, longitude, radius), titles.ToArray(), AirspaceLabel.Block(airspace), color, upcoming));
+    }
+
+    private void DrawAirspaceLabels(DrawingContext dc, Matrix turn)
+    {
+        var usedAreas = new List<Rect>(_areaLabels.Count);
+        dc.PushClip(new RectangleGeometry(new Rect(0, 0, RenderSize.Width, RenderSize.Height)));
+        foreach (var label in _areaLabels)
         {
-            var title = CreateFormattedText(titleText, color, 11, FontWeights.SemiBold);
-            var width = Math.Max(title.Width, block?.Width ?? 0);
-            var height = title.Height + (block?.Height ?? 0);
-            var area = new Rect(point.x - width / 2.0, point.y - height / 2.0, width, height);
-            if (upcoming && usedLabelAreas.Any(area.IntersectsWith)) continue;
-            dc.DrawText(title, new Point(point.x - title.Width / 2.0, area.Top));
-            if (block is not null) dc.DrawText(block, new Point(point.x - block.Width / 2.0, area.Top + title.Height));
-            usedLabelAreas.Add(area);
-            return;
+            var point = turn.Transform(label.Place);
+            var block = label.Block.Length == 0 ? null : _texts.Get(label.Block, label.Color, 11, FontWeights.SemiBold);
+            foreach (var titleText in label.Titles)
+            {
+                var title = _texts.Get(titleText, label.Color, 11, FontWeights.SemiBold);
+                var width = Math.Max(title.Width, block?.Width ?? 0);
+                var height = title.Height + (block?.Height ?? 0);
+                var area = new Rect(point.X - width / 2.0, point.Y - height / 2.0, width, height);
+                if (label.GivesWay && usedAreas.Any(area.IntersectsWith)) continue;
+                title.Draw(dc, point.X - title.Width / 2.0, area.Top);
+                block?.Draw(dc, point.X - block.Width / 2.0, area.Top + title.Height);
+                usedAreas.Add(area);
+                break;
+            }
         }
+
+        dc.Pop();
     }
 
     private static Color WithScaledAlpha(byte alpha, byte red, byte green, byte blue, double opacity) =>
@@ -718,11 +775,6 @@ public sealed class TacticalScopeControl : FrameworkElement
                 ownshipHeadingDeg,
                 Settings.OrientationMode == ScopeOrientationMode.HeadingUp);
 
-            if (Settings.TrailsEnabled && !Settings.Declutter)
-            {
-                DrawTrail(dc, target, center, radius, ownshipHeadingDeg);
-            }
-
             var projectedPoint = new Point(projected.x, projected.y);
             DrawTargetSymbol(
                 dc,
@@ -745,53 +797,29 @@ public sealed class TacticalScopeControl : FrameworkElement
         }
     }
 
-    private static readonly Pen TrailPen = CreateTrailPen();
+    private static readonly Pen TrailPen = CreateFrozenPen(Color.FromArgb(90, 140, 230, 220), 1);
 
-    private static Pen CreateTrailPen()
+    private void DrawTrails(DrawingContext dc, double radius)
     {
-        var pen = new Pen(new SolidColorBrush(Color.FromArgb(90, 140, 230, 220)), 1);
-        pen.Freeze();
-        return pen;
+        if (Picture is null || Settings is null || !Settings.TrailsEnabled || Settings.Declutter) return;
+        var trails = new StreamGeometry();
+        using (var context = trails.Open())
+        {
+            foreach (var target in Picture.Targets)
+            {
+                if (target.RangeNm > Settings.SelectedRangeNm || target.History.Count < 2) continue;
+                var points = TrailThinner.Thin(target.History, TrailStepPixels * Settings.SelectedRangeNm / radius)
+                    .ConvertAll(point => ProjectNorthUp(point.LatitudeDeg, point.LongitudeDeg, radius));
+                context.BeginFigure(points[0], isFilled: false, isClosed: false);
+                context.PolyLineTo(points.GetRange(1, points.Count - 1), isStroked: true, isSmoothJoin: false);
+            }
+        }
+
+        trails.Freeze();
+        dc.DrawGeometry(null, TrailPen, trails);
     }
 
-    private void DrawTrail(DrawingContext dc, ComputedTarget target, Point center, double radius, double ownshipHeadingDeg)
-    {
-        if (Picture is null || Settings is null || target.History.Count < 2)
-        {
-            return;
-        }
-
-        var points = new List<Point>(target.History.Count);
-        foreach (var point in target.History)
-        {
-            var projection = ScopeProjection.ProjectGeographicToScope(
-                center.X,
-                center.Y,
-                radius,
-                Picture.Ownship.LatitudeDeg,
-                Picture.Ownship.LongitudeDeg,
-                point.LatitudeDeg,
-                point.LongitudeDeg,
-                Settings.SelectedRangeNm,
-                ownshipHeadingDeg,
-                Settings.OrientationMode == ScopeOrientationMode.HeadingUp,
-                clampToRange: false);
-            points.Add(new Point(projection.x, projection.y));
-        }
-
-        var trail = new StreamGeometry();
-        using (var context = trail.Open())
-        {
-            context.BeginFigure(points[0], isFilled: false, isClosed: false);
-            context.PolyLineTo(points.GetRange(1, points.Count - 1), isStroked: true, isSmoothJoin: false);
-        }
-        trail.Freeze();
-        dc.PushClip(new RectangleGeometry(new Rect(0, 0, RenderSize.Width, RenderSize.Height)));
-        dc.DrawGeometry(null, TrailPen, trail);
-        dc.Pop();
-    }
-
-    private static void DrawTargetSymbol(
+    private void DrawTargetSymbol(
         DrawingContext dc,
         Point p,
         ComputedTarget target,
@@ -799,12 +827,8 @@ public sealed class TacticalScopeControl : FrameworkElement
         bool headingUp,
         double symbolScale)
     {
-        var brush = GetBrush(target);
-        var dim = target.IsStale ? 0.4 : 1.0;
-        brush = brush.Clone();
-        brush.Opacity = dim;
         var scale = Math.Clamp(symbolScale, 0.6, 1.8);
-        var pen = new Pen(brush, 1.5 * scale);
+        var pen = GetSymbolPen(target.Category, target.IsStale, scale);
         DrawTargetHeading(dc, p, target, pen, ownHeadingDeg, headingUp, scale);
 
         switch (target.Category)
@@ -823,7 +847,7 @@ public sealed class TacticalScopeControl : FrameworkElement
                 dc.DrawRectangle(null, pen, new Rect(p.X - 4 * scale, p.Y - 4 * scale, 8 * scale, 8 * scale));
                 break;
             default:
-                dc.DrawEllipse(brush, null, p, 2.5 * scale, 2.5 * scale);
+                dc.DrawEllipse(pen.Brush, null, p, 2.5 * scale, 2.5 * scale);
                 break;
         }
     }
@@ -930,48 +954,20 @@ public sealed class TacticalScopeControl : FrameworkElement
 
     private void DrawBottomReadout(DrawingContext dc, string text, double centerX, double y, Color foreground)
     {
-        var formatted = CreateFormattedText(text, foreground, 14, FontWeights.Bold);
+        var formatted = _texts.Get(text, foreground, 14, FontWeights.Bold);
         var point = new Point(centerX - formatted.Width / 2.0, y - formatted.Height);
         if (RenderSize.Width > 0)
         {
             point.X = Math.Clamp(point.X, 2, Math.Max(2, RenderSize.Width - formatted.Width - 18));
         }
 
-        var background = new SolidColorBrush(Color.FromArgb(176, 3, 10, 16));
-        var border = new Pen(new SolidColorBrush(Color.FromArgb(110, 110, 180, 170)), 1);
         dc.DrawRoundedRectangle(
-            background,
-            border,
+            ReadoutBrush,
+            ReadoutPen,
             new Rect(point.X - 8, point.Y - 3, formatted.Width + 16, formatted.Height + 6),
             2,
             2);
-        dc.DrawText(formatted, point);
-    }
-
-    private void DrawInterceptLabel(DrawingContext dc, ComputedTarget target, InterceptSolution solution, Point point)
-    {
-        var altitude = target.RelativeAltitudeFt >= 0
-            ? $"+{target.RelativeAltitudeFt:0}"
-            : $"{target.RelativeAltitudeFt:0}";
-        var line1 = $"INT {target.DisplayName}";
-        var line2 = FormattableString.Invariant($"BRG {FormatDirection(target.BearingDegTrue)} RNG {target.RangeNm:0.0}");
-        var line3 = $"ALT {altitude} FT";
-        var line4 = solution.HasSolution
-            ? $"HDG {FormatDirection(solution.HeadingDeg)} TTI {FormatInterceptTime(solution.TimeSeconds)}"
-            : "NO INT";
-
-        var lines = new[]
-        {
-            new LabelLine(line1, Color.FromRgb(255, 225, 120), 12, FontWeights.SemiBold),
-            new LabelLine(line2, Color.FromRgb(255, 245, 190), 11, FontWeights.Normal),
-            new LabelLine(line3, Color.FromRgb(255, 245, 190), 11, FontWeights.Normal),
-            new LabelLine(line4, solution.HasSolution ? Color.FromRgb(255, 245, 190) : Color.FromRgb(255, 125, 125), 11, FontWeights.Normal)
-        };
-        var measured = MeasureLabel(lines);
-        var rect = ClampToViewport(
-            new Rect(point.X, point.Y, measured.Size.Width, measured.Size.Height),
-            new Rect(2, 2, Math.Max(2, RenderSize.Width - 4), Math.Max(2, RenderSize.Height - 4)));
-        DrawLabelBox(dc, measured.Lines, new LabelPlacement(rect, measured.Lines), TargetLabelBackgroundOpacity);
+        formatted.Draw(dc, point.X, point.Y);
     }
 
     private static string FormatInterceptTime(double seconds)
@@ -1041,87 +1037,38 @@ public sealed class TacticalScopeControl : FrameworkElement
         dc.DrawGeometry(null, pen, g);
     }
 
-    private static SolidColorBrush GetBrush(ComputedTarget target) =>
-        target.Category switch
-        {
-            TargetCategory.Friend => new SolidColorBrush(Color.FromRgb(120, 220, 255)),
-            TargetCategory.Enemy => new SolidColorBrush(Color.FromRgb(255, 95, 95)),
-            TargetCategory.Package => new SolidColorBrush(Color.FromRgb(80, 240, 170)),
-            TargetCategory.Support => new SolidColorBrush(Color.FromRgb(240, 200, 100)),
-            TargetCategory.Stale => new SolidColorBrush(Color.FromRgb(180, 180, 180)),
-            _ => new SolidColorBrush(Color.FromRgb(255, 100, 100))
-        };
+    private readonly Dictionary<(TargetCategory Category, bool IsStale, double Scale), Pen> _symbolPens = [];
 
-    private void DrawText(DrawingContext dc, string text, double x, double y, Color color, double size)
+    private Pen GetSymbolPen(TargetCategory category, bool isStale, double scale)
     {
-        DrawText(dc, text, x, y, color, size, FontWeights.Normal);
+        if (_symbolPens.TryGetValue((category, isStale, scale), out var pen)) return pen;
+        // Dragging the size slider leaves a pen for each step.
+        if (_symbolPens.Count > 100) _symbolPens.Clear();
+        var brush = new SolidColorBrush(GetColor(category)) { Opacity = isStale ? 0.4 : 1.0 };
+        pen = new Pen(brush, 1.5 * scale);
+        pen.Freeze();
+        return _symbolPens[(category, isStale, scale)] = pen;
     }
+
+    private static Color GetColor(TargetCategory category) =>
+        category switch
+        {
+            TargetCategory.Friend => Color.FromRgb(120, 220, 255),
+            TargetCategory.Enemy => Color.FromRgb(255, 95, 95),
+            TargetCategory.Package => Color.FromRgb(80, 240, 170),
+            TargetCategory.Support => Color.FromRgb(240, 200, 100),
+            TargetCategory.Stale => Color.FromRgb(180, 180, 180),
+            _ => Color.FromRgb(255, 100, 100)
+        };
 
     private void DrawCenteredText(DrawingContext dc, string text, double x, double y, Color color, double size, FontWeight weight)
     {
-        var formatted = CreateFormattedText(text, color, size, weight);
-        dc.DrawText(formatted, new Point(x - formatted.Width / 2.0, y - formatted.Height / 2.0));
+        var ready = _texts.Get(text, color, size, weight);
+        ready.Draw(dc, x - ready.Width / 2.0, y - ready.Height / 2.0);
     }
 
-    private void DrawCenteredHaloText(DrawingContext dc, string text, double x, double y, Color color, double size, FontWeight weight)
-    {
-        var halo = CreateFormattedText(text, Color.FromArgb(245, 0, 8, 10), size, weight);
-        var foreground = CreateFormattedText(text, color, size, weight);
-        var point = new Point(x - foreground.Width / 2.0, y - foreground.Height / 2.0);
-        DrawTextHalo(dc, halo, point);
-        dc.DrawText(foreground, point);
-    }
-
-    private void DrawText(DrawingContext dc, string text, double x, double y, Color color, double size, FontWeight weight)
-    {
-        var formatted = CreateFormattedText(text, color, size, weight);
-        dc.DrawText(formatted, new Point(x, y));
-    }
-
-    private void DrawBackedText(
-        DrawingContext dc,
-        string text,
-        double x,
-        double y,
-        Color color,
-        double size,
-        FontWeight weight,
-        double backgroundOpacity)
-    {
-        var formatted = CreateFormattedText(text, color, size, weight);
-        var point = new Point(x, y);
-        var opacity = Math.Clamp(backgroundOpacity, 0.0, 1.0);
-        if (opacity > 0.01)
-        {
-            var background = new SolidColorBrush(WithScaledAlpha(190, 2, 7, 10, opacity));
-            var border = new Pen(new SolidColorBrush(WithScaledAlpha(95, 35, 68, 65, opacity)), 0.7);
-            dc.DrawRoundedRectangle(
-                background,
-                border,
-                new Rect(point.X - 3, point.Y - 1, formatted.Width + 6, formatted.Height + 2),
-                2,
-                2);
-        }
-
-        dc.DrawText(formatted, point);
-    }
-
-    private void DrawHaloText(DrawingContext dc, string text, double x, double y, Color color, double size, FontWeight weight)
-    {
-        var halo = CreateFormattedText(text, Color.FromArgb(245, 0, 8, 10), size, weight);
-        var foreground = CreateFormattedText(text, color, size, weight);
-        var point = new Point(x, y);
-        DrawTextHalo(dc, halo, point);
-        dc.DrawText(foreground, point);
-    }
-
-    private static void DrawTextHalo(DrawingContext dc, FormattedText halo, Point point)
-    {
-        dc.DrawText(halo, new Point(point.X - 1, point.Y));
-        dc.DrawText(halo, new Point(point.X + 1, point.Y));
-        dc.DrawText(halo, new Point(point.X, point.Y - 1));
-        dc.DrawText(halo, new Point(point.X, point.Y + 1));
-    }
+    private void DrawText(DrawingContext dc, string text, double x, double y, Color color, double size, FontWeight weight) =>
+        _texts.Get(text, color, size, weight).Draw(dc, x, y);
 
     private double DisplayDirectionVariationDeg =>
         Settings?.DirectionReferenceMode == DirectionReferenceMode.Magnetic &&
@@ -1232,7 +1179,7 @@ public sealed class TacticalScopeControl : FrameworkElement
 
         foreach (var line in lines)
         {
-            var formatted = CreateFormattedText(line.Text, line.Color, line.Size, line.Weight);
+            var formatted = _texts.Get(line.Text, line.Color, line.Size, line.Weight);
             measured.Add(new MeasuredLabelLine(line, formatted));
             width = Math.Max(width, formatted.Width);
             textHeight += formatted.Height;
@@ -1250,7 +1197,9 @@ public sealed class TacticalScopeControl : FrameworkElement
         return new MeasuredLabel(totalSize, measured);
     }
 
-    private static void DrawLabelBox(
+    private (double Opacity, Brush Background, Pen Border)? _labelBox;
+
+    private void DrawLabelBox(
         DrawingContext dc,
         IReadOnlyList<MeasuredLabelLine> lines,
         LabelPlacement placement,
@@ -1259,18 +1208,24 @@ public sealed class TacticalScopeControl : FrameworkElement
         var opacity = Math.Clamp(backgroundOpacity, 0.0, 1.0);
         if (opacity > 0.01)
         {
-            var background = new SolidColorBrush(WithScaledAlpha(168, 3, 10, 16, opacity));
-            var border = new Pen(new SolidColorBrush(WithScaledAlpha(96, 110, 180, 170, opacity)), 1);
-            dc.DrawRoundedRectangle(background, border, placement.Bounds, 3, 3);
+            if (_labelBox is not { } box || box.Opacity != opacity)
+            {
+                _labelBox = box = (opacity, CreateFrozenBrush(WithScaledAlpha(168, 3, 10, 16, opacity)),
+                    CreateFrozenPen(WithScaledAlpha(96, 110, 180, 170, opacity), 1));
+            }
+
+            dc.DrawRoundedRectangle(box.Background, box.Border, placement.Bounds, 3, 3);
         }
 
         var y = placement.Bounds.Y + LabelPaddingY;
         foreach (var line in lines)
         {
-            dc.DrawText(line.Formatted, new Point(placement.Bounds.X + LabelPaddingX, y));
+            line.Formatted.Draw(dc, placement.Bounds.X + LabelPaddingX, y);
             y += line.Formatted.Height + LabelLineGap;
         }
     }
+
+    private static readonly Pen LeaderPen = CreateFrozenPen(Color.FromArgb(110, 120, 210, 200), 0.8);
 
     private static void DrawLeaderLine(DrawingContext dc, Point symbolPoint, Rect labelRect)
     {
@@ -1283,8 +1238,7 @@ public sealed class TacticalScopeControl : FrameworkElement
             return;
         }
 
-        var pen = new Pen(new SolidColorBrush(Color.FromArgb(110, 120, 210, 200)), 0.8);
-        dc.DrawLine(pen, symbolPoint, anchor);
+        dc.DrawLine(LeaderPen, symbolPoint, anchor);
     }
 
     private static Rect ClampToViewport(Rect rect, Rect viewport)
@@ -1305,18 +1259,6 @@ public sealed class TacticalScopeControl : FrameworkElement
         }
 
         return false;
-    }
-
-    private FormattedText CreateFormattedText(string text, Color color, double size, FontWeight weight)
-    {
-        return new FormattedText(
-            text,
-            CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight,
-            new Typeface(new FontFamily("Consolas"), FontStyles.Normal, weight, FontStretches.Normal),
-            size,
-            new SolidColorBrush(color),
-            GetPixelsPerDip());
     }
 
     private double GetPixelsPerDip()
@@ -1423,8 +1365,25 @@ public sealed class TacticalScopeControl : FrameworkElement
         return new Vector();
     }
 
+    private sealed record LayerKey(
+        object Targets,
+        object? Airspaces,
+        object? AtcSectors,
+        double LatitudeDeg,
+        double LongitudeDeg,
+        double Radius,
+        Size Size,
+        int SelectedRangeNm,
+        double AirspaceOpacity,
+        bool ShowAirspaces,
+        bool ShowOnlyActive,
+        bool ShowUpcoming,
+        bool ShowAtcSectors,
+        bool ShowTrails);
+
+    private sealed record AreaLabel(Point Place, IReadOnlyList<string> Titles, string Block, Color Color, bool GivesWay);
     private sealed record LabelLine(string Text, Color Color, double Size, FontWeight Weight);
-    private sealed record MeasuredLabelLine(LabelLine Line, FormattedText Formatted);
+    private sealed record MeasuredLabelLine(LabelLine Line, ScopeText Formatted);
     private sealed record MeasuredLabel(Size Size, IReadOnlyList<MeasuredLabelLine> Lines);
     private sealed record LabelPlacement(Rect Bounds, IReadOnlyList<MeasuredLabelLine> Lines);
     private sealed record HitLabel(string TargetId, Point SymbolPoint, Point BaseTopLeft, Rect Bounds, Vector CurrentOffset);

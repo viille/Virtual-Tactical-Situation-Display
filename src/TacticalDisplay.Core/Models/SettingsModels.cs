@@ -75,7 +75,19 @@ public sealed class TacticalDisplaySettings
     public const double MaximumTrailLengthSeconds = 600;
     public double TrailLengthSeconds { get; set; } = 90;
     public double PollRateHz { get; set; } = 10;
+    /// <summary>The refresh rate of versions before 0.16.4-rc.5. Only read when no turn rate has been chosen.</summary>
     public double RenderRateFps { get; set; } = 24;
+    /// <summary>How often the desktop display is drawn in a turn; null until the user chooses.</summary>
+    public double? TurnRateHz { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double EffectiveTurnRateHz
+    {
+        get
+        {
+            var rate = TurnRateHz ?? (RenderRateFps == 24 ? 60 : RenderRateFps);
+            return double.IsFinite(rate) ? System.Math.Clamp(rate, 10, 120) : 60;
+        }
+    }
     public double StaleSeconds { get; set; } = 4;
     public double RemoveAfterSeconds { get; set; } = 12;
     public List<HotkeyBinding> Hotkeys { get; set; } = HotkeyDefaults.CreateDefaultBindings();

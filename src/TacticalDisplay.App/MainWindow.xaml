@@ -573,7 +573,7 @@
                                             <TextBlock Text="SCOPE AND MAP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="RNG + and &#x2212; change range. The four rings mark 25%, 50%, 75% and 100% of that range. N/HDG switches north-up and heading-up. MAP goes around the standard map (STD), the tactical map with controlled airspace (TAC), and no map (OFF)." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="The buttons on the left are for range and traffic, the ones on the right choose what the map shows, the ones at the top change how it looks, and the ones at the bottom open windows. The top right corner has pin, settings, help, minimize, fullscreen, and close. At the top, MAP + and &#x2212; change the brightness of the map, and LBL + and &#x2212; the background of the labels. DCLR reduces clutter. TRAIL toggles target trails. TGT + and &#x2212; resize target symbols." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="LARA shows reserved military airspace: active reservations are filled in yellow, and upcoming ones have a dashed yellow outline and a start time. ATC colors the areas and airports that have open VATSIM ATC in blue, and opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. The pin keeps the window above other windows. The square switches to fullscreen; Esc leaves it." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
+                                            <TextBlock Text="The ADIZ is always shown in red: do not enter it without a clearance. LARA shows reserved military airspace: active reservations are filled in yellow, and upcoming ones have a dashed yellow outline and a start time. ATC colors the areas and airports that have open VATSIM ATC in blue, and opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. The pin keeps the window above other windows. The square switches to fullscreen; Esc leaves it." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="TRAFFIC AND LABELS" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Click a target to cycle its affiliation. Right-click a target or label to correct its callsign or to give it a name of your own. A name such as HAWK 1-4 means that the flight is known, but not which member the aircraft is. Drag a label to move it. Middle-click a target or label to hide or show its label. LBL cycles label detail." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
@@ -582,6 +582,7 @@
 
                                             <TextBlock Text="TACTICAL LINK AND AAR" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Open TAC for TacticalLink. Sign in to VTSD Cloud, then choose CONNECT TO TACTICAL LINK to share simulator position with nearby connected VTSD users. Cloud sign-in alone does not share position; DISCONNECT stops sharing." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
+                                            <TextBlock Text="Air refueling (AAR) is experimental. It is being rebuilt for 0.17 and has not been tested with two aircraft in a live simulator." TextWrapping="Wrap" Foreground="#F0C060" Margin="0,0,0,4" />
                                             <TextBlock Text="JOIN AS TANKER makes your aircraft available to receivers when its registry profile allows it. A receiver selects an available tanker, enters an amount or chooses FULL, then requests refuel. Tankers manage requests in the queue and control the operation from the AAR controls. Availability depends on the aircraft profile and connection." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="Live fuel transfer in MSFS 2024 also requires the AAR Bridge installed in the Community2024 folder and an aircraft fuel system the bridge can read and write. Use INSTALL / UPDATE, then restart MSFS to load an updated WASM module. Dry Hookup remains available without live fuel support." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
@@ -1176,6 +1177,9 @@
                                 </Style>
                             </Button.Style>
                         </Button>
+                        <TextBlock Text="AIR REFUELING - EXPERIMENTAL" Foreground="#F0C060" FontWeight="Bold" Margin="0,6,0,2" />
+                        <TextBlock Text="Being rebuilt for 0.17 and not yet tested with two aircraft in a live simulator. Watch your fuel, and do not rely on it during a mission."
+                                   TextWrapping="Wrap" Foreground="#D9F2EC" FontSize="11" Margin="0,0,0,4" />
                         <Button Content="JOIN AS TANKER" Command="{Binding Path=Aar.ToggleTankerAvailabilityCommand}"
                                 IsEnabled="{Binding Path=Aar.CanToggleTankerMode}"
                                 ToolTip="{Binding Path=Aar.TankerJoinStatusText}" Margin="0,0,0,2">
@@ -1454,13 +1458,13 @@
                                                     IsSnapToTickEnabled="True"
                                                     Value="{Binding MapLabelBackgroundOpacityPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                     Margin="4,2,4,0" />
-                                            <TextBlock Text="{Binding DisplayRefreshRateHz, StringFormat='Desktop display refresh rate: {0:0} Hz'}"
+                                            <TextBlock Text="{Binding DisplayRefreshRateHz, StringFormat='Desktop turn smoothness: {0:0} Hz'}"
                                                        Foreground="#7CB9A9"
                                                        Margin="4,8,4,0" />
                                             <Slider Minimum="10" Maximum="120" TickFrequency="1"
                                                     IsSnapToTickEnabled="True"
-                                                    AutomationProperties.Name="Desktop display refresh rate (Hz)"
-                                                    ToolTip="Scope update target and map update limit during turns. Actual updates depend on the simulator feed and renderer."
+                                                    AutomationProperties.Name="Desktop turn smoothness (Hz)"
+                                                    ToolTip="How often the map and scope are drawn in a turn. Lower it if the simulator or the computer slows down in turns. In straight flight the display is drawn only when there is new data."
                                                     Value="{Binding DisplayRefreshRateHz, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                     Margin="4,2,4,0" />
                                             <TextBlock Text="{Binding TrailLengthText}"

@@ -1,7 +1,9 @@
 using System.Net;
 using System.Text.Json;
 using TacticalDisplay.App.Services;
+using TacticalDisplay.Core.Math;
 using TacticalDisplay.Core.Models;
+using TacticalDisplay.Core.Services;
 using Xunit;
 
 namespace TacticalDisplay.Tests;
@@ -36,6 +38,50 @@ public sealed class AirspaceDataServiceTests
         loaded = await service.LoadAsync(settings, CancellationToken.None);
         Assert.Equal(0, AirspaceBookingVisibility.CountActive(loaded, DateTimeOffset.UtcNow));
         Assert.Null(service.ReservationWarning);
+    }
+
+    [Fact]
+    public async Task AdizIsShownWithoutNetworkAndItsLineStaysInPlace()
+    {
+        var feed = new Feed { Static = "offline", Reservations = null };
+        using var service = new AirspaceDataService(new HttpClient(feed));
+        var adiz = (await service.LoadAsync(feed.Settings(), CancellationToken.None)).Where(AdizAirspace.IsAdiz).ToArray();
+        Assert.Equal(["EFD400", "EFR100"], adiz.Select(area => area.Name).Order());
+        Assert.Equal(adiz, await AirspaceDataService.LoadLocalAdizAsync());
+
+        using var stream = typeof(AirspaceDataService).Assembly.GetManifestResourceStream("TacticalDisplay.App.Data.ADIZ.geojson")!;
+        using var source = JsonDocument.Parse(stream);
+        foreach (var feature in source.RootElement.GetProperty("features").EnumerateArray())
+        {
+            var original = feature.GetProperty("geometry").GetProperty("coordinates")[0].EnumerateArray()
+                .Select(pair => new AirspaceCoordinate(pair[1].GetDouble(), pair[0].GetDouble())).ToArray();
+            var shown = Assert.Single(adiz.Single(area => area.Name == feature.GetProperty("properties").GetProperty("name").GetString()).Polygons).Exterior;
+            Assert.InRange(shown.Count, 100, 2500);
+            Assert.True(original.Max(point => DistanceNm(point, shown)) <= AirspaceDataService.AdizToleranceNm * 1.05);
+        }
+
+        static double DistanceNm(AirspaceCoordinate point, IReadOnlyList<AirspaceCoordinate> line)
+        {
+            var scale = Math.Cos(point.LatitudeDeg * Math.PI / 180) * 60;
+            var nearest = double.MaxValue;
+            for (var i = 1; i < line.Count; i++)
+            {
+                var (ax, ay) = ((line[i - 1].LongitudeDeg - point.LongitudeDeg) * scale, (line[i - 1].LatitudeDeg - point.LatitudeDeg) * 60);
+                var (bx, by) = ((line[i].LongitudeDeg - point.LongitudeDeg) * scale - ax, (line[i].LatitudeDeg - point.LatitudeDeg) * 60 - ay);
+                var length = bx * bx + by * by;
+                var along = length == 0 ? 0 : Math.Clamp(-(ax * bx + ay * by) / length, 0, 1);
+                nearest = Math.Min(nearest, double.Hypot(ax + along * bx, ay + along * by));
+            }
+
+            return nearest;
+        }
+    }
+
+    [Fact]
+    public void OutlineKeepsItsCorners()
+    {
+        AirspaceCoordinate[] square = [new(60, 25), new(60, 25.5), new(60, 26), new(60.5, 26), new(61, 26), new(61, 25), new(60.5, 25), new(60, 25)];
+        Assert.Equal([new(60, 25), new(60, 26), new(61, 26), new(61, 25), new(60, 25)], OutlineSimplifier.Simplify(square, 0.005));
     }
 
     [Fact]

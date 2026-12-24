@@ -6,16 +6,19 @@ Virtual Tactical Situation Display (VTSD) is a Windows app that shows a simple t
 
 **Simulator use only. Not for real-world aviation, air traffic control, or operational decision-making.**
 
-![Tactical Situation Display screenshot](TacticalDisplay.App.png)
+![VTSD in Demo mode with traffic, open ATC, an active training area, and the ADIZ in red](TacticalDisplay.App.png)
 
 ## Features
 
 - ownship and nearby simulator traffic
 - support for MSFS, X-Plane 12, legacy X-Plane/XPUIPC, and Demo mode
 - friend, package, support, enemy, and unknown target symbols
-- map, trails, declutter, bullseye, and active V-LARA airspace overlays
+- map, trails, declutter, bullseye, and active and upcoming V-LARA airspace reservations
+- the ADIZ, always visible
+- open VATSIM ATC with its frequencies
 - VTSD Cloud for synced collections, kneepad pages, and map features
 - optional TacticalLink for directly sharing simulator ownship state with nearby, explicitly connected VTSD users
+- experimental air-to-air refueling (AAR) between TacticalLink users in MSFS
 - kneepad for mission text, images, URL pages, and Cloud pages
 - tablet web display on the local network
 - global keyboard and gamepad hotkeys
@@ -33,7 +36,7 @@ SimConnect is bundled for Microsoft Flight Simulator. X-Plane 12 uses its local 
 
 1. Download and extract the latest VTSD release.
 2. Start `TacticalDisplay.App.exe`.
-3. Use `Demo` first to check that the display works.
+3. Use `Demo` first to check that the display works. It shows made-up traffic, an active training area, and the ADIZ.
 4. Open the settings with the gear in the top right corner.
 5. Select `MSFS`, `XPlane 12`, or `Xplane Legacy (XPUIPC)`.
 6. Click `Apply Source`.
@@ -60,7 +63,7 @@ The tablet has the same buttons in the same places, without `TAC`, `WEB`, settin
 
 **Right: what the map shows**
 - `MAP`: standard map (`STD`), tactical map with controlled airspace (`TAC`), or no map (`OFF`)
-- `LARA`: reserved military airspace from V-LARA. Active reservations are filled in yellow, and upcoming ones have a dashed yellow outline
+- `LARA`: reserved military airspace from V-LARA. Active reservations are filled in yellow, and upcoming ones have a dashed yellow outline. The ADIZ is always shown in red, also when `LARA` is off
 - `ATC`: open VATSIM ATC and its frequencies
 - `BE`: bullseye
 
@@ -120,6 +123,8 @@ If live data does not appear, check that the correct source is selected, the sim
 
 For X-Plane 12, check that the local Web API is available at `http://localhost:8086/`. For legacy X-Plane, check that XPUIPC is installed in `X-Plane\Resources\plugins`.
 
+If the picture stops, for example after the display has been off, VTSD restarts itself. If it does not, close VTSD and start it again.
+
 If the map says `Map unavailable`, install or repair Microsoft Edge WebView2 Runtime.
 
 Debug logs are written to `%APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log` when Debug is enabled in settings. Debug turns itself off after 30 minutes.
@@ -132,14 +137,19 @@ The goal is one tool for vFiAF and other groups that fly together. VTSD works al
 
 - [x] show open VATSIM sectors and their frequencies on the scope and tablet
 - [x] ship MSFS AAR Bridge 1.1.10, which no longer empties full tanks when fuel is added
-- [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway
-- [ ] test updates, recovery after crashes, the tablet, and long flights on Windows
+- [x] turn the map, compass, and traffic smoothly together, 60 times a second, on the desktop and the tablet
+- [x] keep the ADIZ visible at all times
+- [x] test updates and recovery after crashes on Windows
+- [x] keep the picture alive when Windows turns the display off
+- [ ] test a long flight and the tablet with a live simulator
 
 ### 0.17: air-to-air refueling, briefings, and an easier start
 
 In planned order:
 
+- [ ] ADIZ warning on the desktop and the tablet: a warning before you reach the ADIZ, and `ADIZ - TURN AWAY` inside it, unless you have turned on `ADIZ CLEARANCE`, which is off at every start; the Russian side of the border is marked as forbidden and always gives a warning
 - [ ] open a briefing PDF in the kneepad, on the desktop and the tablet
+- [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway; until then it is marked as experimental
 - [ ] smoother refueling for both crews: `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling
 - [ ] tanker view on the scope and tablet: the receiver's position and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAKAWAY` always in the same place
 - [ ] receiver guidance on the scope and tablet: distance, lateral and vertical offset, closure rate, and contact state
