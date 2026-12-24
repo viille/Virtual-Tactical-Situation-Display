@@ -159,7 +159,11 @@ In planned order:
 
 - [ ] groups that are joined with a code, so that shared data stays inside the group
 - [ ] shared target classifications, bullseye, marked points, and intercept assignments
-- [ ] flight overview: distance, altitude, fuel, and state of every member
+- [ ] tabs in the ATC column for other lists, with a separate choice on the desktop and the tablet:
+  - `GROUP`: your flight, package, and support with bearing, distance, altitude difference, and closure rate; click a row to find the aircraft on the map
+  - `THREAT`: enemy and unknown targets from the nearest, with bearing, distance, altitude, aspect, and closure rate
+  - `AREA`: active and upcoming V-LARA reservations nearby, with altitudes and time left
+- [ ] flight overview: fuel and state of every member in the `GROUP` list
 - [ ] training area monitor: pick your reserved V-LARA area to see the time and distance to its edge and the time left on the reservation, with a warning before you leave it sideways or vertically
 - [ ] grouping of close targets into one symbol with count and altitude
 - [ ] picture call: the situation as one line to read on the radio or hear as speech
