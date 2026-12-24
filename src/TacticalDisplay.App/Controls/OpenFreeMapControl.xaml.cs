@@ -222,6 +222,7 @@ public partial class OpenFreeMapControl : UserControl
             settings.SelectedRangeNm,
             headingUp ? ownship.HeadingDeg : 0.0,
             settings.EffectiveTurnRateHz,
+            Stopwatch.GetElapsedTime(0).TotalMilliseconds,
             MapboxDefaults.ResolveAccessToken(),
             MapboxDefaults.ResolveDisplayStyleUrl(settings.ShowControlledAirspaceLayer));
 
@@ -602,11 +603,7 @@ public partial class OpenFreeMapControl : UserControl
 
             const bearingDelta = (a, b) => Math.abs((((a - b) % 360 + 540) % 360) - 180);
 
-            const applyLatestMapState = () => {
-              const state = pendingState;
-              pendingState = null;
-              if (!state) return;
-
+            const applyMapState = state => {
               lastMapUpdateAt = performance.now();
               if (!ensureMap(state)) {
                 lastAppliedBearingDeg = null;
@@ -634,9 +631,38 @@ public partial class OpenFreeMapControl : UserControl
               reportShownBearing();
             };
 
+            // VTSD sends headings about 24 times a second and not quite evenly. The page shows them a moment later,
+            // so that it can fill in the bearing of each of its own, even frames.
+            const playbackDelayMs = 75;
+            let samples = [];
+            let clockOffsetMs = null;
+
+            const addSample = state => {
+              const now = performance.now();
+              const offset = now - state.sentAtMs;
+              // The quickest message tells best how the two clocks compare.
+              clockOffsetMs = clockOffsetMs === null || Math.abs(offset - clockOffsetMs) > 1000
+                ? offset
+                : Math.min(clockOffsetMs + 0.05, offset);
+              samples.push({ at: state.sentAtMs, bearingDeg: state.bearingDeg });
+              while (samples.length > 2 && samples[1].at + clockOffsetMs < now - playbackDelayMs) samples.shift();
+              if (samples.length > 60) samples.shift();
+            };
+
+            const bearingAt = now => {
+              const time = now - playbackDelayMs - clockOffsetMs;
+              const next = samples.findIndex(sample => sample.at > time);
+              if (next < 0) return samples[samples.length - 1].bearingDeg;
+              const to = samples[next];
+              const from = samples[next - 1] ?? to;
+              const share = to.at - from.at > 250 || to === from ? 1 : (time - from.at) / (to.at - from.at);
+              const turn = ((to.bearingDeg - from.bearingDeg) % 360 + 540) % 360 - 180;
+              return from.bearingDeg + turn * share;
+            };
+
             // Mapbox keeps native render resources alive while jumpTo calls are queued. The map is therefore moved
-            // at most once per frame of the screen, always to the newest state, and only when the change can be seen:
-            // in a turn, or when the aircraft has flown at least a pixel. On long ranges that is once or twice a second.
+            // at most once per frame of the screen, and only when the change can be seen: in a turn, or when
+            // the aircraft has flown at least a pixel. On long ranges that is once or twice a second.
             const isMoving = state => lastAppliedBearingDeg === null || !map ||
               bearingDelta(state.bearingDeg, lastAppliedBearingDeg) >= bearingUpdateThresholdDeg ||
               Math.abs(calculateZoom(state) - map.getZoom()) >= zoomUpdateThreshold ||
@@ -654,15 +680,20 @@ public partial class OpenFreeMapControl : UserControl
               frameRequest = null;
               hiddenTimer = null;
               if (!pendingState) return;
-              const elapsed = performance.now() - lastMapUpdateAt;
-              // Leave room for frames that come a little early.
-              const interval = isMoving(pendingState) ? 650 / pendingState.turnRefreshRateHz : steadyMapUpdateIntervalMs;
-              if (elapsed >= interval) applyLatestMapState();
-              else if (isMoving(pendingState)) requestMapFrame();
+              const now = performance.now();
+              const state = { ...pendingState, bearingDeg: bearingAt(now) };
+              // Whole frames, and at least about this many of them a second on any screen.
+              const interval = isMoving(state) ? 800 / state.turnRefreshRateHz - 0.3 : steadyMapUpdateIntervalMs;
+              if (now - lastMapUpdateAt >= interval) {
+                applyMapState(state);
+                if (lastAppliedBearingDeg === null) return;
+              }
+              if (isMoving(pendingState)) requestMapFrame();
             };
 
             window.updateTacticalMap = state => {
               pendingState = state;
+              addSample(state);
               // VTSD sends the next state only after this, so that they do not pile up when the page is busy.
               window.chrome?.webview?.postMessage('map-state-received');
               requestMapFrame();
@@ -718,6 +749,7 @@ public partial class OpenFreeMapControl : UserControl
         double SelectedRangeNm,
         double BearingDeg,
         double TurnRefreshRateHz,
+        double SentAtMs,
         string MapboxAccessToken,
         string MapboxStyleUrl);
 }

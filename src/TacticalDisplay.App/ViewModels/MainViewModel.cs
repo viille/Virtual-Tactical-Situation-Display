@@ -2544,12 +2544,15 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private double GetShownHeading(OwnshipState ownship) =>
         _headingSmoother.GetHeading(ownship.HeadingDeg, ownship.Timestamp, ownship.SessionGeneration, DateTimeOffset.UtcNow);
 
-    /// <summary>A turn is drawn on the frames of the monitor. At other times the slower timer is enough.</summary>
+    /// <summary>
+    /// Without the map, a turn is drawn on the frames of the monitor. The map fills in the frames of a turn itself and the scope
+    /// follows it, so then, and in straight flight, the slower timer is enough.
+    /// </summary>
     private void FollowTurn(double heading)
     {
         if (_picture is { } shown && Math.Abs(GeoMath.SignedRelativeBearingDeg(shown.Ownship.HeadingDeg, heading)) >= VisibleHeadingChangeDeg)
             _headingMovedAt = Stopwatch.GetTimestamp();
-        DrawTurnFrames(Settings.OrientationMode == ScopeOrientationMode.HeadingUp && _headingMovedAt != 0 &&
+        DrawTurnFrames(Settings is { OrientationMode: ScopeOrientationMode.HeadingUp, ShowMapLayer: false } && _headingMovedAt != 0 &&
             Stopwatch.GetElapsedTime(_headingMovedAt) < TurnEndDelay);
     }
 
