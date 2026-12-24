@@ -2,7 +2,7 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
-## 0.16.4 (Unreleased)
+## 0.16.4 - 2026-12-24
 All changes since 0.16.2, the previous final version. The release candidate sections below have the details.
 - Display: turn the map, compass, and scope together at 60 Hz (`TurnRateHz` replaces `RenderRateFps`), and draw less for each frame (`ScopeTextCache`, `TrailThinner`, `OutlineSimplifier`).
 - Airspace: always draw the ADIZ, show V-LARA bookings up to three hours ahead, and keep bookings through feed outages.
