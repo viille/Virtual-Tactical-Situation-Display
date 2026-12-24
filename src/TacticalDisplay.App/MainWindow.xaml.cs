@@ -53,6 +53,7 @@ public partial class MainWindow : Window
     private int _updateCheckStarted;
     private bool _isClosing;
     private bool _shutdownCompleted;
+    private RenderThreadMonitor? _renderThreadMonitor;
     private bool _isFullscreen;
     private Rect? _windowedBounds;
     private bool _kneepadWebViewsInitializing;
@@ -145,8 +146,12 @@ public partial class MainWindow : Window
         _viewModel.SetWebDisplayStatus("Web: off");
     }
 
+    /// <summary>The user or an update is closing the app, so it must not be started again.</summary>
+    internal bool IsClosing => _isClosing || _shutdownCompleted;
+
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        _renderThreadMonitor = new RenderThreadMonitor(this);
         _hotkeyService.Start(_viewModel.Settings.Hotkeys);
         await LoadCloudOverlaysAsync();
         _ = RefreshCloudOverlaysAfterStartupAsync();
@@ -1202,7 +1207,7 @@ public partial class MainWindow : Window
 
     private async Task CompleteShutdownAsync()
     {
-        ExitProcessAfter(ShutdownLimit);
+        App.EndProcessAfter(ShutdownLimit, exitCode: 0);
         await RunShutdownStepsAsync();
         _shutdownCompleted = true;
         Closing -= OnClosingAsync;
@@ -1223,6 +1228,7 @@ public partial class MainWindow : Window
     {
         await RunShutdownStepAsync("window", () =>
         {
+            _renderThreadMonitor?.Dispose();
             StoreWindowSize();
             return Task.CompletedTask;
         }, TimeSpan.FromSeconds(1));
@@ -1254,25 +1260,9 @@ public partial class MainWindow : Window
         catch (Exception ex) { DataSourceDebugLog.Important("App", $"Shutdown step failed; continuing | step={name} error={ex}"); }
     }
 
-    /// <summary>Last resort for a blocked UI thread. An invisible process would hold the web port and the executable.</summary>
-    private static void ExitProcessAfter(TimeSpan limit)
-    {
-        var thread = new Thread(() =>
-        {
-            Thread.Sleep(limit);
-            DataSourceDebugLog.Important("App", "Shutdown did not finish in time; ending the process");
-            Environment.Exit(0);
-        })
-        {
-            IsBackground = true,
-            Name = "Shutdown limit"
-        };
-        thread.Start();
-    }
-
     private async Task ShutdownForUpdateAsync(UpdateProgressWindow progressWindow)
     {
-        ExitProcessAfter(UpdateShutdownLimit);
+        App.EndProcessAfter(UpdateShutdownLimit, exitCode: 0);
         _isClosing = true;
         _viewModel.SuppressModalDialogs = true;
         try

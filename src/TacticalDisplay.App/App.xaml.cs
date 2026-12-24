@@ -11,6 +11,8 @@ public partial class App : Application
 {
     /// <summary>Tells the watchdog that the app crashed and may be started again (CrashRestartPolicy.FatalErrorExitCode).</summary>
     private const int FatalErrorExitCode = 70;
+    private static readonly TimeSpan FatalErrorExitLimit = TimeSpan.FromSeconds(5);
+    private static bool _isEndingAfterError;
     private MainWindow? _mainWindow;
     private readonly CancellationTokenSource _cloudStartupCancellation = new();
 
@@ -63,9 +65,32 @@ public partial class App : Application
 
     private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        DataSourceDebugLog.Crash("App.Dispatcher", "Unhandled UI exception", e.Exception);
         e.Handled = true;
-        Current.Shutdown(FatalErrorExitCode);
+        // Closing the windows of a broken app raises the same error again for each of them.
+        if (_isEndingAfterError) return;
+        _isEndingAfterError = true;
+        DataSourceDebugLog.Crash("App.Dispatcher", "Unhandled UI exception", e.Exception);
+
+        // The watchdog starts the app again, unless the user was closing it anyway.
+        var exitCode = (Current as App)?._mainWindow?.IsClosing == true ? 0 : FatalErrorExitCode;
+        EndProcessAfter(FatalErrorExitLimit, exitCode);
+        Current.Shutdown(exitCode);
+    }
+
+    /// <summary>Last resort for a blocked UI thread. An invisible process would hold the web port and the executable.</summary>
+    internal static void EndProcessAfter(TimeSpan limit, int exitCode)
+    {
+        var thread = new Thread(() =>
+        {
+            Thread.Sleep(limit);
+            DataSourceDebugLog.Important("App", $"Shutdown did not finish in time; ending the process | exitCode={exitCode}");
+            Environment.Exit(exitCode);
+        })
+        {
+            IsBackground = true,
+            Name = "Shutdown limit"
+        };
+        thread.Start();
     }
 
     private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
