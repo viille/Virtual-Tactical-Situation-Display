@@ -16,8 +16,9 @@
 - Recalculate the picture only for new data or ten times a second, and draw the scope once per step instead of twice.
 - Thin the target trails to about two pixels a point (`TrailThinner`). Drawing them took most of a processor core in turns with 60 targets.
 - Project the areas, ATC sectors, and trails once for each new picture, and only rotate the ready drawings in turns. Keep texts (`ScopeTextCache`), pens, and range rings until they change. The app takes about a third less processor time in turns.
-- Detect a dead WPF render thread (`UCEERR_RENDERTHREADFAILURE`) with `RenderThreadMonitor`: after display changes and every 30 seconds. Turning the display off and on killed the thread on a test computer, also without the map, and the last picture stayed on the screen while the app ran on. The app ends with the fatal exit code and the watchdog restarts it.
+- Keep the picture alive when Windows turns the display off (`RenderThreadMonitor`). On a test computer this killed the WPF render thread (`UCEERR_RENDERTHREADFAILURE`), also without the map, and the last picture stayed on the screen while the app ran on. WPF now draws without the graphics card while the display is off, and the map and scope rest. A check after display changes and every 30 seconds finds a thread that died anyway. The app then ends with the fatal exit code and the watchdog restarts it.
 - End a crashed app in five seconds with the fatal exit code. The shutdown could hang after a crash, and the time limit then ended the process with exit code 0, so the watchdog did not restart it.
+- Fix an error when Demo stops exactly between two updates, which skipped the rest of the shutdown step.
 - Demo: fly everything in circles (`DemoScenario`) near EFHK, a TSA, and the ADIZ. Demo makes the nearest TSA active and opens EFHK, unless it is really open on VATSIM. Both disappear when a simulator is selected.
 
 ## 0.16.4-rc.4 - 2026-12-24

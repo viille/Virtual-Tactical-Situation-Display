@@ -151,7 +151,12 @@ public partial class MainWindow : Window
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        _renderThreadMonitor = new RenderThreadMonitor(this);
+        _renderThreadMonitor = new RenderThreadMonitor(this, displayOn =>
+        {
+            // Nobody sees the picture while the display is off, and drawing it without the graphics card is slow.
+            MapControl.SetPaused(!displayOn);
+            ScopeControl.Visibility = displayOn ? Visibility.Visible : Visibility.Hidden;
+        });
         _hotkeyService.Start(_viewModel.Settings.Hotkeys);
         await LoadCloudOverlaysAsync();
         _ = RefreshCloudOverlaysAfterStartupAsync();

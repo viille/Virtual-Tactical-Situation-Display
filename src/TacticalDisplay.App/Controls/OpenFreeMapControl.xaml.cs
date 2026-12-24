@@ -37,6 +37,7 @@ public partial class OpenFreeMapControl : UserControl
     private DateTimeOffset _mapHeartbeatWatchStartedAt;
     private DateTimeOffset _lastMapHeartbeatAt;
     private bool _mapShouldRender;
+    private bool _paused;
     private bool _recreateBrowserPending;
     private static readonly TimeSpan MapRecoveryInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan BrowserStartTimeout = TimeSpan.FromSeconds(60);
@@ -90,6 +91,13 @@ public partial class OpenFreeMapControl : UserControl
     }
 
     public void RefreshMapState() => UpdateMapState();
+
+    /// <summary>Hides the map without touching the setting, for the time that the display is off.</summary>
+    internal void SetPaused(bool paused)
+    {
+        _paused = paused;
+        UpdateMapState();
+    }
 
     private static void OnMapStateChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -204,7 +212,7 @@ public partial class OpenFreeMapControl : UserControl
 
         var settings = Settings;
         var picture = Picture;
-        var showMap = settings?.ShowMapLayer == true && picture is not null;
+        var showMap = !_paused && settings?.ShowMapLayer == true && picture is not null;
         _mapShouldRender = showMap;
         Opacity = showMap ? Math.Clamp(settings!.MapOpacity, 0.0, 1.0) : 0.0;
         Visibility = showMap ? Visibility.Visible : Visibility.Collapsed;
