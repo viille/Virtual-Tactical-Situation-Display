@@ -683,7 +683,7 @@ public partial class OpenFreeMapControl : UserControl
 
     private static string ResolveWebViewUserDataFolder()
     {
-        return AppDataPaths.WebViewUserDataDirectory;
+        return AppDataPaths.MapWebViewUserDataDirectory;
     }
 
     private static void ShowWebViewRuntimeMissingDialog()

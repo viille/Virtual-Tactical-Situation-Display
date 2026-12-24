@@ -731,12 +731,16 @@ public partial class MainWindow : Window
             while (_kneepadRefreshPending && !_isClosing)
             {
                 _kneepadRefreshPending = false;
-                await RefreshSelectedKneepadWebViewAsync();
+                try
+                {
+                    await RefreshSelectedKneepadWebViewAsync();
+                }
+                catch (Exception ex)
+                {
+                    // Keep looping: a change that arrived during the failed attempt still needs its own.
+                    DataSourceDebugLog.Warn("App", $"Kneepad WebView2 refresh failed | {ex.Message}");
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            DataSourceDebugLog.Warn("App", $"Kneepad WebView2 refresh failed | {ex.Message}");
         }
         finally
         {

@@ -5,6 +5,7 @@
 ## 0.16.4 - 2026-12-24
 - Mark air refueling (AAR) as experimental in the TacticalLink panel and the help. Its live test with two aircraft moves to 0.17.
 - Updater: check that the new file is a complete x64 program before replacing the installed one (`UpdateInstallation.IsCompleteProgram`). Windows answered a damaged file with an error window, and the previous version came back only after someone closed it.
+- Give the map its own WebView2 folder (`WebView2-map`). Recent runtimes refuse to open the windowed kneepad pages in the browser of the composited map (`0x8007139F`), so web pages in the kneepad stayed empty. Handle a kneepad change that arrives during a failed attempt.
 
 ## 0.16.4-rc.4 - 2026-12-24
 - Explain every button on the main display with a tooltip, and start the help with the target symbols and colors.
