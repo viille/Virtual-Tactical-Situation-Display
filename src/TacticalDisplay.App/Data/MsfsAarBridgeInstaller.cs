@@ -75,13 +75,9 @@ public sealed class MsfsAarBridgeInstaller
     public const string PackageName = "vtsd-aar-bridge";
     public const string BundledArchiveResourceName = "TacticalDisplay.App.Resources.MSFS.vtsd-aar-bridge.zip";
     private const string ModuleRelativePath = "modules/vtsd_aar_bridge.wasm";
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public AarBridgePackageInfo? InspectInstalled(string community2024Folder)
         => InspectInstallation(community2024Folder).Package;
-
-    public AarBridgeInstallationState GetInstallationState(string community2024Folder)
-        => InspectInstallation(community2024Folder).State;
 
     public AarBridgeInstallationInfo InspectInstallation(string community2024Folder)
     {

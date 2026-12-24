@@ -12,7 +12,6 @@ using TacticalDisplay.App.TacticalLink;
 using TacticalDisplay.Core.Models;
 using TacticalDisplay.Core.Services;
 using TacticalLink.Server;
-using TacticalLink.Server.Aar;
 using TacticalLink.Server.Callsigns;
 using TacticalLink.Server.Modules;
 using Xunit;

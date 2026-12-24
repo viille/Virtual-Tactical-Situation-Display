@@ -9,7 +9,6 @@ public sealed class TrafficRepository
     private const double StationarySpeedThresholdKt = 3;
     private const double MeaningfulMovementThresholdNm = 0.003;
     private static readonly TimeSpan RelativeRangeHistoryWindow = TimeSpan.FromSeconds(4);
-    private static readonly TimeSpan MinimumPositionClosureWindow = TimeSpan.FromSeconds(1.5);
     private static readonly TimeSpan MaximumPositionClosureGap = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan MaximumOwnshipInterpolationGap = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan MaximumRetainedDisplayGeometryAge = TimeSpan.FromSeconds(2);
@@ -20,7 +19,6 @@ public sealed class TrafficRepository
     private const double MaximumRangeSampleWeight = 2.0;
     private readonly Dictionary<string, TrackedContact> _contacts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SuppressedContact> _suppressedContacts = new(StringComparer.OrdinalIgnoreCase);
-    private OwnshipState? _previousOwnship;
     private OwnshipState? _ownship;
     private readonly List<OwnshipState> _ownshipHistory = [];
     // A short gap between snapshots is normal and must not make every contact look old.
@@ -40,7 +38,6 @@ public sealed class TrafficRepository
     {
         var ownshipSessionChanged = _ownship is not null &&
             _ownship.SessionGeneration != snapshot.Ownship.SessionGeneration;
-        _previousOwnship = ownshipSessionChanged ? null : _ownship;
         if (ownshipSessionChanged)
         {
             _ownshipHistory.Clear();
@@ -161,7 +158,7 @@ public sealed class TrafficRepository
 
         foreach (var contact in _contacts.Values)
         {
-            var computed = engine.Compute(_previousOwnship, _ownship, contact, settings);
+            var computed = engine.Compute(contact, settings);
             if (computed is null)
             {
                 continue;
@@ -195,8 +192,6 @@ public sealed class TrafficRepository
     }
 
     public int Count => _contacts.Count;
-
-    public void RemoveContact(string id) => _contacts.Remove(id);
 
     public void RemoveTacticalLinkContacts()
     {
@@ -315,7 +310,6 @@ public sealed class TrafficRepository
         }
 
         public TrafficContactState Current { get; private set; }
-        public OwnshipState? AlignedOwnshipForCurrent => _alignedOwnship;
         public OwnshipState? DisplayOwnshipForCurrent { get; private set; }
         public TrafficContactState? DisplayContactForCurrent { get; private set; }
         public string? LastKnownCallsign { get; private set; }
@@ -486,7 +480,7 @@ public sealed class TrafficRepository
             ClosureSource = "unavailable";
         }
 
-        public double? EstimateClosureKt(OwnshipState? previousOwnship, OwnshipState ownship, double bearingFromOwnshipToTargetDeg)
+        public double? EstimateClosureKt()
         {
             var previousSource = ClosureSource;
             PositionClosureKt = null;

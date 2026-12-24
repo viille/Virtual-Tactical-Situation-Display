@@ -2,10 +2,8 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Text.Json;
 using Microsoft.Win32;
 using System.Windows;
-using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using TacticalDisplay.App.Commands;
@@ -864,12 +862,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     [
         "TRUE",
         "MAG"
-    ];
-    public ObservableCollection<string> AvailableKneepadContentModes { get; } =
-    [
-        "Mission",
-        "Image",
-        "Url"
     ];
     public ObservableCollection<CloudKneepadPageViewModel> CloudKneepadPages { get; } = [];
 
@@ -2233,7 +2225,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _latestOwnship = snapshot.Ownship;
         if (DataSourceModes.IsMsfs(Settings.DataSourceMode))
         {
-            LogMsfsClosureDiagnostics(snapshot);
+            LogMsfsClosureDiagnostics();
         }
         TrafficText = $"{_repository.Count} contacts";
         _refreshCounter++;
@@ -2505,7 +2497,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _ = _tacticalLink.PublishTelemetryAsync(ownship, _runCts.Token);
     }
 
-    private void LogMsfsClosureDiagnostics(TrafficSnapshot snapshot)
+    private void LogMsfsClosureDiagnostics()
     {
         // The picture is calculated only for the log.
         if (!DataSourceDebugLog.IsEnabled) return;

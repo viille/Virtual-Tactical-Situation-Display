@@ -1,6 +1,5 @@
 using TacticalDisplay.App.Data;
 using TacticalDisplay.App.TacticalLink;
-using TacticalDisplay.Core.Models;
 using Xunit;
 
 namespace TacticalDisplay.Tests;

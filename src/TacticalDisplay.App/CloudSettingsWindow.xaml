@@ -9,7 +9,6 @@
         <SolidColorBrush x:Key="CloudPanelAltBrush" Color="#13262E" />
         <SolidColorBrush x:Key="CloudTextBrush" Color="#D9F2EC" />
         <SolidColorBrush x:Key="CloudMutedTextBrush" Color="#A9C5BE" />
-        <SolidColorBrush x:Key="CloudAccentBrush" Color="#9AFAD7" />
         <SolidColorBrush x:Key="CloudBorderBrush" Color="#6F8792" />
         <Style TargetType="Button">
             <Setter Property="Foreground" Value="#071317" />
