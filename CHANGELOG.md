@@ -12,9 +12,10 @@
 - Compress `/api/snapshot` with gzip when the browser accepts it.
 - Tablet: turn the map on every frame of a turn together with the scope. Only the scope was animated, and the map turned twice a second.
 - Move the desktop map in straight flight whenever the aircraft has flown a pixel instead of twice a second.
-- Draw turns 60 times a second. The map page interpolates the timed headings on its own frames (about 0.25 s behind the simulator in all), and the scope follows the bearing that the map shows. Without the map, `FramePacer` draws the turn on whole monitor frames. The `RenderRateFps` setting is replaced by `TurnRateHz`; a changed value is kept.
+- Draw turns 60 times a second. The map page interpolates the timed headings on its own frames (about 0.25 s behind the simulator in all), and the scope follows the bearing that the map shows. Without the map, the render timer draws the turn at this rate. The `RenderRateFps` setting is replaced by `TurnRateHz`; a changed value is kept.
 - Recalculate the picture only for new data or ten times a second, and draw the scope once per step instead of twice.
 - Thin the target trails to about two pixels a point (`TrailThinner`). Drawing them took most of a processor core in turns with 60 targets.
+- Project the areas, ATC sectors, and trails once for each new picture, and only rotate the ready drawings in turns. Keep texts (`ScopeTextCache`), pens, and range rings until they change. The app takes about a third less processor time in turns.
 
 ## 0.16.4-rc.4 - 2026-12-24
 - Explain every button on the main display with a tooltip, and start the help with the target symbols and colors.

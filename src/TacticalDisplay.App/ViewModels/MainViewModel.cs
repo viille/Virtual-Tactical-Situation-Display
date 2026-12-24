@@ -51,11 +51,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private static readonly TimeSpan TurnEndDelay = TimeSpan.FromMilliseconds(500);
     private const double VisibleHeadingChangeDeg = 0.02;
     private readonly HeadingSmoother _headingSmoother = new();
-    private readonly FramePacer _framePacer = new();
     private bool _hasNewData;
     private long _calculatedAt;
     private long _headingMovedAt;
-    private bool _drawsTurnFrames;
+    private static readonly TimeSpan SteadyFrameInterval = TimeSpan.FromMilliseconds(1000.0 / 24);
     private readonly DispatcherTimer _airspaceTimer;
     private static readonly TimeSpan AtcRefreshInterval = TimeSpan.FromSeconds(60);
     private readonly VatsimAtcService _atcService = new();
@@ -215,7 +214,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             CreateAirspaceRegionOptions());
 
         // At a lower priority, frames come unevenly and a turn looks jerky.
-        _renderTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(1000.0 / 24) };
+        _renderTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = SteadyFrameInterval };
         _renderTimer.Tick += (_, _) =>
         {
             RefreshFrame();
@@ -1097,7 +1096,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         try
         {
             _renderTimer.Stop();
-            DrawTurnFrames(false);
             _tacticalTelemetryTimer.Stop();
             _airspaceTimer.Stop();
             _atcTimer.Stop();
@@ -2545,28 +2543,19 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _headingSmoother.GetHeading(ownship.HeadingDeg, ownship.Timestamp, ownship.SessionGeneration, DateTimeOffset.UtcNow);
 
     /// <summary>
-    /// Without the map, a turn is drawn on the frames of the monitor. The map fills in the frames of a turn itself and the scope
-    /// follows it, so then, and in straight flight, the slower timer is enough.
+    /// Without the map, the timer draws the frames of a turn. The map fills in the frames of a turn itself and the scope follows it,
+    /// so then, and in straight flight, a slower pace is enough. CompositionTarget.Rendering is no use for this:
+    /// on some computers it comes only 25 times a second.
     /// </summary>
     private void FollowTurn(double heading)
     {
         if (_picture is { } shown && Math.Abs(GeoMath.SignedRelativeBearingDeg(shown.Ownship.HeadingDeg, heading)) >= VisibleHeadingChangeDeg)
             _headingMovedAt = Stopwatch.GetTimestamp();
-        DrawTurnFrames(Settings is { OrientationMode: ScopeOrientationMode.HeadingUp, ShowMapLayer: false } && _headingMovedAt != 0 &&
-            Stopwatch.GetElapsedTime(_headingMovedAt) < TurnEndDelay);
-    }
-
-    private void DrawTurnFrames(bool draw)
-    {
-        if (draw == _drawsTurnFrames) return;
-        _drawsTurnFrames = draw;
-        if (draw) CompositionTarget.Rendering += OnMonitorFrame;
-        else CompositionTarget.Rendering -= OnMonitorFrame;
-    }
-
-    private void OnMonitorFrame(object? sender, EventArgs e)
-    {
-        if (e is RenderingEventArgs frame && _framePacer.ShouldDraw(frame.RenderingTime, Settings.EffectiveTurnRateHz)) RefreshFrame();
+        var drawsTurn = Settings is { OrientationMode: ScopeOrientationMode.HeadingUp, ShowMapLayer: false } && _headingMovedAt != 0 &&
+            Stopwatch.GetElapsedTime(_headingMovedAt) < TurnEndDelay;
+        // The timer comes at most once in 15.6 ms and always a little late.
+        var interval = drawsTurn ? TimeSpan.FromMilliseconds(900 / Settings.EffectiveTurnRateHz) : SteadyFrameInterval;
+        if (_renderTimer.Interval != interval) _renderTimer.Interval = interval;
     }
 
     private void RefreshPicture()
