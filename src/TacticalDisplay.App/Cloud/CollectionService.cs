@@ -16,6 +16,12 @@ public sealed class CollectionService
         {
             var result = (await _client.ListCollectionsAsync(ct).ConfigureAwait(false)).Collections;
             await _cache.SaveCollectionsAsync(result).ConfigureAwait(false);
+            // Removed here and not only when syncing, because automatic sync can be off.
+            foreach (var collection in result.Where(x => !x.AllowOfflineCache && x.CachedVersion is not null))
+            {
+                await _cache.RemoveCollectionAsync(collection.Slug).ConfigureAwait(false);
+                collection.CachedVersion = null; collection.LastSyncedAt = null;
+            }
             await _telemetry.TrackAsync("collections_fetched", new Dictionary<string, object?> { ["count"] = result.Count }, ct).ConfigureAwait(false);
             return result;
         }
@@ -27,7 +33,7 @@ public sealed class CollectionService
         {
             var pages = await _kneepads.FetchAsync(collection.Slug, ct).ConfigureAwait(false);
             var features = await _mapFeatures.FetchAsync(collection.Slug, ct).ConfigureAwait(false);
-            await _content.StoreAuthorizedContentAsync(collection, pages, features, collection.CacheOffline).ConfigureAwait(false);
+            await _content.StoreAuthorizedContentAsync(collection, pages, features, collection.KeepsOfflineCopy).ConfigureAwait(false);
             await _telemetry.TrackAsync("collection_synced", ct: ct).ConfigureAwait(false);
         }
         catch (CloudApiException ex)

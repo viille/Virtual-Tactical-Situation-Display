@@ -21,11 +21,15 @@ public sealed class Collection : INotifyPropertyChanged
     public bool Unlocked { get; set; }
     public string? OwnerName { get; set; }
     public string? OrganizationName { get; set; }
+    /// <summary>The owner of the collection decides this in the dashboard.</summary>
+    public bool AllowOfflineCache { get; set; } = true;
     public DateTimeOffset? LastSyncedAt { get; set; }
     public string? CachedVersion { get; set; }
     [JsonIgnore] public bool ShowKneepadPages { get => _showKneepadPages; set => SetField(ref _showKneepadPages, value); }
     [JsonIgnore] public bool ShowMapFeaturesOnRadar { get => _showMapFeaturesOnRadar; set => SetField(ref _showMapFeaturesOnRadar, value); }
     [JsonIgnore] public bool CacheOffline { get => _cacheOffline; set => SetField(ref _cacheOffline, value); }
+    /// <summary>The user wants a copy on this computer and the owner allows it.</summary>
+    [JsonIgnore] public bool KeepsOfflineCopy => CacheOffline && AllowOfflineCache;
     [JsonIgnore] public bool IsActive { get => _isActive; set => SetField(ref _isActive, value); }
     [JsonIgnore] public bool UpdateAvailable => !string.Equals(CurrentVersion, CachedVersion, StringComparison.Ordinal);
     [JsonIgnore]

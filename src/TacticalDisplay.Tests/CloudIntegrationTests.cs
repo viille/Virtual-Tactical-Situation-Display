@@ -263,6 +263,39 @@ public sealed class CloudIntegrationTests
     }
 
     [Fact]
+    public async Task OwnerCanForbidOfflineCopies()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "vtsd-offline-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var allowed = "";
+            var client = CreateClient(request => request.RequestUri!.AbsolutePath switch
+            {
+                var path when path.EndsWith("/pages", StringComparison.Ordinal) => Json(HttpStatusCode.OK, "{\"pages\":[]}"),
+                var path when path.EndsWith("/map-features", StringComparison.Ordinal) => Json(HttpStatusCode.OK, "{\"mapFeatures\":[]}"),
+                _ => Json(HttpStatusCode.OK, $"{{\"collections\":[{{\"slug\":\"demo\",\"currentVersion\":\"1\"{allowed}}}]}}")
+            });
+            var cache = new LocalCollectionCache(root); var content = new CloudContentStore(cache);
+            var service = new CollectionService(client, new KneepadSyncService(client), new MapFeatureSyncService(client), cache, content, new RecordingTelemetry());
+
+            // A service that does not send the setting allows copies, as before.
+            await service.SyncAllAsync(await service.FetchAsync(CancellationToken.None), CancellationToken.None);
+            Assert.True(Directory.Exists(Path.Combine(root, "demo")));
+
+            allowed = ",\"allowOfflineCache\":false";
+            var collection = Assert.Single(await service.FetchAsync(CancellationToken.None));
+            Assert.False(Directory.Exists(Path.Combine(root, "demo")));
+            Assert.True(collection.CacheOffline, "the user's own choice stays for when the owner allows copies again");
+
+            await service.SyncAsync(collection, CancellationToken.None);
+            Assert.True(content.HasContent("demo"));
+            Assert.False(Directory.Exists(Path.Combine(root, "demo")));
+            Assert.Empty(await cache.GetCachedCollectionsAsync());
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task FailureToWriteTheCacheIsShownInsteadOfThrown()
     {
         var root = Path.Combine(Path.GetTempPath(), "vtsd-disk-test-" + Guid.NewGuid().ToString("N"));

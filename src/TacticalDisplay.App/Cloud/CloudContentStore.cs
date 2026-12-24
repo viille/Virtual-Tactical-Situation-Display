@@ -66,7 +66,7 @@ public sealed class CloudContentStore
     /// </summary>
     public bool NeedsSync(Collection collection)
     {
-        if (collection.CacheOffline) return collection.UpdateAvailable;
+        if (collection.KeepsOfflineCopy) return collection.UpdateAvailable;
         if (!collection.ShowKneepadPages && !collection.ShowMapFeaturesOnRadar) return false;
         lock (_gate) return !_versions.TryGetValue(collection.Slug, out var version) || !string.Equals(version, collection.CurrentVersion, StringComparison.Ordinal);
     }

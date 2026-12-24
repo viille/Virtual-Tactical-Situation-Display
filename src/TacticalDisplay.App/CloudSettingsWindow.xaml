@@ -115,7 +115,29 @@
                     <DataGridCheckBoxColumn Header="Update" Binding="{Binding UpdateAvailable, Mode=OneWay}" IsReadOnly="True" Width="SizeToHeader"/>
                     <DataGridCheckBoxColumn Header="Kneepad" Binding="{Binding ShowKneepadPages, Mode=TwoWay}" Width="SizeToHeader"/>
                     <DataGridCheckBoxColumn Header="Radar" Binding="{Binding ShowMapFeaturesOnRadar, Mode=TwoWay}" Width="SizeToHeader"/>
-                    <DataGridCheckBoxColumn Header="Offline" Binding="{Binding CacheOffline, Mode=TwoWay}" Width="SizeToHeader"/>
+                    <DataGridTemplateColumn Header="Offline" Width="SizeToHeader">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <CheckBox x:Name="OfflineChoice"
+                                              IsChecked="{Binding CacheOffline, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              ToolTip="Keep a copy on this computer"
+                                              HorizontalAlignment="Center" />
+                                    <TextBlock x:Name="OfflineForbidden"
+                                               Text="No"
+                                               ToolTip="The owner does not allow offline copies of this collection"
+                                               HorizontalAlignment="Center"
+                                               Visibility="Collapsed" />
+                                </Grid>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding AllowOfflineCache}" Value="False">
+                                        <Setter TargetName="OfflineChoice" Property="Visibility" Value="Collapsed" />
+                                        <Setter TargetName="OfflineForbidden" Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                 </DataGrid.Columns>
             </DataGrid>
             <StackPanel Grid.Row="1" Margin="0,8,0,0">

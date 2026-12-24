@@ -105,7 +105,7 @@ public sealed class CloudSettingsViewModel : ViewModelBase, IDisposable
     {
         _overlaySettings.Save(Collections);
         _preferencesStore.Save(new Storage.CloudPreferences { AutoSyncEnabled = AutoSyncEnabled, EnabledFeatureTypes = FeatureFilters.Where(x => x.IsEnabled).Select(x => x.Type).ToHashSet() });
-        foreach (var collection in Collections.Where(x => !x.CacheOffline)) await _collections.RemoveCachedAsync(collection.Slug);
+        foreach (var collection in Collections.Where(x => !x.KeepsOfflineCopy)) await _collections.RemoveCachedAsync(collection.Slug);
         if (Collections.Any(x => x.ShowMapFeaturesOnRadar)) await _telemetry.TrackAsync("map_feature_overlay_enabled");
     }
     public Task TrackKneepadOpenedAsync(CancellationToken ct) => _telemetry.TrackAsync("kneepad_page_opened", ct: ct);
