@@ -24,7 +24,7 @@ public sealed class AuthService
         await _telemetry.TrackAsync("cloud_login_started", ct: ct).ConfigureAwait(false);
         try
         {
-            var status = await _deviceLogin.SignInAsync(openBrowser, ct).ConfigureAwait(false);
+            var status = await _deviceLogin.SignInAsync(openBrowser, ct, code => Set(new(AuthStatus.SigningIn, SignInCode: code))).ConfigureAwait(false);
             await _tokens.SetSessionTokenAsync(status.SessionToken!).ConfigureAwait(false);
             MeResponse me;
             try { me = await _client.GetMeAsync(ct).ConfigureAwait(false); }

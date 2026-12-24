@@ -177,10 +177,146 @@ public sealed class CloudIntegrationTests
     [Fact]
     public async Task TelemetryRejectsSensitivePayloadKeys()
     {
-        var telemetry = new CloudTelemetryService(CreateClient(_ => Json(HttpStatusCode.OK, "{}")));
+        var telemetry = new CloudTelemetryService(CreateClient(_ => Json(HttpStatusCode.OK, "{}")), new CloudTelemetryConsent());
         var payload = new Dictionary<string, object?> { ["sessionToken"] = "secret" };
 
         await Assert.ThrowsAsync<ArgumentException>(() => telemetry.TrackAsync("api_error", payload));
+    }
+
+    [Fact]
+    public async Task TelemetryIsSentOnlyWithConsentAndWithoutTheAccount()
+    {
+        var requests = new List<(string Body, bool HasToken)>();
+        var consent = new CloudTelemetryConsent();
+        var telemetry = new CloudTelemetryService(CreateClient(request =>
+        {
+            requests.Add((request.Content!.ReadAsStringAsync().Result, request.Headers.Authorization is not null));
+            return Json(HttpStatusCode.Accepted, "{}");
+        }, "session"), consent);
+
+        await telemetry.TrackAsync("app_started");
+        Assert.Empty(requests);
+
+        consent.Allow("0123456789abcdef", "0.16.4");
+        await telemetry.TrackAsync("app_started");
+        await telemetry.TrackAsync("collections_fetched", new Dictionary<string, object?> { ["count"] = 2 });
+        consent.Deny();
+        await telemetry.TrackAsync("app_closed");
+
+        Assert.Equal(2, requests.Count);
+        Assert.All(requests, request => Assert.False(request.HasToken));
+        Assert.Equal("{\"anonymousInstallId\":\"0123456789abcdef\",\"appVersion\":\"0.16.4\",\"platform\":\"windows\",\"eventName\":\"app_started\",\"eventPayload\":{}}", requests[0].Body);
+        Assert.Contains("\"eventPayload\":{\"count\":2}", requests[1].Body);
+    }
+
+    [Fact]
+    public async Task DeviceLoginShowsTheCodeBeforeTheBrowserOpens()
+    {
+        var steps = new List<string>();
+        var client = CreateClient(request => request.RequestUri!.AbsolutePath.EndsWith("/start", StringComparison.Ordinal)
+            ? Json(HttpStatusCode.OK, $"{{\"requestId\":\"id\",\"requestToken\":\"request\",\"userCode\":\"ABCD-EFGH\",\"loginUrl\":\"https://login.test/\",\"expiresAt\":\"{DateTimeOffset.UtcNow.AddMinutes(1):O}\"}}")
+            : Json(HttpStatusCode.OK, "{\"status\":\"completed\",\"sessionToken\":\"session\"}"));
+
+        await new DeviceLoginService(client, TimeSpan.Zero).SignInAsync(_ => steps.Add("browser"), CancellationToken.None, steps.Add);
+
+        Assert.Equal(["ABCD-EFGH", "browser"], steps);
+    }
+
+    [Fact]
+    public async Task OneUnreadableCollectionDoesNotStopTheOthers()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "vtsd-partial-sync-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var client = CreateClient(request => request.RequestUri!.AbsolutePath switch
+            {
+                var path when path.Contains("/deleted/", StringComparison.Ordinal) => Json(HttpStatusCode.NotFound, "{\"error\":\"NOT_FOUND\"}"),
+                var path when path.EndsWith("/pages", StringComparison.Ordinal) => Json(HttpStatusCode.OK, "{\"pages\":[]}"),
+                _ => Json(HttpStatusCode.OK, "{\"mapFeatures\":[]}")
+            });
+            var cache = new LocalCollectionCache(root); var content = new CloudContentStore(cache);
+            var service = new CollectionService(client, new KneepadSyncService(client), new MapFeatureSyncService(client), cache, content, new RecordingTelemetry());
+
+            var failed = await service.SyncAllAsync([new Collection { Slug = "deleted", CurrentVersion = "1" }, new Collection { Slug = "works", CurrentVersion = "1" }], CancellationToken.None);
+
+            Assert.Equal(1, failed);
+            Assert.True(content.HasContent("works"));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task CollectionWithoutOfflineCopyIsSyncedAgainWhenItsVersionChanges()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "vtsd-version-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var content = new CloudContentStore(new LocalCollectionCache(root));
+            var first = new Collection { Slug = "online", CurrentVersion = "1.0.0", CacheOffline = false };
+            Assert.True(content.NeedsSync(first));
+            await content.StoreAuthorizedContentAsync(first, [], [], cacheOffline: false);
+            Assert.False(content.NeedsSync(first));
+            Assert.True(content.NeedsSync(new Collection { Slug = "online", CurrentVersion = "1.0.1", CacheOffline = false }));
+            Assert.False(content.NeedsSync(new Collection { Slug = "online", CurrentVersion = "1.0.1", CacheOffline = false, ShowKneepadPages = false }));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task OwnerCanForbidOfflineCopies()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "vtsd-offline-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var allowed = "";
+            var client = CreateClient(request => request.RequestUri!.AbsolutePath switch
+            {
+                var path when path.EndsWith("/pages", StringComparison.Ordinal) => Json(HttpStatusCode.OK, "{\"pages\":[]}"),
+                var path when path.EndsWith("/map-features", StringComparison.Ordinal) => Json(HttpStatusCode.OK, "{\"mapFeatures\":[]}"),
+                _ => Json(HttpStatusCode.OK, $"{{\"collections\":[{{\"slug\":\"demo\",\"currentVersion\":\"1\"{allowed}}}]}}")
+            });
+            var cache = new LocalCollectionCache(root); var content = new CloudContentStore(cache);
+            var service = new CollectionService(client, new KneepadSyncService(client), new MapFeatureSyncService(client), cache, content, new RecordingTelemetry());
+
+            // A service that does not send the setting allows copies, as before.
+            await service.SyncAllAsync(await service.FetchAsync(CancellationToken.None), CancellationToken.None);
+            Assert.True(Directory.Exists(Path.Combine(root, "demo")));
+
+            allowed = ",\"allowOfflineCache\":false";
+            var collection = Assert.Single(await service.FetchAsync(CancellationToken.None));
+            Assert.False(Directory.Exists(Path.Combine(root, "demo")));
+            Assert.True(collection.CacheOffline, "the user's own choice stays for when the owner allows copies again");
+
+            await service.SyncAsync(collection, CancellationToken.None);
+            Assert.True(content.HasContent("demo"));
+            Assert.False(Directory.Exists(Path.Combine(root, "demo")));
+            Assert.Empty(await cache.GetCachedCollectionsAsync());
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task FailureToWriteTheCacheIsShownInsteadOfThrown()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "vtsd-disk-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            // A file where the cache folder should be: every write fails, as on a full or protected disk.
+            await File.WriteAllTextAsync(Path.Combine(root, "cache"), "");
+            var client = CreateClient(_ => Json(HttpStatusCode.OK, "{\"collections\":[]}")); var telemetry = new RecordingTelemetry();
+            var cache = new LocalCollectionCache(Path.Combine(root, "cache")); var content = new CloudContentStore(cache);
+            var overlays = new CloudOverlaySettingsStore(Path.Combine(root, "overlays.json")); var preferences = new CloudPreferencesStore(Path.Combine(root, "preferences.json"));
+            var collections = new CollectionService(client, new KneepadSyncService(client), new MapFeatureSyncService(client), cache, content, telemetry);
+            var auth = new AuthService(client, new DeviceLoginService(client, TimeSpan.Zero), new MemoryTokenStore(null), telemetry);
+            using var viewModel = new CloudSettingsViewModel(auth, collections, overlays, preferences, telemetry, new CloudStartupService(auth, collections, overlays, preferences, telemetry, content));
+
+            await viewModel.SyncAsync(CancellationToken.None);
+
+            Assert.Equal("Error", viewModel.CloudStatus);
+            Assert.False(viewModel.IsBusy);
+        }
+        finally { Directory.Delete(root, true); }
     }
 
     [Fact]

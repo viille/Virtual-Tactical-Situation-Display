@@ -72,10 +72,8 @@ public sealed class CloudStartupService
             _content.ReconcileOnlineAuthorization(remote);
             if (_preferences.Load().AutoSyncEnabled)
             {
-                foreach (var collection in remote.Where(x =>
-                             (x.CacheOffline && (!cached.TryGetValue(x.Slug, out var local) || !string.Equals(local.CachedVersion, x.CurrentVersion, StringComparison.Ordinal))) ||
-                             (!x.CacheOffline && (x.ShowKneepadPages || x.ShowMapFeaturesOnRadar) && !_content.HasContent(x.Slug))))
-                    await _collections.SyncAsync(collection, ct).ConfigureAwait(false);
+                foreach (var collection in remote) collection.CachedVersion = cached.GetValueOrDefault(collection.Slug)?.CachedVersion;
+                await _collections.SyncAllAsync(remote.Where(_content.NeedsSync), ct).ConfigureAwait(false);
             }
 
             _completed = _auth.State.Status != AuthStatus.OfflineUnknown;

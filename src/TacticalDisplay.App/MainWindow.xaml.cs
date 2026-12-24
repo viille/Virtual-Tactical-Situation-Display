@@ -23,6 +23,8 @@ using TacticalDisplay.App.Storage;
 using CloudMapFeature = TacticalDisplay.App.Cloud.MapFeature;
 using CloudOptions = TacticalDisplay.App.Cloud.CloudOptions;
 using Microsoft.Extensions.DependencyInjection;
+using CloudBootstrapper = TacticalDisplay.App.Cloud.CloudBootstrapper;
+using CloudTelemetryConsent = TacticalDisplay.App.Cloud.CloudTelemetryConsent;
 using CloudStartupService = TacticalDisplay.App.Cloud.CloudStartupService;
 using TacticalDisplay.Core.Models;
 
@@ -70,6 +72,7 @@ public partial class MainWindow : Window
         DataContext = _viewModel;
         _hotkeyService = new GlobalHotkeyService(Dispatcher, ExecuteHotkeyAction);
         _viewModel.AppVersionText = $"ver {displayVersion}";
+        UpdateCloudTelemetryConsent();
         ApplyWebDisplayServerState();
         RestoreWindowSize();
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -307,6 +310,11 @@ public partial class MainWindow : Window
         {
             // Only asked when the setting is turned off; the button under it stays available.
             _ = OfferFinalVersionAsync(reportFailure: false);
+        }
+
+        if (e.PropertyName == nameof(MainViewModel.DiagnosticTelemetryEnabled))
+        {
+            UpdateCloudTelemetryConsent();
         }
 
         if (e.PropertyName == nameof(MainViewModel.IsAlwaysOnTop))
@@ -644,6 +652,13 @@ public partial class MainWindow : Window
         catch (Exception ex) { DataSourceDebugLog.Warn("Cloud", $"Cloud startup overlay refresh failed | {ex.Message}"); }
     }
 
+    private void UpdateCloudTelemetryConsent()
+    {
+        var consent = CloudBootstrapper.Provider.GetRequiredService<CloudTelemetryConsent>();
+        if (_viewModel.DiagnosticTelemetryEnabled) consent.Allow(_telemetryService.GetOrCreateInstallationId(), GetReportedVersion());
+        else consent.Deny();
+    }
+
     private void PromptForDiagnosticTelemetryConsentIfNeeded()
     {
         if (_viewModel.Settings.DiagnosticTelemetryConsentAsked || _viewModel.SuppressModalDialogs)
@@ -659,7 +674,7 @@ public partial class MainWindow : Window
 
         var result = MessageBox.Show(
             this,
-            "Allow extended telemetry?\n\nVTSD already sends one anonymous daily app_active ping with installation ID and app version. Extended telemetry also includes non-flight diagnostics such as data source mode, map toggles, web display setting, OS version, and kneepad page count.",
+            "Allow extended telemetry?\n\nVTSD already sends one anonymous daily app_active ping with installation ID and app version. Extended telemetry also includes non-flight diagnostics such as data source mode, map toggles, web display setting, OS version, and kneepad page count, and VTSD Cloud events such as sign-in and sync results.",
             "Telemetry",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);

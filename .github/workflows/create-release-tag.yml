@@ -92,7 +92,7 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${{ steps.version.outputs.tag }}"
-          if (git rev-parse $tag 2>$null) {
+          if (git tag --list $tag) {
             throw "Tag $tag already exists."
           }
 
