@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using TacticalDisplay.Core.Math;
 using TacticalDisplay.Core.Models;
 
 namespace TacticalDisplay.App.Services;
@@ -19,6 +20,14 @@ public sealed class AirspaceDataService : IDisposable
 
     /// <summary>A booking marked active stays active past its times only this long without a fresh confirmation.</summary>
     internal static readonly TimeSpan ActiveStatusMaxAge = TimeSpan.FromMinutes(15);
+
+    /// <summary>Nine meters: less than a pixel even at the shortest range, but the outlines need only a sixth of their points.</summary>
+    internal const double AdizToleranceNm = 0.005;
+
+    private static readonly Lazy<Task<IReadOnlyList<AirspaceArea>>> LocalAdiz = new(() => Task.Run(ReadLocalAdiz));
+
+    /// <summary>The ADIZ built into the program. It needs no network, so it can be shown at once.</summary>
+    public static Task<IReadOnlyList<AirspaceArea>> LoadLocalAdizAsync() => LocalAdiz.Value;
 
     private readonly ConcurrentDictionary<string, ReservationSnapshot> _lastReservations = new(StringComparer.OrdinalIgnoreCase);
     private volatile string? _reservationWarning;
@@ -57,7 +66,7 @@ public sealed class AirspaceDataService : IDisposable
         }
 
         airspaces = MergeAirspacesByName(airspaces);
-        return await AddLocalAdizAirspacesAsync(airspaces, cancellationToken);
+        return await AddLocalAdizAirspacesAsync(airspaces);
     }
 
     private async Task<Dictionary<string, List<AirspaceReservation>>> LoadActiveAirspacesBestEffortAsync(
@@ -351,17 +360,9 @@ public sealed class AirspaceDataService : IDisposable
     }
 
     private static async Task<IReadOnlyList<AirspaceArea>> AddLocalAdizAirspacesAsync(
-        IReadOnlyList<AirspaceArea> airspaces,
-        CancellationToken cancellationToken)
+        IReadOnlyList<AirspaceArea> airspaces)
     {
-        await using var stream = typeof(AirspaceDataService).Assembly.GetManifestResourceStream(LocalAdizResourceName);
-        if (stream is null)
-        {
-            return airspaces;
-        }
-
-        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-        var localAirspaces = ParseGeoJson(document.RootElement, new Dictionary<string, List<AirspaceReservation>>());
+        var localAirspaces = await LoadLocalAdizAsync();
         if (localAirspaces.Count == 0)
         {
             return airspaces;
@@ -380,6 +381,24 @@ public sealed class AirspaceDataService : IDisposable
         }
 
         return merged;
+    }
+
+    private static IReadOnlyList<AirspaceArea> ReadLocalAdiz()
+    {
+        using var stream = typeof(AirspaceDataService).Assembly.GetManifestResourceStream(LocalAdizResourceName);
+        if (stream is null)
+        {
+            DataSourceDebugLog.Warn("Airspace", "The built-in ADIZ is missing");
+            return [];
+        }
+
+        using var document = JsonDocument.Parse(stream);
+        return ParseGeoJson(document.RootElement, new Dictionary<string, List<AirspaceReservation>>())
+            .Select(area => area with
+            {
+                Polygons = area.Polygons.Select(polygon => new AirspacePolygon(OutlineSimplifier.Simplify(polygon.Exterior, AdizToleranceNm))).ToArray()
+            })
+            .ToArray();
     }
 
     private static IReadOnlyList<string> ResolveAirspaceFirCodes(TacticalDisplaySettings settings)

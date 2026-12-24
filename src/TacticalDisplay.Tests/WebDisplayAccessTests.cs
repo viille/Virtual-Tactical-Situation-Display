@@ -53,4 +53,11 @@ public sealed class WebDisplayAccessTests
         }
         finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
     }
+
+    [Theory]
+    [InlineData("Accept-Encoding: gzip, deflate", true)]
+    [InlineData("Accept-Encoding: br", false)]
+    [InlineData("Accept: */*", false)]
+    public void DataIsCompressedOnlyForBrowsersThatAcceptIt(string header, bool expected) =>
+        Assert.Equal(expected, WebDisplayRequest.Parse($"GET / HTTP/1.1\r\n{header}\r\n", string.Empty)!.AcceptsGzip);
 }

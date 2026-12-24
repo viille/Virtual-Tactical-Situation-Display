@@ -6,6 +6,10 @@
 - Mark air refueling (AAR) as experimental in the TacticalLink panel and the help. Its live test with two aircraft moves to 0.17.
 - Updater: check that the new file is a complete x64 program before replacing the installed one (`UpdateInstallation.IsCompleteProgram`). Windows answered a damaged file with an error window, and the previous version came back only after someone closed it.
 - Give the map its own WebView2 folder (`WebView2-map`). Recent runtimes refuse to open the windowed kneepad pages in the browser of the composited map (`0x8007139F`), so web pages in the kneepad stayed empty. Handle a kneepad change that arrives during a failed attempt.
+- Always draw the ADIZ (EFR100, EFD400) at full strength on the desktop and tablet, also when `LARA` is off or the areas are dimmed, and show it at startup before the reservations have been downloaded.
+- Thin the ADIZ outlines from 23941 to about 4000 points when they are loaded (`OutlineSimplifier`, at most 9 m off the original line). They were projected and drawn in full on every frame.
+- Skip the MSFS closure diagnostics when debug logging is off. They calculated the whole picture once more for every snapshot.
+- Compress `/api/snapshot` with gzip when the browser accepts it.
 
 ## 0.16.4-rc.4 - 2026-12-24
 - Explain every button on the main display with a tooltip, and start the help with the target symbols and colors.

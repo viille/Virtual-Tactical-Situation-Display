@@ -393,8 +393,7 @@ public sealed class TacticalScopeControl : FrameworkElement
     {
         if (Picture is null ||
             Settings is null ||
-            Airspaces is null ||
-            !Settings.ShowAirspaceBoundaries)
+            Airspaces is null)
         {
             return;
         }
@@ -402,8 +401,8 @@ public sealed class TacticalScopeControl : FrameworkElement
         var opacity = Math.Clamp(Settings.AirspaceOpacity, 0.1, 1.0);
         var pen = new Pen(new SolidColorBrush(WithScaledAlpha(210, 247, 200, 115, opacity)), 1.2);
         var activeFill = new SolidColorBrush(WithScaledAlpha(34, 247, 200, 115, opacity));
-        var adizPen = new Pen(new SolidColorBrush(WithScaledAlpha(220, 255, 80, 80, opacity)), 1.4);
-        var adizFill = new SolidColorBrush(WithScaledAlpha(28, 255, 80, 80, opacity));
+        var adizPen = new Pen(new SolidColorBrush(Color.FromArgb(220, 255, 80, 80)), 1.4);
+        var adizFill = new SolidColorBrush(Color.FromArgb(28, 255, 80, 80));
         var inactivePen = new Pen(new SolidColorBrush(WithScaledAlpha(70, 110, 180, 170, opacity)), 0.8);
         var inactiveFill = new SolidColorBrush(WithScaledAlpha(12, 110, 180, 170, opacity));
 
@@ -414,8 +413,10 @@ public sealed class TacticalScopeControl : FrameworkElement
         {
             foreach (var sourceAirspace in Airspaces)
             {
+                // The ADIZ stays visible also when the reservations are hidden or dimmed.
+                if (!Settings.ShowAirspaceBoundaries && !AdizAirspace.IsAdiz(sourceAirspace)) continue;
                 var airspace = AirspaceBookingVisibility.Resolve(sourceAirspace, DateTimeOffset.UtcNow, Settings.ShowUpcomingAirspaceBookings);
-                var isAdiz = IsAdizAirspace(airspace);
+                var isAdiz = AdizAirspace.IsAdiz(airspace);
                 var isActive = airspace.IsActive || airspace.IsUpcoming && airspace.ReservationStartUtc <= DateTimeOffset.UtcNow && airspace.ReservationEndUtc > DateTimeOffset.UtcNow;
                 var isUpcoming = airspace.IsUpcoming && !isActive && airspace.ReservationStartUtc > DateTimeOffset.UtcNow;
                 if (Settings.ShowOnlyActiveAirspaceBoundaries && !isActive && !isUpcoming && !isAdiz)
@@ -560,12 +561,6 @@ public sealed class TacticalScopeControl : FrameworkElement
         Math.Abs(x) <= MaxOverlayCoordinate &&
         Math.Abs(y) <= MaxOverlayCoordinate;
 
-    private static bool IsAdizAirspace(AirspaceArea airspace) =>
-        airspace.Name.Contains("ADIZ", StringComparison.OrdinalIgnoreCase) ||
-        airspace.Name.Equals("EFR100", StringComparison.OrdinalIgnoreCase) ||
-        airspace.Name.Equals("EFD400", StringComparison.OrdinalIgnoreCase) ||
-        airspace.Type.Contains("ADIZ", StringComparison.OrdinalIgnoreCase);
-
     private void DrawAirspaceLabel(
         DrawingContext dc,
         AirspaceArea airspace,
@@ -607,7 +602,7 @@ public sealed class TacticalScopeControl : FrameworkElement
             ownshipHeadingDeg,
             Settings.OrientationMode == ScopeOrientationMode.HeadingUp);
         var labelColor = isAdiz
-            ? WithScaledAlpha(255, 255, 120, 120, opacity)
+            ? Color.FromRgb(255, 120, 120)
             : WithScaledAlpha(255, 247, 200, 115, opacity);
         var upcoming = airspace.IsUpcoming && airspace.ReservationStartUtc > DateTimeOffset.UtcNow;
         var color = upcoming ? WithScaledAlpha(215, 247, 200, 115, opacity) : labelColor;

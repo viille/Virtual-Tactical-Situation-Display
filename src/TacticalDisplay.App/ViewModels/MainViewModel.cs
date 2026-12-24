@@ -2496,6 +2496,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void LogMsfsClosureDiagnostics(TrafficSnapshot snapshot)
     {
+        // The picture is calculated only for the log.
+        if (!DataSourceDebugLog.IsEnabled) return;
         var picture = _repository.BuildPicture(Settings);
         foreach (var target in picture.Targets)
         {
@@ -2539,6 +2541,13 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         try
         {
+            if (Airspaces.Count == 0)
+            {
+                // The reservations can take a while to download; the ADIZ must not wait for them.
+                var adiz = await AirspaceDataService.LoadLocalAdizAsync();
+                if (Airspaces.Count == 0) Airspaces = adiz;
+            }
+
             var airspaces = await _airspaceDataService.LoadAsync(Settings, _runCts.Token);
             if (!Application.Current.Dispatcher.CheckAccess())
             {

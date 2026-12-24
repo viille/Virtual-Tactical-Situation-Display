@@ -107,6 +107,9 @@ public sealed record WebDisplayRequest(string Method, string Path, string QueryS
 {
     public string? Header(string name) => Headers.TryGetValue(name, out var value) ? value : null;
 
+    public bool AcceptsGzip => Header("Accept-Encoding")?.Split(',')
+        .Any(value => value.Trim().Equals("gzip", StringComparison.OrdinalIgnoreCase)) == true;
+
     public string? Query(string name)
     {
         foreach (var part in QueryString.Split('&', StringSplitOptions.RemoveEmptyEntries))
