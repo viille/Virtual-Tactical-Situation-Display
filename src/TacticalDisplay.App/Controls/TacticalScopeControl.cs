@@ -28,7 +28,19 @@ public sealed class TacticalScopeControl : FrameworkElement
         nameof(Picture),
         typeof(TacticalPicture),
         typeof(TacticalScopeControl),
-        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(null, OnPictureChanged));
+
+    /// <summary>While the scope turns with the map, a picture with only a new heading is drawn when the map shows that heading.</summary>
+    private static void OnPictureChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var scope = (TacticalScopeControl)d;
+        if (scope.TurnsWithMap && scope.MapBearingDeg is not null &&
+            e.OldValue is TacticalPicture previous && e.NewValue is TacticalPicture picture &&
+            ReferenceEquals(previous.Targets, picture.Targets)) return;
+        scope.InvalidateVisual();
+    }
+
+    private bool TurnsWithMap => Settings is { ShowMapLayer: true, OrientationMode: ScopeOrientationMode.HeadingUp };
 
     public static readonly DependencyProperty MapBearingDegProperty = DependencyProperty.Register(
         nameof(MapBearingDeg), typeof(double?), typeof(TacticalScopeControl),
@@ -174,7 +186,7 @@ public sealed class TacticalScopeControl : FrameworkElement
 
         var center = new Point(RenderSize.Width / 2.0, RenderSize.Height / 2.0);
         var radius = GetCompassRadius();
-        var ownshipHeadingDeg = Settings.ShowMapLayer && Settings.OrientationMode == ScopeOrientationMode.HeadingUp
+        var ownshipHeadingDeg = TurnsWithMap
             ? MapBearingDeg ?? Picture.Ownship.HeadingDeg
             : Picture.Ownship.HeadingDeg;
         DrawOptionalOverlay(() => DrawAirspaces(dc, center, radius, ownshipHeadingDeg));

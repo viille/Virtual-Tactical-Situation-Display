@@ -290,6 +290,14 @@ public partial class OpenFreeMapControl : UserControl
             return;
         }
 
+        if (string.Equals(message, "map-state-received", StringComparison.Ordinal))
+        {
+            _mapStateInFlight = false;
+            _mapStateSentAt = DateTimeOffset.MinValue;
+            SendPendingMapState();
+            return;
+        }
+
         const string appliedPrefix = "map-state-applied:";
         if (message?.StartsWith(appliedPrefix, StringComparison.Ordinal) != true)
         {
@@ -302,10 +310,6 @@ public partial class OpenFreeMapControl : UserControl
             : null;
         if (_webViewReady && DisplayedBearingDeg != bearing)
             SetValue(DisplayedBearingDegPropertyKey, bearing);
-
-        _mapStateInFlight = false;
-        _mapStateSentAt = DateTimeOffset.MinValue;
-        SendPendingMapState();
     }
 
     /// <summary>The property throws once the browser process has exited or the control is disposed.</summary>
@@ -512,7 +516,8 @@ public partial class OpenFreeMapControl : UserControl
             let lastAppliedBearingDeg = null;
             let lastMapUpdateAt = -Infinity;
             let pendingState = null;
-            let updateTimer = null;
+            let frameRequest = null;
+            let hiddenTimer = null;
             let heartbeatTimer = null;
 
             const setStatus = text => {
@@ -587,23 +592,9 @@ public partial class OpenFreeMapControl : UserControl
               return true;
             };
 
-            const acknowledgeMapState = () => {
+            // The scope turns to the bearing that the map shows, so that they always match.
+            const reportShownBearing = () => {
               window.chrome?.webview?.postMessage('map-state-applied:' + (lastAppliedBearingDeg ?? ''));
-            };
-
-            // VTSD sends the next state only after this. Waiting for the frame keeps updates from piling up
-            // on a slow graphics card. The timer is for a hidden window, which draws no frames.
-            const acknowledgeAfterFrame = () => {
-              let done = false;
-              const finish = () => {
-                if (done) return;
-                done = true;
-                clearTimeout(timer);
-                cancelAnimationFrame(frame);
-                acknowledgeMapState();
-              };
-              const timer = setTimeout(finish, 250);
-              const frame = requestAnimationFrame(finish);
             };
 
             const mapShiftPixels = state =>
@@ -612,63 +603,69 @@ public partial class OpenFreeMapControl : UserControl
             const bearingDelta = (a, b) => Math.abs((((a - b) % 360 + 540) % 360) - 180);
 
             const applyLatestMapState = () => {
-              updateTimer = null;
               const state = pendingState;
               pendingState = null;
-              if (!state) {
-                acknowledgeMapState();
+              if (!state) return;
+
+              lastMapUpdateAt = performance.now();
+              if (!ensureMap(state)) {
+                lastAppliedBearingDeg = null;
+                reportShownBearing();
                 return;
               }
 
-              try {
-                lastMapUpdateAt = performance.now();
-                if (!ensureMap(state)) {
-                  lastAppliedBearingDeg = null;
-                  return;
-                }
-
-                setStatus('');
-                const center = [state.longitudeDeg, state.latitudeDeg];
-                const zoom = calculateZoom(state);
-                if (lastAppliedBearingDeg !== null &&
-                    bearingDelta(state.bearingDeg, lastAppliedBearingDeg) < bearingUpdateThresholdDeg &&
-                    Math.abs(zoom - map.getZoom()) < zoomUpdateThreshold &&
-                    mapShiftPixels(state) < 1) {
-                  return;
-                }
-
-                map.jumpTo({
-                  center,
-                  zoom,
-                  bearing: state.bearingDeg,
-                  pitch: 0,
-                });
-                lastAppliedBearingDeg = map.getBearing();
-              } finally {
-                acknowledgeAfterFrame();
+              setStatus('');
+              const center = [state.longitudeDeg, state.latitudeDeg];
+              const zoom = calculateZoom(state);
+              if (lastAppliedBearingDeg !== null &&
+                  bearingDelta(state.bearingDeg, lastAppliedBearingDeg) < bearingUpdateThresholdDeg &&
+                  Math.abs(zoom - map.getZoom()) < zoomUpdateThreshold &&
+                  mapShiftPixels(state) < 1) {
+                return;
               }
+
+              map.jumpTo({
+                center,
+                zoom,
+                bearing: state.bearingDeg,
+                pitch: 0,
+              });
+              lastAppliedBearingDeg = map.getBearing();
+              reportShownBearing();
+            };
+
+            // Mapbox keeps native render resources alive while jumpTo calls are queued. The map is therefore moved
+            // at most once per frame of the screen, always to the newest state, and only when the change can be seen:
+            // in a turn, or when the aircraft has flown at least a pixel. On long ranges that is once or twice a second.
+            const isMoving = state => lastAppliedBearingDeg === null || !map ||
+              bearingDelta(state.bearingDeg, lastAppliedBearingDeg) >= bearingUpdateThresholdDeg ||
+              Math.abs(calculateZoom(state) - map.getZoom()) >= zoomUpdateThreshold ||
+              mapShiftPixels(state) >= 1;
+
+            const requestMapFrame = () => {
+              if (frameRequest === null) frameRequest = requestAnimationFrame(onMapFrame);
+              // A hidden window draws no frames.
+              if (hiddenTimer === null) hiddenTimer = setTimeout(onMapFrame, 250);
+            };
+
+            const onMapFrame = () => {
+              cancelAnimationFrame(frameRequest);
+              clearTimeout(hiddenTimer);
+              frameRequest = null;
+              hiddenTimer = null;
+              if (!pendingState) return;
+              const elapsed = performance.now() - lastMapUpdateAt;
+              // Leave room for frames that come a little early.
+              const interval = isMoving(pendingState) ? 650 / pendingState.turnRefreshRateHz : steadyMapUpdateIntervalMs;
+              if (elapsed >= interval) applyLatestMapState();
+              else if (isMoving(pendingState)) requestMapFrame();
             };
 
             window.updateTacticalMap = state => {
-              // Mapbox keeps native render resources alive while jumpTo calls are queued, so there is never
-              // more than one update waiting, and it is moved only when the change can be seen: in a turn, or when
-              // the aircraft has flown at least a pixel. On long ranges that is only once or twice a second.
-              const isMoving = lastAppliedBearingDeg === null || !map ||
-                bearingDelta(state.bearingDeg, lastAppliedBearingDeg) >= bearingUpdateThresholdDeg ||
-                Math.abs(calculateZoom(state) - map.getZoom()) >= zoomUpdateThreshold ||
-                mapShiftPixels(state) >= 1;
-              // The desktop picks whole monitor frames; leave room for them to arrive a little early.
-              const interval = isMoving ? 650 / state.turnRefreshRateHz : steadyMapUpdateIntervalMs;
-              const delay = interval - (performance.now() - lastMapUpdateAt);
-              if (!isMoving && delay > 0) {
-                // Nothing to draw yet. Ask for the next state, so that the start of a turn is seen at once.
-                acknowledgeMapState();
-                return;
-              }
               pendingState = state;
-              if (updateTimer !== null) return;
-              if (delay <= 0) applyLatestMapState();
-              else updateTimer = setTimeout(applyLatestMapState, delay);
+              // VTSD sends the next state only after this, so that they do not pile up when the page is busy.
+              window.chrome?.webview?.postMessage('map-state-received');
+              requestMapFrame();
             };
 
             if (window.chrome?.webview) {
@@ -678,7 +675,8 @@ public partial class OpenFreeMapControl : UserControl
               heartbeatTimer = setInterval(() => window.chrome.webview.postMessage('map-heartbeat'), 3000);
             }
             window.addEventListener('pagehide', () => {
-              clearTimeout(updateTimer);
+              cancelAnimationFrame(frameRequest);
+              clearTimeout(hiddenTimer);
               clearInterval(heartbeatTimer);
               pendingState = null;
               map?.remove();
