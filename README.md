@@ -151,7 +151,6 @@ In planned order:
 - [ ] your own colors for active reservations, upcoming reservations, and open ATC, with a button that brings the defaults back; red stays the same for everyone
 - [ ] practice mode with a simulated tanker or receiver, for training either role without another pilot
 - [ ] first-start guide in three steps: simulator, sign-in, and connection test
-- [ ] ready-for-flight list: simulator, VATSIM callsign, TacticalLink, AAR bridge, and tablet, each with a link to the fix
 - [ ] push numbers for the open ATC frequencies around the aircraft on TacticalLink, anywhere in the world, given out by the server so that everyone in the group has the same ones and a flight can call "push 4" instead of a frequency; ATIS is listed without a number
 - [ ] basic mode with only the most important buttons
 
