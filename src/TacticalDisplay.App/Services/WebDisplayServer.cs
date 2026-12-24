@@ -554,7 +554,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 picture.Ownship.MagneticVariationDeg,
                 picture.Ownship.SpeedKt,
                 picture.Ownship.Timestamp),
-            picture.Targets.Select(static target => new WebTarget(
+            picture.Targets.Select(target => new WebTarget(
                 target.Id,
                 target.DisplayName,
                 target.Category.ToString(),
