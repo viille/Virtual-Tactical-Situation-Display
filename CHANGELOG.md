@@ -3,10 +3,11 @@
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
 ## 0.16.4 (Unreleased)
-No code changes after 0.16.4-rc.5. This sums up the release candidates; their sections below have the details.
+All changes since 0.16.2, the previous final version. The release candidate sections below have the details.
 - Display: turn the map, compass, and scope together at 60 Hz (`TurnRateHz` replaces `RenderRateFps`), and draw less for each frame (`ScopeTextCache`, `TrailThinner`, `OutlineSimplifier`).
 - Airspace: always draw the ADIZ, show V-LARA bookings up to three hours ahead, and keep bookings through feed outages.
 - ATC: color open VATSIM sectors and airports, and list their frequencies beside the map.
+- Traffic: show moving and identified ground traffic, and aircraft below 200 ft. The minimum tracked altitude is now zero, and the former 200 ft default is migrated once.
 - Callsigns: match with trajectory evidence over about ten minutes and the MSFS aircraft type, correct them by hand, and share them over TacticalLink.
 - Recovery: restart after a crash or a dead render thread (`RenderThreadMonitor`), recreate the map and kneepad browsers, keep running when settings cannot be saved, and limit the time of every shutdown step.
 - Updater: compare versions by semantic-versioning precedence, offer beta versions by choice, check the new file before replacing the installed one, and restore the previous version when an update does not start.
