@@ -462,6 +462,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
         }
     }
 
+    /// <summary>One or two pixels on a tablet.</summary>
+    private const double TrailStepInRanges = 1.0 / 300;
+
     private (WebSnapshot Snapshot, AirspaceRequest Airspaces, string? ImagePath) BuildSnapshot()
     {
         var picture = _viewModel.Picture;
@@ -564,7 +567,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 target.SpeedKt,
                 target.ClosureKt,
                 target.Timestamp,
-                target.History
+                TrailThinner.Thin(target.History, settings.SelectedRangeNm * TrailStepInRanges)
                     .Select(static point => new WebHistoryPoint(
                         Math.Round(point.LatitudeDeg, 5),
                         Math.Round(point.LongitudeDeg, 5)))

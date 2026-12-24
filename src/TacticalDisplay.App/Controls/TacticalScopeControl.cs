@@ -19,6 +19,7 @@ public sealed class TacticalScopeControl : FrameworkElement
     private const double LabelLineGap = 1;
     private const double LabelSeparation = 4;
     private const double MaxOverlayCoordinate = 100_000;
+    private const double TrailStepPixels = 2;
 
     private readonly List<(string id, Point point)> _hitTargets = [];
     private readonly List<HitLabel> _hitLabels = [];
@@ -768,8 +769,9 @@ public sealed class TacticalScopeControl : FrameworkElement
             return;
         }
 
-        var points = new List<Point>(target.History.Count);
-        foreach (var point in target.History)
+        var trailPoints = TrailThinner.Thin(target.History, TrailStepPixels * Settings.SelectedRangeNm / radius);
+        var points = new List<Point>(trailPoints.Count);
+        foreach (var point in trailPoints)
         {
             var projection = ScopeProjection.ProjectGeographicToScope(
                 center.X,
