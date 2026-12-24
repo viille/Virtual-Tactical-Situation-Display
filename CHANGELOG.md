@@ -14,6 +14,8 @@ All changes since 0.16.2, the previous final version. The release candidate sect
 - Tablet: require a pairing code on other devices, compress `/api/snapshot`, and work without WebGL or internet access.
 - TacticalLink: detect silent connections, limit reconnecting, and report stalled server loops from `/healthz`. The server has changed since 0.16.2 and is updated separately.
 - AAR: embed MSFS AAR Bridge 1.1.10, which no longer empties full tanks, and correct the fuel accounting. AAR stays experimental until its live test with two aircraft in 0.17.
+- Cloud: send the Cloud usage events only when diagnostic telemetry is allowed, with the anonymous installation ID and without the session token (`CloudTelemetryConsent`). They were sent regardless of the setting, but the service rejected them.
+- Cloud: show the sign-in code of the browser in the app, sync the other collections when one cannot be read (`SyncAllAsync`), update collections without an offline copy when their version changes (`NeedsSync`), and show errors such as a full disk instead of closing.
 - Releases: run the tests, and check the bridge package, release notes, and changelog before publishing.
 
 ## 0.16.4-rc.5 - 2026-12-24

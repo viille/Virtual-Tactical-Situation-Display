@@ -5,7 +5,7 @@ public sealed class DeviceLoginService
     private readonly VtsdCloudClient _client; private readonly TimeSpan _pollInterval;
     public DeviceLoginService(VtsdCloudClient client, TimeSpan? pollInterval = null) { _client = client; _pollInterval = pollInterval ?? TimeSpan.FromSeconds(3); }
 
-    public async Task<DeviceLoginStatusResponse> SignInAsync(Action<Uri> openBrowser, CancellationToken ct)
+    public async Task<DeviceLoginStatusResponse> SignInAsync(Action<Uri> openBrowser, CancellationToken ct, Action<string>? showCode = null)
     {
         var start = await _client.StartDeviceLoginAsync(ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(start.RequestId) || string.IsNullOrWhiteSpace(start.RequestToken) ||
@@ -13,6 +13,7 @@ public sealed class DeviceLoginService
             start.ExpiresAt <= DateTimeOffset.UtcNow)
             throw new CloudApiException("VTSD Cloud returned an invalid device login response.", errorCode: "MALFORMED_RESPONSE");
 
+        if (!string.IsNullOrWhiteSpace(start.UserCode)) showCode?.Invoke(start.UserCode);
         openBrowser(loginUri);
         CloudApiException? lastError = null;
         while (DateTimeOffset.UtcNow < start.ExpiresAt)

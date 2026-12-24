@@ -36,6 +36,24 @@ public sealed class CollectionService
             await _telemetry.TrackAsync("sync_failed", ct: CancellationToken.None).ConfigureAwait(false); throw;
         }
     }
+    /// <summary>
+    /// Syncs each collection on its own, so that one that was just deleted or cannot be read does not stop the others.
+    /// Stops when the service does not answer or the session has ended. Returns how many failed.
+    /// </summary>
+    public async Task<int> SyncAllAsync(IEnumerable<Collection> collections, CancellationToken ct)
+    {
+        var failed = 0;
+        foreach (var collection in collections.ToList())
+        {
+            try { await SyncAsync(collection, ct).ConfigureAwait(false); }
+            catch (CloudApiException ex) when (!ex.IsTransient && !ex.IsUnauthorized)
+            {
+                failed++;
+                Services.DataSourceDebugLog.Warn("Cloud", $"Collection could not be synced | collection={collection.Slug} error={ex.Message}");
+            }
+        }
+        return failed;
+    }
     public Task RemoveCachedAsync(string collectionSlug) => _content.RemoveOfflineCacheAsync(collectionSlug);
     public async Task<RedeemShareCodeResponse> RedeemAsync(string code, CancellationToken ct)
     {

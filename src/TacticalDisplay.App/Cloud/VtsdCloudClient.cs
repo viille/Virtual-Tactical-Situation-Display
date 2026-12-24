@@ -32,8 +32,9 @@ public sealed class VtsdCloudClient
         SendAsync<CollectionPagesResponse>(HttpMethod.Get, $"api/v1/collections/{Uri.EscapeDataString(slug)}/pages", null, false, ct, true);
     public Task<CollectionMapFeaturesResponse> GetCollectionMapFeaturesAsync(string slug, CancellationToken ct) =>
         SendAsync<CollectionMapFeaturesResponse>(HttpMethod.Get, $"api/v1/collections/{Uri.EscapeDataString(slug)}/map-features", null, false, ct, true);
+    /// <summary>Sent without the session token, so that the event is not linked to the account.</summary>
     public Task SendTelemetryEventAsync(TelemetryEventRequest request, CancellationToken ct) =>
-        SendAsync(HttpMethod.Post, "api/v1/telemetry", request, false, ct, true);
+        SendAsync(HttpMethod.Post, "api/v1/telemetry", request, false, ct);
 
     public Task<TacticalLinkTokenResponse> CreateTacticalLinkTokenAsync(CancellationToken ct) =>
         SendAsync<TacticalLinkTokenResponse>(HttpMethod.Post, "api/v1/tactical-link/token", new { }, true, ct);

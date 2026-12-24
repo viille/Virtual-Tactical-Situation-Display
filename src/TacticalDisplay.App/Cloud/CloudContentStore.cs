@@ -4,7 +4,7 @@ namespace TacticalDisplay.App.Cloud;
 
 public sealed class CloudContentStore
 {
-    private readonly ILocalCollectionCache _cache; private readonly object _gate = new(); private bool _cacheLoaded; private bool _onlineReconciled;
+    private readonly ILocalCollectionCache _cache; private readonly object _gate = new(); private readonly Dictionary<string, string> _versions = new(StringComparer.OrdinalIgnoreCase); private bool _cacheLoaded; private bool _onlineReconciled;
     public CloudContentStore(ILocalCollectionCache cache) => _cache = cache;
     public IReadOnlyList<Collection> Collections { get; private set; } = [];
     public IReadOnlyDictionary<string, IReadOnlyList<KneepadPage>> Pages { get; private set; } = new Dictionary<string, IReadOnlyList<KneepadPage>>();
@@ -42,7 +42,7 @@ public sealed class CloudContentStore
             var collections = Collections.Where(x => !string.Equals(x.Slug, collection.Slug, StringComparison.OrdinalIgnoreCase)).Append(collection).ToList();
             var pageMap = new Dictionary<string, IReadOnlyList<KneepadPage>>(Pages, StringComparer.OrdinalIgnoreCase) { [collection.Slug] = pages };
             var featureMap = new Dictionary<string, IReadOnlyList<MapFeature>>(MapFeatures, StringComparer.OrdinalIgnoreCase) { [collection.Slug] = mapFeatures };
-            Collections = collections; Pages = pageMap; MapFeatures = featureMap;
+            Collections = collections; Pages = pageMap; MapFeatures = featureMap; _versions[collection.Slug] = collection.CurrentVersion;
         }
     }
 
@@ -60,5 +60,15 @@ public sealed class CloudContentStore
     }
     public IReadOnlyList<KneepadPage> GetPages(string collectionSlug) => Pages.TryGetValue(collectionSlug, out var pages) ? pages : [];
     public IReadOnlyList<MapFeature> GetMapFeatures(string collectionSlug) => MapFeatures.TryGetValue(collectionSlug, out var features) ? features : [];
+    /// <summary>
+    /// A collection kept offline is compared with its copy on the disk. The others are compared with what this session
+    /// has loaded, and only when they are shown somewhere.
+    /// </summary>
+    public bool NeedsSync(Collection collection)
+    {
+        if (collection.CacheOffline) return collection.UpdateAvailable;
+        if (!collection.ShowKneepadPages && !collection.ShowMapFeaturesOnRadar) return false;
+        lock (_gate) return !_versions.TryGetValue(collection.Slug, out var version) || !string.Equals(version, collection.CurrentVersion, StringComparison.Ordinal);
+    }
     public bool HasContent(string collectionSlug) => Pages.ContainsKey(collectionSlug) || MapFeatures.ContainsKey(collectionSlug);
 }

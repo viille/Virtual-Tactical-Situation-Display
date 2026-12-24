@@ -28,6 +28,7 @@ public sealed class CloudSettingsViewModel : ViewModelBase, IDisposable
     public string AccountText => AuthState.Status switch
     {
         AuthStatus.SignedIn => $"Signed in with VATSIM\n{AuthState.User?.DisplayName} · CID {AuthState.User?.VatsimCid}",
+        AuthStatus.SigningIn when AuthState.SignInCode is { } code => $"Waiting for browser login...\nApprove it only if the browser shows the code {code}.",
         AuthStatus.SigningIn => "Waiting for browser login...",
         AuthStatus.SessionExpired => "Session expired. Sign in again.",
         AuthStatus.OfflineUnknown => "Account could not be verified while offline.",
@@ -75,9 +76,10 @@ public sealed class CloudSettingsViewModel : ViewModelBase, IDisposable
         {
             var remote = (await _collections.FetchAsync(ct)).ToList(); _overlaySettings.Apply(remote);
             _content.ReconcileOnlineAuthorization(remote);
-            foreach (var collection in remote) await _collections.SyncAsync(collection, ct);
+            var failed = await _collections.SyncAllAsync(remote, ct);
             MergeCachedMetadata(remote, await _collections.LoadCachedAsync()); Replace(remote);
-        }, "Accessible collections synced.");
+            return failed == 0 ? "Accessible collections synced." : $"{remote.Count - failed} of {remote.Count} collections synced. The others could not be read.";
+        });
     }
     public async Task<Collection?> RedeemAsync(string code, CancellationToken ct)
     {
@@ -94,6 +96,7 @@ public sealed class CloudSettingsViewModel : ViewModelBase, IDisposable
         }
         catch (OperationCanceledException) { StatusText = "Operation cancelled."; return null; }
         catch (CloudApiException ex) { CloudStatus = ex.IsNetworkError ? "Offline" : "Error"; StatusText = FriendlyMessage(ex); return null; }
+        catch (Exception ex) { ReportUnexpected(ex); return null; }
         finally { IsBusy = false; }
     }
     public Task SyncCollectionAsync(Collection collection, CancellationToken ct) =>
@@ -116,10 +119,7 @@ public sealed class CloudSettingsViewModel : ViewModelBase, IDisposable
         _content.ReconcileOnlineAuthorization(remote);
         if (AutoSyncEnabled)
         {
-            foreach (var collection in remote.Where(x =>
-                         (x.CacheOffline && (x.CachedVersion is null || x.UpdateAvailable)) ||
-                         (!x.CacheOffline && (x.ShowKneepadPages || x.ShowMapFeaturesOnRadar) && !_content.HasContent(x.Slug))))
-                await _collections.SyncAsync(collection, ct);
+            await _collections.SyncAllAsync(remote.Where(_content.NeedsSync), ct);
             cached = (await _collections.LoadCachedAsync()).ToDictionary(x => x.Slug, StringComparer.OrdinalIgnoreCase);
             foreach (var collection in remote.Where(x => cached.ContainsKey(x.Slug)))
             {
@@ -128,13 +128,21 @@ public sealed class CloudSettingsViewModel : ViewModelBase, IDisposable
         }
         Replace(remote); CloudStatus = "Online";
     }
-    private async Task RunAsync(Func<Task> action, string success)
+    private Task RunAsync(Func<Task> action, string success) => RunAsync(async () => { await action(); return success; });
+    private async Task RunAsync(Func<Task<string>> action)
     {
         if (IsBusy) return; IsBusy = true;
-        try { await action(); StatusText = success; CloudStatus = "Online"; }
+        try { StatusText = await action(); CloudStatus = "Online"; }
         catch (OperationCanceledException) { StatusText = "Operation cancelled."; }
         catch (CloudApiException ex) { CloudStatus = ex.IsNetworkError ? "Offline" : "Error"; StatusText = FriendlyMessage(ex); }
+        catch (Exception ex) { ReportUnexpected(ex); }
         finally { IsBusy = false; }
+    }
+    /// <summary>For example a full disk. The buttons are async void, so an error that gets past here would end the app.</summary>
+    private void ReportUnexpected(Exception ex)
+    {
+        Services.DataSourceDebugLog.Warn("Cloud", $"Cloud operation failed | {ex.GetType().Name}: {ex.Message}");
+        CloudStatus = "Error"; StatusText = $"The operation failed: {ex.Message}";
     }
     private static string FriendlyMessage(CloudApiException ex) => ex.ErrorCode switch
     {

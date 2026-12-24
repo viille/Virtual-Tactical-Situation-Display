@@ -1738,7 +1738,7 @@
                                                       IsChecked="{Binding DiagnosticTelemetryEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                       Margin="0,8,0,0"
                                                       Foreground="#9AFAD7" />
-                                            <TextBlock Text="Optional. Sends non-flight app settings and environment diagnostics such as data source mode, map toggles, web display setting, OS version, and kneepad page count."
+                                            <TextBlock Text="Optional. Sends non-flight app settings and environment diagnostics such as data source mode, map toggles, web display setting, OS version, and kneepad page count, and VTSD Cloud events such as sign-in and sync results."
                                                        Foreground="#7CB9A9"
                                                        TextWrapping="Wrap"
                                                        Margin="0,4,0,0" />

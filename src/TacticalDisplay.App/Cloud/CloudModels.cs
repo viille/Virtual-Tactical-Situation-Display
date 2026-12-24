@@ -96,6 +96,8 @@ public sealed class DeviceLoginStartResponse
 {
     public string RequestId { get; set; } = "";
     public string RequestToken { get; set; } = "";
+    /// <summary>The browser shows the same code, so that the user can tell that both belong to this sign-in.</summary>
+    public string? UserCode { get; set; }
     public string LoginUrl { get; set; } = "";
     public DateTimeOffset ExpiresAt { get; set; }
     public int? PollIntervalSeconds { get; set; }
@@ -123,7 +125,14 @@ public sealed class CollectionsResponse { public List<Collection> Collections { 
 public sealed class RedeemShareCodeResponse { public Collection? Collection { get; set; } }
 public sealed class CollectionPagesResponse { public List<KneepadPage> Pages { get; set; } = []; }
 public sealed class CollectionMapFeaturesResponse { public List<MapFeature> MapFeatures { get; set; } = []; }
-public sealed class TelemetryEventRequest { public string EventName { get; set; } = ""; public object? Payload { get; set; } }
+public sealed class TelemetryEventRequest
+{
+    public string AnonymousInstallId { get; set; } = "";
+    public string AppVersion { get; set; } = "";
+    public string Platform { get; set; } = "windows";
+    public string EventName { get; set; } = "";
+    public object EventPayload { get; set; } = new Dictionary<string, object?>();
+}
 
 public enum AuthStatus { SignedOut, SigningIn, SignedIn, SessionExpired, OfflineUnknown }
-public sealed record AuthState(AuthStatus Status, UserAccount? User = null);
+public sealed record AuthState(AuthStatus Status, UserAccount? User = null, string? SignInCode = null);

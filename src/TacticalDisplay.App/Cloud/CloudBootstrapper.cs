@@ -19,6 +19,7 @@ public static class CloudBootstrapper
         services.AddSingleton<CloudOverlaySettingsStore>(_ => new(Path.Combine(AppDataPaths.ApplicationDataDirectory, "cloud-overlays.json")));
         services.AddSingleton<CloudPreferencesStore>(_ => new(Path.Combine(AppDataPaths.ApplicationDataDirectory, "cloud-settings.json")));
         services.AddHttpClient<VtsdCloudClient>();
+        services.AddSingleton<CloudTelemetryConsent>();
         services.AddSingleton<ICloudTelemetryService, CloudTelemetryService>();
         services.AddSingleton<DeviceLoginService>();
         services.AddSingleton<KneepadSyncService>();
