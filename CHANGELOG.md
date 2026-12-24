@@ -16,6 +16,7 @@
 - Recalculate the picture only for new data or ten times a second, and draw the scope once per step instead of twice.
 - Thin the target trails to about two pixels a point (`TrailThinner`). Drawing them took most of a processor core in turns with 60 targets.
 - Project the areas, ATC sectors, and trails once for each new picture, and only rotate the ready drawings in turns. Keep texts (`ScopeTextCache`), pens, and range rings until they change. The app takes about a third less processor time in turns.
+- Demo: fly everything in circles (`DemoScenario`) near EFHK, a TSA, and the ADIZ. Demo makes the nearest TSA active and opens EFHK, unless it is really open on VATSIM. Both disappear when a simulator is selected.
 
 ## 0.16.4-rc.4 - 2026-12-24
 - Explain every button on the main display with a tooltip, and start the help with the target symbols and colors.

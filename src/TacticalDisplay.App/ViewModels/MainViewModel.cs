@@ -59,7 +59,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private static readonly TimeSpan AtcRefreshInterval = TimeSpan.FromSeconds(60);
     private readonly VatsimAtcService _atcService = new();
     private readonly DispatcherTimer _atcTimer;
+    private IReadOnlyList<AtcSector> _loadedAtcSectors = [];
     private IReadOnlyList<AtcSector> _openAtcSectors = [];
+    private IReadOnlyList<AirspaceArea> _loadedAirspaces = [];
     private IReadOnlyList<AtcSector> _atcSectors = [];
     private (IReadOnlyList<AtcSector> Source, double LatitudeDeg, double LongitudeDeg, int RangeNm)? _atcLayout;
     private IReadOnlyList<AtcListGroup> _atcList = [];
@@ -1397,7 +1399,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         if (!Settings.ShowAtcSectors)
         {
             // Nothing is downloaded while the overlay is hidden, so do not bring back old frequencies later.
-            _openAtcSectors = [];
+            _loadedAtcSectors = _openAtcSectors = [];
             _atcLayout = null;
             _atcRequestedAt = DateTimeOffset.MinValue;
             if (AtcSectors.Count > 0) AtcSectors = [];
@@ -1468,7 +1470,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         if (!Settings.ShowAtcSectors) return;
-        _openAtcSectors = overview.Sectors;
+        _loadedAtcSectors = overview.Sectors;
+        _openAtcSectors = IsDemo ? DemoScenario.WithOpenAirport(_loadedAtcSectors) : _loadedAtcSectors;
         _atcFailed = failed;
         var placed = overview.Sectors.SelectMany(sector => sector.Positions).DistinctBy(position => position.Callsign).Count();
         AtcText = failed ? "ATC: unavailable, trying again" :
@@ -2585,7 +2588,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             {
                 // The reservations can take a while to download; the ADIZ must not wait for them.
                 var adiz = await AirspaceDataService.LoadLocalAdizAsync();
-                if (Airspaces.Count == 0) Airspaces = adiz;
+                if (Airspaces.Count == 0) Airspaces = _loadedAirspaces = adiz;
             }
 
             var airspaces = await _airspaceDataService.LoadAsync(Settings, _runCts.Token);
@@ -2610,7 +2613,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void ApplyLoadedAirspaces(IReadOnlyList<AirspaceArea> airspaces)
     {
-        Airspaces = airspaces;
+        _loadedAirspaces = airspaces;
+        Airspaces = IsDemo ? DemoScenario.WithActiveTsa(airspaces) : airspaces;
         _airspacesLoaded = true;
         UpdateAirspaceText();
     }
@@ -2810,6 +2814,15 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         RefreshPicture();
     }
 
+    /// <summary>The made-up area and airport of the demo must be gone as soon as a simulator is chosen.</summary>
+    private void UpdateDemoAreas()
+    {
+        if (_airspacesLoaded) ApplyLoadedAirspaces(_loadedAirspaces);
+        if (!Settings.ShowAtcSectors) return;
+        _openAtcSectors = IsDemo ? DemoScenario.WithOpenAirport(_loadedAtcSectors) : _loadedAtcSectors;
+        UpdateAtcSectors();
+    }
+
     private void UpdateSourceState(string sourceMode)
     {
         Settings.DataSourceMode = DataSourceModes.Normalize(sourceMode);
@@ -2817,6 +2830,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         SourceText = $"Source: {Settings.DataSourceMode}";
         ConnectionText = ConnectionGuidance.DescribeStatus(Settings.DataSourceMode, connected: false);
         Raise(nameof(IsDemo));
+        UpdateDemoAreas();
         _msfsCheckedAt = DateTimeOffset.MinValue;
         UpdateConnectionGuidance();
         Raise(nameof(SimulatorStatusLabel));
