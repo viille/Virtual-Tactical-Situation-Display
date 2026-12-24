@@ -221,7 +221,7 @@ public partial class OpenFreeMapControl : UserControl
             ownship.LongitudeDeg,
             settings.SelectedRangeNm,
             headingUp ? ownship.HeadingDeg : 0.0,
-            settings.RenderRateFps,
+            settings.EffectiveTurnRateHz,
             MapboxDefaults.ResolveAccessToken(),
             MapboxDefaults.ResolveDisplayStyleUrl(settings.ShowControlledAirspaceLayer));
 
@@ -657,7 +657,8 @@ public partial class OpenFreeMapControl : UserControl
                 bearingDelta(state.bearingDeg, lastAppliedBearingDeg) >= bearingUpdateThresholdDeg ||
                 Math.abs(calculateZoom(state) - map.getZoom()) >= zoomUpdateThreshold ||
                 mapShiftPixels(state) >= 1;
-              const interval = isMoving ? 1000 / state.turnRefreshRateHz : steadyMapUpdateIntervalMs;
+              // The desktop picks whole monitor frames; leave room for them to arrive a little early.
+              const interval = isMoving ? 650 / state.turnRefreshRateHz : steadyMapUpdateIntervalMs;
               const delay = interval - (performance.now() - lastMapUpdateAt);
               if (!isMoving && delay > 0) {
                 // Nothing to draw yet. Ask for the next state, so that the start of a turn is seen at once.
@@ -665,7 +666,9 @@ public partial class OpenFreeMapControl : UserControl
                 return;
               }
               pendingState = state;
-              if (updateTimer === null) updateTimer = setTimeout(applyLatestMapState, Math.max(0, delay));
+              if (updateTimer !== null) return;
+              if (delay <= 0) applyLatestMapState();
+              else updateTimer = setTimeout(applyLatestMapState, delay);
             };
 
             if (window.chrome?.webview) {

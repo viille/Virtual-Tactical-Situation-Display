@@ -5,6 +5,7 @@ using System.IO;
 using System.Text.Json;
 using Microsoft.Win32;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using TacticalDisplay.App.Commands;
@@ -46,7 +47,15 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private readonly DispatcherTimer _tacticalTelemetryTimer;
     private OwnshipState? _latestOwnship;
     private readonly DispatcherTimer _renderTimer;
+    private static readonly TimeSpan CalculationInterval = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan TurnEndDelay = TimeSpan.FromMilliseconds(500);
+    private const double VisibleHeadingChangeDeg = 0.02;
     private readonly HeadingSmoother _headingSmoother = new();
+    private readonly FramePacer _framePacer = new();
+    private bool _hasNewData;
+    private long _calculatedAt;
+    private long _headingMovedAt;
+    private bool _drawsTurnFrames;
     private readonly DispatcherTimer _airspaceTimer;
     private static readonly TimeSpan AtcRefreshInterval = TimeSpan.FromSeconds(60);
     private readonly VatsimAtcService _atcService = new();
@@ -206,10 +215,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             CreateAirspaceRegionOptions());
 
         // At a lower priority, frames come unevenly and a turn looks jerky.
-        _renderTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(1000.0 / Settings.RenderRateFps) };
+        _renderTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(1000.0 / 24) };
         _renderTimer.Tick += (_, _) =>
         {
-            RefreshPicture();
+            RefreshFrame();
             UpdateSimConnectCheckingTimeout();
             RunPeriodicUpkeep();
         };
@@ -391,15 +400,14 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     public double DisplayRefreshRateHz
     {
-        get => Settings.RenderRateFps;
+        get => Settings.EffectiveTurnRateHz;
         set
         {
             var rate = Math.Clamp(value, 10, 120);
-            if (Settings.RenderRateFps == rate)
+            if (Settings.EffectiveTurnRateHz == rate)
                 return;
 
-            Settings.RenderRateFps = rate;
-            _renderTimer.Interval = TimeSpan.FromMilliseconds(1000.0 / rate);
+            Settings.TurnRateHz = rate;
             Raise();
             Raise(nameof(Settings));
         }
@@ -1089,6 +1097,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         try
         {
             _renderTimer.Stop();
+            DrawTurnFrames(false);
             _tacticalTelemetryTimer.Stop();
             _airspaceTimer.Stop();
             _atcTimer.Stop();
@@ -2219,6 +2228,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         _repository.ApplySnapshot(snapshot, _classification, Settings);
+        _hasNewData = true;
         _latestOwnship = snapshot.Ownship;
         if (DataSourceModes.IsMsfs(Settings.DataSourceMode))
         {
@@ -2515,6 +2525,47 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
+    /// <summary>Calculates the picture only for new data. Between them only the heading changes, which costs next to nothing.</summary>
+    private void RefreshFrame()
+    {
+        if (_picture is not { } picture || _repository.Ownship is not { } ownship || _hasNewData ||
+            Stopwatch.GetElapsedTime(_calculatedAt) >= CalculationInterval)
+        {
+            RefreshPicture();
+            return;
+        }
+
+        var heading = GetShownHeading(ownship);
+        if (Math.Abs(GeoMath.SignedRelativeBearingDeg(picture.Ownship.HeadingDeg, heading)) < VisibleHeadingChangeDeg) return;
+        FollowTurn(heading);
+        Picture = picture with { Ownship = picture.Ownship with { HeadingDeg = heading } };
+    }
+
+    private double GetShownHeading(OwnshipState ownship) =>
+        _headingSmoother.GetHeading(ownship.HeadingDeg, ownship.Timestamp, ownship.SessionGeneration, DateTimeOffset.UtcNow);
+
+    /// <summary>A turn is drawn on the frames of the monitor. At other times the slower timer is enough.</summary>
+    private void FollowTurn(double heading)
+    {
+        if (_picture is { } shown && Math.Abs(GeoMath.SignedRelativeBearingDeg(shown.Ownship.HeadingDeg, heading)) >= VisibleHeadingChangeDeg)
+            _headingMovedAt = Stopwatch.GetTimestamp();
+        DrawTurnFrames(Settings.OrientationMode == ScopeOrientationMode.HeadingUp && _headingMovedAt != 0 &&
+            Stopwatch.GetElapsedTime(_headingMovedAt) < TurnEndDelay);
+    }
+
+    private void DrawTurnFrames(bool draw)
+    {
+        if (draw == _drawsTurnFrames) return;
+        _drawsTurnFrames = draw;
+        if (draw) CompositionTarget.Rendering += OnMonitorFrame;
+        else CompositionTarget.Rendering -= OnMonitorFrame;
+    }
+
+    private void OnMonitorFrame(object? sender, EventArgs e)
+    {
+        if (e is RenderingEventArgs frame && _framePacer.ShouldDraw(frame.RenderingTime, Settings.EffectiveTurnRateHz)) RefreshFrame();
+    }
+
     private void RefreshPicture()
     {
         if (_repository.Ownship is null)
@@ -2525,14 +2576,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         var basePicture = _repository.BuildPicture(Settings);
         var mappedTargets = basePicture.Targets.Select(ApplyManualOverride).ToList();
         var ownship = basePicture.Ownship;
-        Picture = basePicture with
-        {
-            Targets = mappedTargets,
-            Ownship = ownship with
-            {
-                HeadingDeg = _headingSmoother.GetHeading(ownship.HeadingDeg, ownship.Timestamp, ownship.SessionGeneration, DateTimeOffset.UtcNow)
-            }
-        };
+        var heading = GetShownHeading(ownship);
+        FollowTurn(heading);
+        Picture = basePicture with { Targets = mappedTargets, Ownship = ownship with { HeadingDeg = heading } };
+        _hasNewData = false;
+        _calculatedAt = Stopwatch.GetTimestamp();
         Raise(nameof(HeaderText));
         UpdateRefreshRate();
     }

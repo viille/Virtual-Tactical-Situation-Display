@@ -1541,11 +1541,12 @@ public sealed class WebDisplayServer : IAsyncDisposable
       }
     }
 
-    // The display gets two headings a second. A turn is drawn evenly between them, and only then more often.
+    // The display gets two headings a second. A turn is drawn evenly between them, on the frames of the screen.
     const turnMilliseconds = 550;
-    const turnFrameMilliseconds = 40;
+    const shortestTurnFrameMilliseconds = 11;
     let turn = null;
-    let turnTimer = null;
+    let turnFrame = null;
+    let turnDrawnAt = 0;
 
     function startTurn(fromDeg) {
       turn = null;
@@ -1555,20 +1556,22 @@ public sealed class WebDisplayServer : IAsyncDisposable
       if (Math.abs(delta) < 0.1 || Math.abs(delta) > 45) return;
       turn = { ownship: snapshot.ownship, fromDeg, delta, startedAt: performance.now() };
       snapshot.ownship.headingDeg = fromDeg;
-      if (turnTimer === null) turnTimer = setTimeout(drawTurn, turnFrameMilliseconds);
+      if (turnFrame === null) turnFrame = requestAnimationFrame(drawTurn);
     }
 
     function drawTurn() {
-      requestAnimationFrame(() => {
-        turnTimer = null;
-        if (!turn) return;
-        const progress = Math.min(1, (performance.now() - turn.startedAt) / turnMilliseconds);
+      turnFrame = null;
+      if (!turn) return;
+      const now = performance.now();
+      if (now - turnDrawnAt >= shortestTurnFrameMilliseconds) {
+        turnDrawnAt = now;
+        const progress = Math.min(1, (now - turn.startedAt) / turnMilliseconds);
         turn.ownship.headingDeg = normalize(turn.fromDeg + turn.delta * progress);
         if (progress >= 1) turn = null;
-        else turnTimer = setTimeout(drawTurn, turnFrameMilliseconds);
         moveMap();
         draw();
-      });
+      }
+      if (turn) turnFrame = requestAnimationFrame(drawTurn);
     }
 
     function updateText() {

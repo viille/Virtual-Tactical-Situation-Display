@@ -1458,13 +1458,13 @@
                                                     IsSnapToTickEnabled="True"
                                                     Value="{Binding MapLabelBackgroundOpacityPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                     Margin="4,2,4,0" />
-                                            <TextBlock Text="{Binding DisplayRefreshRateHz, StringFormat='Desktop display refresh rate: {0:0} Hz'}"
+                                            <TextBlock Text="{Binding DisplayRefreshRateHz, StringFormat='Desktop turn smoothness: {0:0} Hz'}"
                                                        Foreground="#7CB9A9"
                                                        Margin="4,8,4,0" />
                                             <Slider Minimum="10" Maximum="120" TickFrequency="1"
                                                     IsSnapToTickEnabled="True"
-                                                    AutomationProperties.Name="Desktop display refresh rate (Hz)"
-                                                    ToolTip="Scope update target and map update limit during turns. Actual updates depend on the simulator feed and renderer."
+                                                    AutomationProperties.Name="Desktop turn smoothness (Hz)"
+                                                    ToolTip="How often the map and scope are drawn in a turn. Lower it if the simulator or the computer slows down in turns. In straight flight the display is drawn only when there is new data."
                                                     Value="{Binding DisplayRefreshRateHz, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                     Margin="4,2,4,0" />
                                             <TextBlock Text="{Binding TrailLengthText}"
