@@ -21,11 +21,15 @@ public sealed class Collection : INotifyPropertyChanged
     public bool Unlocked { get; set; }
     public string? OwnerName { get; set; }
     public string? OrganizationName { get; set; }
+    /// <summary>The owner of the collection decides this in the dashboard.</summary>
+    public bool AllowOfflineCache { get; set; } = true;
     public DateTimeOffset? LastSyncedAt { get; set; }
     public string? CachedVersion { get; set; }
     [JsonIgnore] public bool ShowKneepadPages { get => _showKneepadPages; set => SetField(ref _showKneepadPages, value); }
     [JsonIgnore] public bool ShowMapFeaturesOnRadar { get => _showMapFeaturesOnRadar; set => SetField(ref _showMapFeaturesOnRadar, value); }
     [JsonIgnore] public bool CacheOffline { get => _cacheOffline; set => SetField(ref _cacheOffline, value); }
+    /// <summary>The user wants a copy on this computer and the owner allows it.</summary>
+    [JsonIgnore] public bool KeepsOfflineCopy => CacheOffline && AllowOfflineCache;
     [JsonIgnore] public bool IsActive { get => _isActive; set => SetField(ref _isActive, value); }
     [JsonIgnore] public bool UpdateAvailable => !string.Equals(CurrentVersion, CachedVersion, StringComparison.Ordinal);
     [JsonIgnore]
@@ -96,6 +100,8 @@ public sealed class DeviceLoginStartResponse
 {
     public string RequestId { get; set; } = "";
     public string RequestToken { get; set; } = "";
+    /// <summary>The browser shows the same code, so that the user can tell that both belong to this sign-in.</summary>
+    public string? UserCode { get; set; }
     public string LoginUrl { get; set; } = "";
     public DateTimeOffset ExpiresAt { get; set; }
     public int? PollIntervalSeconds { get; set; }
@@ -123,7 +129,14 @@ public sealed class CollectionsResponse { public List<Collection> Collections { 
 public sealed class RedeemShareCodeResponse { public Collection? Collection { get; set; } }
 public sealed class CollectionPagesResponse { public List<KneepadPage> Pages { get; set; } = []; }
 public sealed class CollectionMapFeaturesResponse { public List<MapFeature> MapFeatures { get; set; } = []; }
-public sealed class TelemetryEventRequest { public string EventName { get; set; } = ""; public object? Payload { get; set; } }
+public sealed class TelemetryEventRequest
+{
+    public string AnonymousInstallId { get; set; } = "";
+    public string AppVersion { get; set; } = "";
+    public string Platform { get; set; } = "windows";
+    public string EventName { get; set; } = "";
+    public object EventPayload { get; set; } = new Dictionary<string, object?>();
+}
 
 public enum AuthStatus { SignedOut, SigningIn, SignedIn, SessionExpired, OfflineUnknown }
-public sealed record AuthState(AuthStatus Status, UserAccount? User = null);
+public sealed record AuthState(AuthStatus Status, UserAccount? User = null, string? SignInCode = null);
