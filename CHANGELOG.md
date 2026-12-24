@@ -14,10 +14,16 @@ All changes since 0.16.2, the previous final version. The release candidate sect
 - Tablet: require a pairing code on other devices, compress `/api/snapshot`, and work without WebGL or internet access.
 - TacticalLink: detect silent connections, limit reconnecting, and report stalled server loops from `/healthz`. The server has changed since 0.16.2 and is updated separately.
 - AAR: embed MSFS AAR Bridge 1.1.10, which no longer empties full tanks, and correct the fuel accounting. AAR stays experimental until its live test with two aircraft in 0.17.
-- Cloud: send the Cloud usage events only when diagnostic telemetry is allowed, with the anonymous installation ID and without the session token (`CloudTelemetryConsent`). They were sent regardless of the setting, but the service rejected them.
-- Cloud: follow the owner's "Allow offline use" setting (`allowOfflineCache`). A forbidden copy is removed when the collection list is read. Needs migration 0008 on the service first, which allows copies for existing collections.
-- Cloud: show the sign-in code of the browser in the app, sync the other collections when one cannot be read (`SyncAllAsync`), update collections without an offline copy when their version changes (`NeedsSync`), and show errors such as a full disk instead of closing.
+- Cloud: send usage events only with consent, follow the owner's offline setting, and keep syncing when one collection fails.
 - Releases: run the tests, and check the bridge package, release notes, and changelog before publishing.
+
+## 0.16.4-rc.6 - 2026-12-24
+Cloud only. The display, traffic, and refueling are the same as in 0.16.4-rc.5.
+- Send the Cloud usage events only when diagnostic telemetry is allowed, with the anonymous installation ID and without the session token (`CloudTelemetryConsent`). They were sent regardless of the setting, but the service rejected them.
+- Follow the owner's "Allow offline use" setting (`allowOfflineCache`). A forbidden copy is removed when the collection list is read. Service migration 0008 allows copies for existing collections and has been run.
+- Show the sign-in code (`userCode`) when the service sends one. It comes with the next update of the service.
+- Sync the other collections when one cannot be read (`SyncAllAsync`), and update collections without an offline copy when their version changes (`NeedsSync`).
+- Show errors such as a full disk in the Cloud settings. They ended the app from `async void` handlers.
 
 ## 0.16.4-rc.5 - 2026-12-24
 - Mark air refueling (AAR) as experimental in the TacticalLink panel and the help. Its live test with two aircraft moves to 0.17.
