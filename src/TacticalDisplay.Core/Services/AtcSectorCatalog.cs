@@ -4,7 +4,7 @@ using TacticalDisplay.Core.Models;
 
 namespace TacticalDisplay.Core.Services;
 
-/// <summary>Finds the area of a VATSIM controller from its callsign, using the files of the VAT-Spy Data Project.</summary>
+/// <summary>Finds the area of a VATSIM controller from its callsign, using the files of the VAT-Spy Data Project and the SimAware TRACON Project.</summary>
 public sealed class AtcSectorCatalog
 {
     private readonly Dictionary<string, (string Id, AirspaceCoordinate Location)> _airports = new(StringComparer.OrdinalIgnoreCase);
@@ -12,6 +12,9 @@ public sealed class AtcSectorCatalog
     private readonly Dictionary<string, string> _boundaryIdsByIcao = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string[]> _upperRegions = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<AirspacePolygon>> _boundaries = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly Dictionary<string, string> _approachKeysByCallsign = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (string Id, List<AirspacePolygon> Polygons)> _approaches = new(StringComparer.OrdinalIgnoreCase);
 
     private AtcSectorCatalog() { }
 
@@ -26,6 +29,26 @@ public sealed class AtcSectorCatalog
         return catalog;
     }
 
+    /// <summary>Adds the approach areas of the SimAware TRACON Project. Without them, approach is shown only at its airport.</summary>
+    /// <exception cref="InvalidDataException">The file does not contain any approach areas.</exception>
+    public void AddApproaches(JsonElement boundaries)
+    {
+        foreach (var (id, properties, polygons) in ReadFeatures(boundaries))
+        {
+            if (polygons.Count == 0 || !properties.TryGetProperty("prefix", out var prefixes) || prefixes.ValueKind != JsonValueKind.Array) continue;
+            // An area without a suffix is for approach. TWR is for towers that also give radar service, such as EFRO_R_TWR.
+            var suffix = properties.TryGetProperty("suffix", out var node) && node.ValueKind == JsonValueKind.String ? node.GetString() : "APP";
+            var callsigns = prefixes.EnumerateArray().Select(prefix => $"{prefix.GetString()}_{suffix}").Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (callsigns.Length == 0) continue;
+            // The first callsign names the area, because different areas can have the same ID.
+            var key = _approachKeysByCallsign.GetValueOrDefault(callsigns[0], callsigns[0]);
+            if (!_approaches.TryGetValue(key, out var area)) _approaches[key] = area = (id, []);
+            area.Polygons.AddRange(polygons);
+            foreach (var callsign in callsigns) _approachKeysByCallsign.TryAdd(callsign, key);
+        }
+        if (_approaches.Count == 0) throw new InvalidDataException("The approach data does not contain any areas.");
+    }
+
     public IReadOnlyList<AtcSector> Resolve(IEnumerable<AtcPosition> positions) => Locate(positions).Sectors;
 
     /// <summary>Groups center positions by sector and all others, from clearance delivery to approach, by airport.</summary>
@@ -33,6 +56,7 @@ public sealed class AtcSectorCatalog
     {
         var sectors = new Dictionary<string, List<AtcPosition>>(StringComparer.OrdinalIgnoreCase);
         var airports = new Dictionary<string, List<AtcPosition>>(StringComparer.OrdinalIgnoreCase);
+        var approaches = new Dictionary<string, List<AtcPosition>>(StringComparer.OrdinalIgnoreCase);
         var unplaced = new List<AtcPosition>();
         foreach (var position in positions.OrderBy(position => position.Callsign, StringComparer.Ordinal))
         {
@@ -43,17 +67,17 @@ public sealed class AtcSectorCatalog
                 foreach (var id in ids) Add(sectors, id, position);
                 if (ids.Count == 0) unplaced.Add(position);
             }
-            else if (parts.Length >= 2 && _airports.TryGetValue(parts[0], out var airport))
-            {
-                Add(airports, airport.Id, position);
-            }
             else
             {
-                unplaced.Add(position);
+                var approach = parts.Length >= 2 ? FindApproach(parts[..^1], parts[^1]) : null;
+                if (approach is not null) Add(approaches, approach, position);
+                if (parts.Length >= 2 && _airports.TryGetValue(parts[0], out var airport)) Add(airports, airport.Id, position);
+                else if (approach is null) unplaced.Add(position);
             }
         }
 
         var located = sectors.Select(pair => new AtcSector(pair.Key, pair.Value, _boundaries[pair.Key], null))
+            .Concat(approaches.Select(pair => new AtcSector(_approaches[pair.Key].Id, pair.Value, _approaches[pair.Key].Polygons, null, IsApproach: true)))
             .Concat(airports.Select(pair => new AtcSector(pair.Key, pair.Value.OrderBy(StationOrder).ToArray(), [], _airports[pair.Key].Location)))
             .OrderBy(sector => sector.Id, StringComparer.Ordinal)
             .ToArray();
@@ -92,6 +116,21 @@ public sealed class AtcSectorCatalog
                     .Where(_boundaries.ContainsKey).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         }
         return [];
+    }
+
+    /// <summary>EFHK_E_APP is the area of EFHK_E when it has one, or else that of EFHK. Departure without its own area uses the approach area.</summary>
+    private string? FindApproach(string[] parts, string station)
+    {
+        string[] suffixes = station.Equals("DEP", StringComparison.OrdinalIgnoreCase) ? ["DEP", "APP"] : [station];
+        foreach (var suffix in suffixes)
+        {
+            for (var length = parts.Length; length > 0; length--)
+            {
+                var callsign = $"{string.Join('_', parts[..length])}_{suffix}";
+                if (_approachKeysByCallsign.TryGetValue(callsign, out var key)) return key;
+            }
+        }
+        return null;
     }
 
     private void ReadVatSpyData(string text)
@@ -133,6 +172,15 @@ public sealed class AtcSectorCatalog
 
     private void ReadBoundaries(JsonElement root)
     {
+        foreach (var (id, _, polygons) in ReadFeatures(root))
+        {
+            if (!_boundaries.TryGetValue(id, out var list)) _boundaries[id] = list = [];
+            list.AddRange(polygons);
+        }
+    }
+
+    private static IEnumerable<(string Id, JsonElement Properties, IReadOnlyList<AirspacePolygon> Polygons)> ReadFeatures(JsonElement root)
+    {
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("features", out var features) || features.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("The sector boundaries are not a GeoJSON feature collection.");
         foreach (var feature in features.EnumerateArray())
@@ -148,7 +196,7 @@ public sealed class AtcSectorCatalog
                 "MultiPolygon" => coordinates.EnumerateArray().ToArray(),
                 _ => Array.Empty<JsonElement>()
             };
-            if (!_boundaries.TryGetValue(id, out var list)) _boundaries[id] = list = [];
+            var list = new List<AirspacePolygon>();
             foreach (var polygon in polygons)
             {
                 if (polygon.GetArrayLength() == 0) continue;
@@ -158,6 +206,7 @@ public sealed class AtcSectorCatalog
                     .ToArray();
                 if (exterior.Length >= 3) list.Add(new AirspacePolygon(exterior));
             }
+            yield return (id, properties, list);
         }
     }
 

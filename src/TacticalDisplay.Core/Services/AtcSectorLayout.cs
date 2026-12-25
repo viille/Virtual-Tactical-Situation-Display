@@ -34,20 +34,24 @@ public static class AtcSectorLayout
     public static IReadOnlyList<AtcListGroup> List(IReadOnlyList<AtcSector> sectors, double latitudeDeg, double longitudeDeg, double rangeNm)
     {
         var frame = new LocalFrame(latitudeDeg, longitudeDeg);
-        var own = FindPositionsAt(sectors, latitudeDeg, longitudeDeg);
-        var others = sectors.Where(sector => sector.Polygons.Any(polygon => Clip(frame.ToLocal(polygon.Exterior), rangeNm).Count >= 3))
-            .SelectMany(sector => sector.Positions)
-            .DistinctBy(position => position.Callsign)
-            .Except(own)
-            .ToArray();
-        var groups = new List<AtcListGroup>();
-        if (own.Count > 0) groups.Add(new("YOUR SECTOR", own));
-        groups.AddRange(sectors.Where(sector => sector.Polygons.Count == 0 && sector.Location is not null)
+        var airports = sectors.Where(sector => sector.Polygons.Count == 0 && sector.Location is not null)
             .Select(sector => (Sector: sector, Distance: frame.DistanceNm(sector.Location!)))
             .Where(item => item.Distance <= rangeNm)
             .OrderBy(item => item.Distance)
             .Take(MaxListedAirports)
-            .Select(item => new AtcListGroup($"{item.Sector.Id} {item.Distance:0} NM", item.Sector.Positions)));
+            .ToArray();
+        // Approach is listed with its airport, and by its area only when the airport is out of range or not known.
+        var listed = airports.SelectMany(item => item.Sector.Positions).ToHashSet();
+        var own = FindPositionsAt(sectors, latitudeDeg, longitudeDeg).Where(position => !listed.Contains(position)).ToArray();
+        var others = sectors.Where(sector => sector.Polygons.Any(polygon => Clip(frame.ToLocal(polygon.Exterior), rangeNm).Count >= 3))
+            .SelectMany(sector => sector.Positions)
+            .DistinctBy(position => position.Callsign)
+            .Except(own)
+            .Except(listed)
+            .ToArray();
+        var groups = new List<AtcListGroup>();
+        if (own.Length > 0) groups.Add(new("YOUR SECTOR", own));
+        groups.AddRange(airports.Select(item => new AtcListGroup($"{item.Sector.Id} {item.Distance:0} NM", item.Sector.Positions)));
         if (others.Length > 0) groups.Add(new("OTHER SECTORS", others));
         return groups;
     }

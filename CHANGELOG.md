@@ -6,7 +6,7 @@
 All changes since 0.16.2, the previous final version. The release candidate sections below have the details.
 - Display: turn the map, compass, and scope together at 60 Hz (`TurnRateHz` replaces `RenderRateFps`), and draw less for each frame (`ScopeTextCache`, `TrailThinner`, `OutlineSimplifier`).
 - Airspace: always draw the ADIZ, show V-LARA bookings up to three hours ahead, and keep bookings through feed outages.
-- ATC: color open VATSIM sectors and airports, and list their frequencies beside the map.
+- ATC: outline open VATSIM area control, draw approach areas with a soft inner edge, mark open airports with their services, and list their frequencies beside the map.
 - Traffic: show moving and identified ground traffic, and aircraft below 200 ft. The minimum tracked altitude is now zero, and the former 200 ft default is migrated once.
 - Callsigns: match with trajectory evidence over about ten minutes and the MSFS aircraft type, correct them by hand, and share them over TacticalLink.
 - Recovery: restart after a crash or a dead render thread (`RenderThreadMonitor`), recreate the map and kneepad browsers, keep running when settings cannot be saved, and limit the time of every shutdown step.
@@ -16,6 +16,12 @@ All changes since 0.16.2, the previous final version. The release candidate sect
 - AAR: embed MSFS AAR Bridge 1.1.10, which no longer empties full tanks, and correct the fuel accounting. AAR stays experimental until its live test with two aircraft in 0.17.
 - Cloud: send usage events only with consent, follow the owner's offline setting, and keep syncing when one collection fails.
 - Releases: run the tests, and check the bridge package, release notes, and changelog before publishing.
+
+## 0.16.4-rc.7 - 2026-12-25
+- Draw open center sectors (`_CTR`, `_FSS`) as a thicker blue outline with a narrow, dim inner band on the scope and tablet. The fill tinted the whole map inside a large sector such as `EFIN_CTR`.
+- Draw open approach areas with a thin outline and a wide band that fades inwards (`AtcSector.IsApproach`), including towers with radar service such as `EFRO_R_TWR`. The areas come from the latest release of the SimAware TRACON Project and are cached for a week. Without them, approach is shown only at its airport.
+- Write the open services of each airport (`D G T A`) under its dot (`AtcSector.Services`).
+- Approach positions without a known airport are placed by their area instead of being listed as not on the map.
 
 ## 0.16.4-rc.6 - 2026-12-24
 Cloud only. The display, traffic, and refueling are the same as in 0.16.4-rc.5.

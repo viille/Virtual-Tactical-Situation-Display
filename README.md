@@ -89,9 +89,9 @@ TacticalLink is opt-in. VTSD Cloud sign-in alone does not connect or share locat
 
 ## VATSIM ATC
 
-`ATC` colors the sectors and airports that have open VATSIM ATC in blue on the map. A column beside the scope lists the frequencies: UNICOM first, then the sector you are in, the airports in range from the nearest, and the other sectors. Click its header to fold it. Sectors are found from the controller's callsign, so the drawn area can differ from the one the controller really covers. Altitude limits are not shown, and positions without a known location are listed under `Settings`.
+`ATC` shows open VATSIM ATC in blue: a thicker line around area control, a thin line with a wide soft inner edge around approach areas, and a dot on airports. The letters under the dot tell what is open: `D` delivery, `G` ground, `T` tower, and `A` approach. A column beside the scope lists the frequencies: UNICOM first, then the sector you are in, the airports in range from the nearest, and the other sectors. Click its header to fold it. Sectors are found from the controller's callsign, so the drawn area can differ from the one the controller really covers. Altitude limits are not shown, and positions without a known location are listed under `Settings`.
 
-Sector boundaries come from the [VAT-Spy Data Project](https://github.com/vatsimnetwork/vatspy-data-project), licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+Sector boundaries come from the [VAT-Spy Data Project](https://github.com/vatsimnetwork/vatspy-data-project), licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Approach areas come from the [SimAware TRACON Project](https://github.com/vatsimnetwork/simaware-tracon-project).
 
 ## Tablet Display
 
