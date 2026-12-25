@@ -76,9 +76,15 @@ public sealed class TacticalScopeControl : FrameworkElement
         typeof(TacticalScopeControl),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
-    private static readonly Brush AtcSectorBrush = CreateFrozenBrush(Color.FromArgb(26, 120, 190, 255));
-    private static readonly Brush AtcAirportBrush = CreateFrozenBrush(Color.FromRgb(120, 190, 255));
-    private static readonly Pen AtcSectorPen = CreateFrozenPen(Color.FromArgb(170, 120, 190, 255), 1.1);
+    private static readonly Color AtcColor = Color.FromRgb(120, 190, 255);
+    private static readonly Brush AtcAirportBrush = CreateFrozenBrush(AtcColor);
+    // Drawn on top of each other inside the border, so that the band fades inwards and the middle of the map stays clear.
+    // Approach has a wide band. Area control is large, so it has a thicker line and only a narrow, dim band.
+    private static readonly Pen[] AtcApproachBandPens =
+        [CreateFrozenPen(Color.FromArgb(26, 120, 190, 255), 24), CreateFrozenPen(Color.FromArgb(26, 120, 190, 255), 16), CreateFrozenPen(Color.FromArgb(31, 120, 190, 255), 8)];
+    private static readonly Pen[] AtcSectorBandPens = [CreateFrozenPen(Color.FromArgb(26, 120, 190, 255), 8)];
+    private static readonly Pen AtcApproachPen = CreateFrozenPen(Color.FromArgb(170, 120, 190, 255), 1.1);
+    private static readonly Pen AtcSectorPen = CreateFrozenPen(Color.FromArgb(170, 120, 190, 255), 1.8);
 
     private static Brush CreateFrozenBrush(Color color)
     {
@@ -194,6 +200,7 @@ public sealed class TacticalScopeControl : FrameworkElement
         var turn = GetTurn(center, ownshipHeadingDeg);
         DrawTurningLayer(dc, _areaLayer, turn);
         DrawOptionalOverlay(() => DrawAirspaceLabels(dc, turn));
+        DrawOptionalOverlay(() => DrawAirportLabels(dc, turn));
         DrawTurningLayer(dc, _sectorLayer, turn);
         DrawOptionalOverlay(() => DrawBullseye(dc, center, radius, ownshipHeadingDeg));
         DrawRings(dc, center, radius);
@@ -446,6 +453,7 @@ public sealed class TacticalScopeControl : FrameworkElement
     private Drawing? _sectorLayer;
     private Drawing? _trailLayer;
     private List<AreaLabel> _areaLabels = [];
+    private List<(Point Place, string Services)> _airportLabels = [];
 
     private void UpdateTurningLayers(double radius)
     {
@@ -456,6 +464,7 @@ public sealed class TacticalScopeControl : FrameworkElement
         if (key == _layerKey) return;
         _layerKey = key;
         _areaLabels = [];
+        _airportLabels = [];
         _areaLayer = CreateLayer(dc => DrawAirspaces(dc, radius));
         _sectorLayer = CreateLayer(dc => DrawAtcSectors(dc, radius));
         _trailLayer = CreateLayer(dc => DrawTrails(dc, radius));
@@ -564,12 +573,40 @@ public sealed class TacticalScopeControl : FrameworkElement
             foreach (var polygon in sector.Polygons)
             {
                 var projected = ProjectAirspacePolygon(polygon, radius);
-                if (projected.Count >= 3 && CanBeSeen(projected)) dc.DrawGeometry(AtcSectorBrush, AtcSectorPen, BuildAirspaceGeometry(projected));
+                if (projected.Count < 3 || !CanBeSeen(projected)) continue;
+                var geometry = BuildAirspaceGeometry(projected);
+                dc.PushClip(geometry);
+                foreach (var pen in sector.IsApproach ? AtcApproachBandPens : AtcSectorBandPens) dc.DrawGeometry(null, pen, geometry);
+                dc.Pop();
+                dc.DrawGeometry(null, sector.IsApproach ? AtcApproachPen : AtcSectorPen, geometry);
             }
 
             if (sector.Location is not { } position) continue;
-            dc.DrawEllipse(AtcAirportBrush, null, ProjectNorthUp(position.LatitudeDeg, position.LongitudeDeg, radius), 4.5, 4.5);
+            var place = ProjectNorthUp(position.LatitudeDeg, position.LongitudeDeg, radius);
+            dc.DrawEllipse(AtcAirportBrush, null, place, 4.5, 4.5);
+            if (sector.Services.Length > 0) _airportLabels.Add((place, sector.Services));
         }
+
+        // Where airports are close together, the nearest ones keep their letters.
+        _airportLabels.Sort((a, b) => ((Vector)a.Place).LengthSquared.CompareTo(((Vector)b.Place).LengthSquared));
+    }
+
+    /// <summary>The open services of each airport under its dot, upright in turns. The map has the airport names.</summary>
+    private void DrawAirportLabels(DrawingContext dc, Matrix turn)
+    {
+        var usedAreas = new List<Rect>(_airportLabels.Count);
+        dc.PushClip(new RectangleGeometry(new Rect(0, 0, RenderSize.Width, RenderSize.Height)));
+        foreach (var (place, services) in _airportLabels)
+        {
+            var point = turn.Transform(place);
+            var letters = _texts.Get(services, AtcColor, 11, FontWeights.Bold, halo: true);
+            var area = new Rect(point.X - letters.Width / 2.0, point.Y + 6, letters.Width, letters.Height);
+            if (usedAreas.Any(area.IntersectsWith)) continue;
+            letters.Draw(dc, area.Left, area.Top);
+            usedAreas.Add(area);
+        }
+
+        dc.Pop();
     }
 
     private List<Point> ProjectAirspacePolygon(AirspacePolygon polygon, double radius)

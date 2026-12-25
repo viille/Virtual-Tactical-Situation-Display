@@ -29,6 +29,12 @@ public sealed class AtcSectorTests : IDisposable
         {"type":"Feature","properties":{"id":"EETT"},"geometry":{"type":"Polygon","coordinates":[[[20,57],[30,57],[30,60],[20,60],[20,57]]]}},
         {"type":"Feature","properties":{"id":"EGTT"},"geometry":{"type":"Polygon","coordinates":[[[-5,50],[1,50],[1,54],[-5,54],[-5,50]]]}}]}
         """;
+    private const string Approaches = """
+        {"type":"FeatureCollection","features":[
+        {"type":"Feature","properties":{"id":"EFHK","prefix":["EFHK","HEL"],"name":"Helsinki Radar"},"geometry":{"type":"MultiPolygon","coordinates":[[[[24,60],[26,60],[26,61],[24,61],[24,60]]]]}},
+        {"type":"Feature","properties":{"id":"EFRO_R","prefix":["EFRO_R"],"suffix":"TWR"},"geometry":{"type":"Polygon","coordinates":[[[25,66],[27,66],[27,67],[25,67],[25,66]]]}},
+        {"type":"Feature","properties":{"id":"SCT","prefix":["SCT"]},"geometry":{"type":"Polygon","coordinates":[[[-119,33],[-117,33],[-117,35],[-119,35],[-119,33]]]}}]}
+        """;
     private const string Feed = """
         {"controllers":[
         {"callsign":"EFIN_C_CTR","frequency":"121.3","facility":6},
@@ -132,6 +138,66 @@ public sealed class AtcSectorTests : IDisposable
         Assert.Equal(["NOWHERE_TWR", "XX_CTR"], overview.Unplaced.Select(position => position.Callsign));
     }
 
+    [Theory]
+    [InlineData("EFHK_APP", "EFHK")]
+    [InlineData("EFHK_E_APP", "EFHK")]
+    [InlineData("HEL_DEP", "EFHK")]
+    [InlineData("SCT_APP", "SCT")]
+    [InlineData("EFRO_R_TWR", "EFRO_R")]
+    [InlineData("EFRO__TWR", "")]
+    [InlineData("EFHK_TWR", "")]
+    [InlineData("EFIN_CTR", "")]
+    public void OnlyApproachAndRadarTowersHaveAnApproachArea(string callsign, string expected)
+    {
+        var areas = Catalog(withApproaches: true).Resolve([new(callsign, "121.300")]).Where(sector => sector.IsApproach);
+
+        Assert.Equal(expected, string.Join(",", areas.Select(area => area.Id)));
+    }
+
+    [Fact]
+    public void ApproachOfOneAreaIsFilledOnce()
+    {
+        var areas = Catalog(withApproaches: true).Resolve([new("EFHK_APP", "119.100"), new("HEL_APP", "129.850")]).Where(sector => sector.IsApproach);
+
+        Assert.Equal(2, Assert.Single(areas).Positions.Count);
+    }
+
+    [Fact]
+    public void ApproachIsListedOnceAndAlsoWhenItsAirportIsOutOfRange()
+    {
+        var sectors = Catalog(withApproaches: true).Resolve([new("EFHK_APP", "119.100")]);
+
+        Assert.Equal(["EFHK 11 NM"], AtcSectorLayout.List(sectors, 60.5, 25, 40).Select(group => group.Title));
+        Assert.Equal(["YOUR SECTOR"], AtcSectorLayout.List(sectors, 60.9, 25, 20).Select(group => group.Title));
+        Assert.Equal(["OTHER SECTORS"], AtcSectorLayout.List(sectors, 61.1, 25, 20).Select(group => group.Title));
+    }
+
+    [Fact]
+    public void AirportTellsItsOpenServices()
+    {
+        var airport = Assert.Single(Catalog().Resolve([new("EFHK_APP", "119.100"), new("EFHK_DEP", "119.900"), new("EFHK_E_TWR", "118.600"),
+            new("EFHK_GND", "121.800"), new("EFHK_ATIS", "135.075")]));
+
+        Assert.Equal("G T A", airport.Services);
+    }
+
+    [Fact]
+    public async Task ApproachAreasAreOptionalAndTriedAgain()
+    {
+        var clock = new ManualClock(DateTimeOffset.UtcNow);
+        var handler = new Handler();
+        using var service = new VatsimAtcService(new HttpClient(handler), _directory, clock);
+
+        Assert.DoesNotContain((await service.LoadAsync(null, CancellationToken.None)).Sectors, sector => sector.IsApproach);
+        handler.Approaches = Approaches;
+        clock.Advance(TimeSpan.FromMinutes(11));
+        Assert.Contains((await service.LoadAsync(null, CancellationToken.None)).Sectors, sector => sector.IsApproach);
+
+        // The saved copy is enough for the next start.
+        using var next = new VatsimAtcService(new HttpClient(new Handler()), _directory, clock);
+        Assert.Contains((await next.LoadAsync(null, CancellationToken.None)).Sectors, sector => sector.IsApproach);
+    }
+
     [Fact]
     public void SectorAcrossTheDateLineStaysInOnePiece()
     {
@@ -177,10 +243,14 @@ public sealed class AtcSectorTests : IDisposable
         Assert.Equal(1, handler.BoundaryRequests);
     }
 
-    private static AtcSectorCatalog Catalog()
+    private static AtcSectorCatalog Catalog(bool withApproaches = false)
     {
         using var document = JsonDocument.Parse(Boundaries);
-        return AtcSectorCatalog.Parse(VatSpy, document.RootElement);
+        var catalog = AtcSectorCatalog.Parse(VatSpy, document.RootElement);
+        if (!withApproaches) return catalog;
+        using var approaches = JsonDocument.Parse(Approaches);
+        catalog.AddApproaches(approaches.RootElement);
+        return catalog;
     }
 
     private sealed class ManualClock(DateTimeOffset now) : TimeProvider
@@ -194,13 +264,15 @@ public sealed class AtcSectorTests : IDisposable
     {
         public bool FeedWorks { get; set; } = true;
         public string Boundaries { get; init; } = AtcSectorTests.Boundaries;
+        public string? Approaches { get; set; }
         public int BoundaryRequests { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
-            if (path.EndsWith(".geojson")) BoundaryRequests++;
-            var text = path.EndsWith(".geojson") ? Boundaries : path.EndsWith(".dat") ? VatSpy : FeedWorks ? Feed : null;
+            var isApproaches = path.EndsWith("/TRACONBoundaries.geojson");
+            if (path.EndsWith(".geojson") && !isApproaches) BoundaryRequests++;
+            var text = isApproaches ? Approaches : path.EndsWith(".geojson") ? Boundaries : path.EndsWith(".dat") ? VatSpy : FeedWorks ? Feed : null;
             return Task.FromResult(text is null
                 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(text) });

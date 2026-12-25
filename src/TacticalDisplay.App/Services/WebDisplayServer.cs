@@ -2054,25 +2054,53 @@ public sealed class WebDisplayServer : IAsyncDisposable
     function drawAtcSectors(center, radius) {
       if (!snapshot.showAtcSectors) return;
       ctx.save();
-      ctx.strokeStyle = 'rgba(120,190,255,0.67)';
-      ctx.lineWidth = 1.1;
+      const airports = [];
       for (const sector of snapshot.atcSectors || []) {
-        ctx.fillStyle = 'rgba(120,190,255,0.1)';
         for (const polygon of sector.polygons || []) {
           const points = projectAirspacePolygon(polygon, center, radius);
           if (points.length < 3 || !intersectsViewport(points)) continue;
           ctx.beginPath();
           points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
           ctx.closePath();
-          ctx.fill();
+          // The same bands as on the desktop: wide for approach, narrow and dim for area control.
+          ctx.save();
+          ctx.clip();
+          for (const [width, alpha] of sector.isApproach ? [[24, 0.1], [16, 0.1], [8, 0.12]] : [[8, 0.1]]) {
+            ctx.lineWidth = width;
+            ctx.strokeStyle = `rgba(120,190,255,${alpha})`;
+            ctx.stroke();
+          }
+          ctx.restore();
+          ctx.lineWidth = sector.isApproach ? 1.1 : 1.8;
+          ctx.strokeStyle = 'rgba(120,190,255,0.67)';
           ctx.stroke();
         }
         if (!sector.location) continue;
         const point = projectGeo(sector.location.latitudeDeg, sector.location.longitudeDeg, center, radius, false);
-        ctx.fillStyle = 'rgb(120,190,255)';
+        airports.push({ sector, point, distance: Math.hypot(point.x - center.x, point.y - center.y) });
+      }
+
+      // Same letters as on the desktop: where airports are close together, the nearest ones keep theirs.
+      airports.sort((a, b) => a.distance - b.distance);
+      ctx.fillStyle = 'rgb(120,190,255)';
+      ctx.strokeStyle = 'rgba(0,8,10,0.86)';
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      ctx.font = '700 11px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const used = [];
+      for (const { sector, point } of airports) {
         ctx.beginPath();
         ctx.arc(point.x, point.y, 4.5, 0, Math.PI * 2);
         ctx.fill();
+        if (!sector.services) continue;
+        const width = ctx.measureText(sector.services).width;
+        const box = { left: point.x - width / 2, right: point.x + width / 2, top: point.y + 7, bottom: point.y + 20 };
+        if (used.some(other => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top)) continue;
+        used.push(box);
+        ctx.strokeText(sector.services, point.x, box.top);
+        ctx.fillText(sector.services, point.x, box.top);
       }
       ctx.restore();
     }
