@@ -2054,10 +2054,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     function drawAtcSectors(center, radius) {
       if (!snapshot.showAtcSectors) return;
       ctx.save();
-      ctx.strokeStyle = 'rgba(120,190,255,0.67)';
-      ctx.lineWidth = 1.1;
       const airports = [];
-      ctx.fillStyle = 'rgba(120,190,255,0.1)';
       for (const sector of snapshot.atcSectors || []) {
         for (const polygon of sector.polygons || []) {
           const points = projectAirspacePolygon(polygon, center, radius);
@@ -2065,7 +2062,17 @@ public sealed class WebDisplayServer : IAsyncDisposable
           ctx.beginPath();
           points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
           ctx.closePath();
-          if (sector.isApproach) ctx.fill();
+          // The same bands as on the desktop: wide for approach, narrow and dim for area control.
+          ctx.save();
+          ctx.clip();
+          for (const [width, alpha] of sector.isApproach ? [[24, 0.1], [16, 0.1], [8, 0.12]] : [[8, 0.1]]) {
+            ctx.lineWidth = width;
+            ctx.strokeStyle = `rgba(120,190,255,${alpha})`;
+            ctx.stroke();
+          }
+          ctx.restore();
+          ctx.lineWidth = sector.isApproach ? 1.1 : 1.8;
+          ctx.strokeStyle = 'rgba(120,190,255,0.67)';
           ctx.stroke();
         }
         if (!sector.location) continue;

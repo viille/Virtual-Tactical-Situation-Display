@@ -78,8 +78,13 @@ public sealed class TacticalScopeControl : FrameworkElement
 
     private static readonly Color AtcColor = Color.FromRgb(120, 190, 255);
     private static readonly Brush AtcAirportBrush = CreateFrozenBrush(AtcColor);
-    private static readonly Brush AtcApproachBrush = CreateFrozenBrush(Color.FromArgb(26, 120, 190, 255));
-    private static readonly Pen AtcSectorPen = CreateFrozenPen(Color.FromArgb(170, 120, 190, 255), 1.1);
+    // Drawn on top of each other inside the border, so that the band fades inwards and the middle of the map stays clear.
+    // Approach has a wide band. Area control is large, so it has a thicker line and only a narrow, dim band.
+    private static readonly Pen[] AtcApproachBandPens =
+        [CreateFrozenPen(Color.FromArgb(26, 120, 190, 255), 24), CreateFrozenPen(Color.FromArgb(26, 120, 190, 255), 16), CreateFrozenPen(Color.FromArgb(31, 120, 190, 255), 8)];
+    private static readonly Pen[] AtcSectorBandPens = [CreateFrozenPen(Color.FromArgb(26, 120, 190, 255), 8)];
+    private static readonly Pen AtcApproachPen = CreateFrozenPen(Color.FromArgb(170, 120, 190, 255), 1.1);
+    private static readonly Pen AtcSectorPen = CreateFrozenPen(Color.FromArgb(170, 120, 190, 255), 1.8);
 
     private static Brush CreateFrozenBrush(Color color)
     {
@@ -568,7 +573,12 @@ public sealed class TacticalScopeControl : FrameworkElement
             foreach (var polygon in sector.Polygons)
             {
                 var projected = ProjectAirspacePolygon(polygon, radius);
-                if (projected.Count >= 3 && CanBeSeen(projected)) dc.DrawGeometry(sector.IsApproach ? AtcApproachBrush : null, AtcSectorPen, BuildAirspaceGeometry(projected));
+                if (projected.Count < 3 || !CanBeSeen(projected)) continue;
+                var geometry = BuildAirspaceGeometry(projected);
+                dc.PushClip(geometry);
+                foreach (var pen in sector.IsApproach ? AtcApproachBandPens : AtcSectorBandPens) dc.DrawGeometry(null, pen, geometry);
+                dc.Pop();
+                dc.DrawGeometry(null, sector.IsApproach ? AtcApproachPen : AtcSectorPen, geometry);
             }
 
             if (sector.Location is not { } position) continue;
