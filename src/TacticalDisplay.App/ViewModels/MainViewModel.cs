@@ -79,6 +79,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private bool _hasAdizClearance;
     private string _adizWarningText = string.Empty;
     private bool _isAdizWarningUrgent;
+    private bool _canClearAdiz;
+    private long _adizClearanceChangedAt;
     private bool _msfsRunning;
     private DateTimeOffset _msfsCheckedAt = DateTimeOffset.MinValue;
     private string _simConnectText = "N/A";
@@ -302,6 +304,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         get => _isAdizWarningUrgent;
         private set => SetField(ref _isAdizWarningUrgent, value);
+    }
+    public bool CanClearAdiz
+    {
+        get => _canClearAdiz;
+        private set => SetField(ref _canClearAdiz, value);
     }
 
     public string TrafficText
@@ -1404,6 +1411,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void ToggleAdizClearance()
     {
+        // The mark that turns the clearance off appears where the button was, so a double click must not press both.
+        if (_adizClearanceChangedAt != 0 && Stopwatch.GetElapsedTime(_adizClearanceChangedAt) < TimeSpan.FromMilliseconds(700)) return;
+        _adizClearanceChangedAt = Stopwatch.GetTimestamp();
         HasAdizClearance = !HasAdizClearance;
         _adizMonitor.Reset();
         UpdateAdizWarning();
@@ -1415,6 +1425,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             ? _adizMonitor.Update(ownship, Airspaces, HasAdizClearance, DateTimeOffset.UtcNow)
             : null;
         IsAdizWarningUrgent = warning?.IsUrgent == true;
+        CanClearAdiz = warning?.CanBeCleared == true;
         AdizWarningText = warning?.Text ?? string.Empty;
     }
 

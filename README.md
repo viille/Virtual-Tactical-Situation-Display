@@ -63,10 +63,11 @@ The tablet has the same buttons in the same places, without `TAC`, `WEB`, settin
 
 **Right: what the map shows**
 - `MAP`: standard map (`STD`), tactical map with controlled airspace (`TAC`), or no map (`OFF`)
-- `ADIZ CLEARANCE`: turn it on when you have a clearance to enter the ADIZ. It stops the ADIZ warnings, but not the warning before the Russian border. Off at every start
 - `LARA`: reserved military airspace from V-LARA. Active reservations are filled in yellow, and upcoming ones have a dashed yellow outline. The ADIZ is always shown in red, also when `LARA` is off
 - `ATC`: open VATSIM ATC and its frequencies
 - `BE`: bullseye
+
+A warning appears at the bottom before you reach the ADIZ and inside it. If you have a clearance, press `CLEARANCE` in the warning. `ADIZ CLEARED` then stays on the display; press it to turn the warnings on again. The Russian border always warns.
 
 **Top: how it looks**
 - `N/HDG`: north up or your heading up
@@ -148,7 +149,7 @@ The goal is one tool for vFiAF and other groups that fly together. VTSD works al
 
 In planned order:
 
-- [x] ADIZ warning on the desktop and the tablet: a warning before you reach the ADIZ, and `ADIZ - TURN AWAY` inside it, unless you have turned on `ADIZ CLEARANCE`, which is off at every start; the Russian side of the border is marked as forbidden and always gives a warning
+- [x] ADIZ warning on the desktop and the tablet: a warning before you reach the ADIZ, and `ADIZ - TURN AWAY` inside it, unless you have pressed `CLEARANCE` in the warning, which is forgotten at every start; the Russian side of the border is marked as forbidden and always gives a warning
 - [ ] open a briefing PDF in the kneepad, on the desktop and the tablet
 - [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway; until then it is marked as experimental
 - [ ] smoother refueling for both crews: `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling

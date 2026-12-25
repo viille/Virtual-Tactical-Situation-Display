@@ -43,30 +43,38 @@
             <Setter Property="Margin" Value="4,2" />
             <Setter Property="Width" Value="60" />
         </Style>
-        <Style x:Key="AdizWarningStyle" TargetType="Border">
-            <Setter Property="HorizontalAlignment" Value="Center" />
-            <Setter Property="Padding" Value="14,5" />
-            <Setter Property="BorderThickness" Value="2" />
-            <Setter Property="IsHitTestVisible" Value="False" />
-            <Setter Property="Background" Value="#E8483208" />
-            <Setter Property="BorderBrush" Value="#F0C060" />
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsAdizWarningUrgent}" Value="True">
-                    <Setter Property="Background" Value="#F0A01414" />
-                    <Setter Property="BorderBrush" Value="#FFFFFF" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding AdizWarningText}" Value="">
-                    <Setter Property="Visibility" Value="Collapsed" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-        <Style x:Key="AdizWarningTextStyle" TargetType="TextBlock">
-            <Setter Property="Text" Value="{Binding AdizWarningText}" />
-            <Setter Property="FontFamily" Value="Consolas" />
-            <Setter Property="FontSize" Value="20" />
-            <Setter Property="FontWeight" Value="Bold" />
-            <Setter Property="Foreground" Value="White" />
-        </Style>
+        <!-- The warning with its clearance button, and the mark that shows that the ADIZ warnings are off. -->
+        <DataTemplate x:Key="AdizWarningTemplate">
+            <StackPanel HorizontalAlignment="Center">
+                <Border HorizontalAlignment="Center" Padding="14,5" Margin="0,0,0,4" BorderThickness="2">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background" Value="#E8483208" />
+                            <Setter Property="BorderBrush" Value="#F0C060" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsAdizWarningUrgent}" Value="True">
+                                    <Setter Property="Background" Value="#F0A01414" />
+                                    <Setter Property="BorderBrush" Value="#FFFFFF" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding AdizWarningText}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding AdizWarningText}" VerticalAlignment="Center" FontFamily="Consolas" FontSize="20" FontWeight="Bold" Foreground="White" />
+                        <Button Content="CLEARANCE" Command="{Binding ToggleAdizClearanceCommand}" Style="{StaticResource MfdButtonStyle}" Focusable="False"
+                                Height="30" Padding="10,2" Margin="14,0,0,0" ToolTip="Press when you have a clearance to enter the ADIZ. Its warnings stop; the Russian border still warns."
+                                Visibility="{Binding CanClearAdiz, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    </StackPanel>
+                </Border>
+                <Button Content="ADIZ CLEARED" Command="{Binding ToggleAdizClearanceCommand}" Style="{StaticResource MfdButtonStyle}" Focusable="False"
+                        HorizontalAlignment="Center" Height="24" Padding="10,1" Margin="0,0,0,4" Background="#1D5A49" BorderBrush="#9AFAD7"
+                        ToolTip="The ADIZ warnings are off. Press to turn them on again."
+                        Visibility="{Binding HasAdizClearance, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            </StackPanel>
+        </DataTemplate>
         <!-- The raised ridges between the bezel buttons of the real display. -->
         <Style x:Key="MfdTickStyle" TargetType="Border">
             <Setter Property="Width" Value="5" />
@@ -404,10 +412,6 @@
                         <Border Style="{StaticResource MfdSideTickStyle}" />
                         <ToggleButton Content="LARA" ToolTip="Reserved military airspace from V-LARA" Command="{Binding ToggleAirspaceCommand}" IsChecked="{Binding Settings.ShowAirspaceBoundaries, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton ToolTip="Turn on when you have a clearance to enter the ADIZ: its warnings stop. The Russian border still warns. Off at every start." Command="{Binding ToggleAdizClearanceCommand}" IsChecked="{Binding HasAdizClearance, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}">
-                            <TextBlock TextAlignment="Center">ADIZ<LineBreak /><Run FontSize="9">CLEARANCE</Run></TextBlock>
-                        </ToggleButton>
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
                         <ToggleButton Content="ATC" Command="{Binding ToggleAtcSectorsCommand}" IsChecked="{Binding Settings.ShowAtcSectors, Mode=OneWay}" ToolTip="{Binding AtcToolTipText}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
                         <ToggleButton Content="BE" ToolTip="Bullseye: set or clear the reference point" Command="{Binding ToggleBullseyeCommand}" IsChecked="{Binding BullseyeButtonActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
@@ -509,16 +513,14 @@
                                            FontWeight="SemiBold"
                                            Foreground="#9AFAD7" />
                             </Border>
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,14" IsHitTestVisible="False">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,14">
                                 <!-- At the bottom, so that it never covers the heading. The margin leaves room for the intercept readout. -->
-                                <Border Style="{StaticResource AdizWarningStyle}" Margin="0,0,0,22">
-                                    <TextBlock Style="{StaticResource AdizWarningTextStyle}" />
-                                </Border>
-                                <Border Background="#D0071015" BorderBrush="#F0C060" BorderThickness="1" Padding="12,5"
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AdizWarningTemplate}" Focusable="False" Margin="0,0,0,18" />
+                                <Border Background="#D0071015" BorderBrush="#F0C060" BorderThickness="1" Padding="12,5" IsHitTestVisible="False"
                                         Visibility="{Binding IsDemo, Converter={StaticResource BooleanToVisibilityConverter}}">
                                     <TextBlock Text="{Binding DemoBannerText}" FontFamily="Consolas" FontSize="15" FontWeight="Bold" Foreground="#F0C060" />
                                 </Border>
-                                <Border Background="#D0071015" BorderBrush="#F0C060" BorderThickness="1" Padding="12,5"
+                                <Border Background="#D0071015" BorderBrush="#F0C060" BorderThickness="1" Padding="12,5" IsHitTestVisible="False"
                                         Visibility="{Binding HasConnectionGuidance, Converter={StaticResource BooleanToVisibilityConverter}}">
                                     <TextBlock Text="{Binding ConnectionGuidanceText}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="520"
                                                FontSize="14" FontWeight="SemiBold" Foreground="#F0C060" />
@@ -597,7 +599,7 @@
                                             <TextBlock Text="SCOPE AND MAP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="RNG + and &#x2212; change range. The four rings mark 25%, 50%, 75% and 100% of that range. N/HDG switches north-up and heading-up. MAP goes around the standard map (STD), the tactical map with controlled airspace (TAC), and no map (OFF)." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="The buttons on the left are for range and traffic, the ones on the right choose what the map shows, the ones at the top change how it looks, and the ones at the bottom open windows. The top right corner has pin, settings, help, minimize, fullscreen, and close. At the top, MAP + and &#x2212; change the brightness of the map, and LBL + and &#x2212; the background of the labels. DCLR reduces clutter. TRAIL toggles target trails. TGT + and &#x2212; resize target symbols." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="The ADIZ is always shown in red: do not enter it without a clearance. A warning appears about two minutes or 5 NM before it, and ADIZ - TURN AWAY inside it. If you have a clearance, turn on ADIZ CLEARANCE to stop these warnings; it is off at every start. The Russian side of the border is darker red and always gives a warning. LARA shows reserved military airspace: active reservations are filled in yellow, and upcoming ones have a dashed yellow outline and a start time. ATC colors the areas and airports that have open VATSIM ATC in blue, and opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. The pin keeps the window above other windows. The square switches to fullscreen; Esc leaves it." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
+                                            <TextBlock Text="The ADIZ is always shown in red: do not enter it without a clearance. A warning appears about two minutes or 5 NM before it, and ADIZ - TURN AWAY inside it. If you have a clearance, press CLEARANCE in the warning: the ADIZ warnings stop, and ADIZ CLEARED stays at the bottom. Press it to turn them on again; they are also on again at every start. The Russian side of the border is darker red and always gives a warning. LARA shows reserved military airspace: active reservations are filled in yellow, and upcoming ones have a dashed yellow outline and a start time. ATC colors the areas and airports that have open VATSIM ATC in blue, and opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. The pin keeps the window above other windows. The square switches to fullscreen; Esc leaves it." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="TRAFFIC AND LABELS" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Click a target to cycle its affiliation. Right-click a target or label to correct its callsign or to give it a name of your own. A name such as HAWK 1-4 means that the flight is known, but not which member the aircraft is. Drag a label to move it. Middle-click a target or label to hide or show its label. LBL cycles label detail." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
@@ -651,9 +653,7 @@
                                     </Grid.RowDefinitions>
                                     <DockPanel Grid.Row="0" Margin="0,0,0,10">
                                         <!-- The kneepad hides the scope, and a web page would cover anything drawn over it. -->
-                                        <Border DockPanel.Dock="Bottom" Style="{StaticResource AdizWarningStyle}" Margin="0,8,0,0">
-                                            <TextBlock Style="{StaticResource AdizWarningTextStyle}" />
-                                        </Border>
+                                        <ContentControl DockPanel.Dock="Bottom" Content="{Binding}" ContentTemplate="{StaticResource AdizWarningTemplate}" Focusable="False" />
                                         <Button DockPanel.Dock="Right"
                                                 Content="Close"
                                                 Command="{Binding ToggleKneepadCommand}"

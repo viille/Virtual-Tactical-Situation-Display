@@ -25,7 +25,7 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - `ATC` colors open sectors and airports. Its list is beside the map, never on it, and scrolls and folds; the map gets narrower and wider with it.
 - The ADIZ is red at full strength at once after the start, also without a network, with `LARA` off, with any `MAP` choice, and with the lowest area opacity.
 - Flying towards the ADIZ shows a warning on the desktop and the tablet, and `ADIZ - TURN AWAY` inside it, also over the kneepad and its web pages. It is at the bottom of the display and never covers the heading; in the desktop kneepad it has its own row.
-- `ADIZ CLEARANCE` is off after a restart. When it is on, the ADIZ is silent and the Russian border still warns.
+- `CLEARANCE` in the warning silences the ADIZ and leaves `ADIZ CLEARED` on the display, on the desktop, the tablet, and over the desktop kneepad. A double click does not turn it off again. The Russian border still warns, without the button. The clearance is gone after a restart.
 - Reserved airspace shows its altitude block. Active reservations are filled yellow; upcoming ones have a dashed yellow outline and the start time.
 - The buttons are in the same places on the desktop and the tablet, and all fit when the window is at its smallest.
 

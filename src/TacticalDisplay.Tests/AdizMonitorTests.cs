@@ -62,6 +62,8 @@ public sealed class AdizMonitorTests
         Assert.Equal("ADIZ - TURN AWAY", Warn(Own(26.30, 90))!.Text);
         Assert.StartsWith("RUSSIAN BORDER IN 1:15 - ", Warn(Own(26.79, 90))!.Text);
         Assert.Equal("RUSSIAN AIRSPACE - TURN AWAY", Warn(Own(27.5, 90))!.Text);
+        Assert.All([25.7, 26.3], longitude => Assert.True(Warn(Own(longitude, 90))!.CanBeCleared));
+        Assert.All([26.79, 27.5], longitude => Assert.False(Warn(Own(longitude, 90))!.CanBeCleared));
         Assert.False(Warn(Own(25.70, 90))!.IsUrgent);
         Assert.True(Warn(Own(26.30, 90))!.IsUrgent);
     }

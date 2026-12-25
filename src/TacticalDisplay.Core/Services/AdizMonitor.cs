@@ -17,6 +17,9 @@ public sealed record AdizWarning(AdizWarningLevel Level, double DistanceNm = 0, 
 {
     public bool IsUrgent => Level != AdizWarningLevel.ApproachingAdiz;
 
+    /// <summary>A clearance silences only the ADIZ, never the Russian border.</summary>
+    public bool CanBeCleared => Level is AdizWarningLevel.ApproachingAdiz or AdizWarningLevel.InsideAdiz;
+
     public string Text => Level switch
     {
         AdizWarningLevel.InsideAdiz => "ADIZ - TURN AWAY",
