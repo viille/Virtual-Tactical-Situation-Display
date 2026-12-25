@@ -11,6 +11,9 @@
 ## 0.17.0 (Unreleased)
 - ADIZ warning on the scope and tablet (`AdizMonitor`): when the ground track reaches the ADIZ within two minutes, or closer than 5 NM and closing by at least 20 kt, and `ADIZ - TURN AWAY` inside it. There are no warnings below 40 kt, because some airfields are inside the ADIZ.
 - The warning has a `CLEARANCE` button on the scope and tablet. It silences the ADIZ but not the Russian border, and is not saved. An `ADIZ CLEARED` mark shows that it is on, and turns it off.
+- Sounds for these warnings (`AlertSoundPolicy`, `AlertSoundPlayer`): a tone and a voice, repeated every 10 to 15 seconds until acknowledged. The voice is made in advance with Kokoro-82M (`af_kore`, speed 0.88, Apache 2.0). They are played with NAudio.WinMM (MIT).
+- A general `ack` action: a hotkey without a default key, or a click or tap on the warning. It silences the current alert until it gets worse; across the border for a minute.
+- A Sound tab in the settings: off, tone only, or tone and voice, volume, output device, and a test.
 - Show the Russian side of the border as a forbidden area (`AdizAirspace.CreateForbiddenArea`). It is made from the border in the outline of EFD400. Its other sides, in the Gulf of Finland and inland, are approximate and are drawn without a line.
 
 ## 0.16.4 (Unreleased)

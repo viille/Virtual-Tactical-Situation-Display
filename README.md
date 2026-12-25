@@ -69,6 +69,8 @@ The tablet has the same buttons in the same places, without `TAC`, `WEB`, settin
 
 A warning appears at the bottom before you reach the ADIZ and inside it. If you have a clearance, press `CLEARANCE` in the warning. `ADIZ CLEARED` then stays on the display; press it to turn the warnings on again. The Russian border always warns.
 
+The warnings also sound on the computer, not on the tablet. Click or tap the warning text to acknowledge it: the sound stops until the situation gets worse. You can also set an `Acknowledge alert (ACK)` hotkey. The volume and the output device are in the settings under `Sound`.
+
 **Top: how it looks**
 - `N/HDG`: north up or your heading up
 - `MAP` + and −: brightness of the map, down to hidden
@@ -92,6 +94,8 @@ TacticalLink is opt-in. VTSD Cloud sign-in alone does not connect or share locat
 ## VATSIM ATC
 
 `ATC` colors the sectors and airports that have open VATSIM ATC in blue on the map. A column beside the scope lists the frequencies: UNICOM first, then the sector you are in, the airports in range from the nearest, and the other sectors. Click its header to fold it. Sectors are found from the controller's callsign, so the drawn area can differ from the one the controller really covers. Altitude limits are not shown, and positions without a known location are listed under `Settings`.
+
+The alert voice was made with [Kokoro-82M](https://github.com/hexgrad/kokoro), licensed under Apache 2.0.
 
 Sector boundaries come from the [VAT-Spy Data Project](https://github.com/vatsimnetwork/vatspy-data-project), licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
@@ -150,6 +154,7 @@ The goal is one tool for vFiAF and other groups that fly together. VTSD works al
 In planned order:
 
 - [x] ADIZ warning on the desktop and the tablet: a warning before you reach the ADIZ, and `ADIZ - TURN AWAY` inside it, unless you have pressed `CLEARANCE` in the warning, which is forgotten at every start; the Russian side of the border is marked as forbidden and always gives a warning
+- [x] a sound and a voice for the ADIZ and border warnings, with an acknowledge (ACK) hotkey and a Sound tab in the settings
 - [ ] open a briefing PDF in the kneepad, on the desktop and the tablet
 - [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway; until then it is marked as experimental
 - [ ] smoother refueling for both crews: `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling
@@ -177,7 +182,7 @@ In planned order:
 - [ ] flight overview: fuel and state of every member in the `GROUP` list
 - [ ] training area monitor: pick your reserved V-LARA area to see the time and distance to its edge and the time left on the reservation, with a warning before you leave it sideways or vertically
 - [ ] grouping of close targets into one symbol with count and altitude
-- [ ] picture call: the situation as one line to read on the radio or hear as speech
+- [ ] picture call: the situation as one line to read on the radio or hear as live speech (Kokoro, an optional download)
 
 ### 0.19: from plan to debrief
 

@@ -346,6 +346,8 @@ public sealed class JsonConfigStore
     private static void ApplyDisplaySettingMigrations(TacticalDisplaySettings settings)
     {
         settings.AirspaceOpacity = System.Math.Clamp(settings.AirspaceOpacity, 0.1, 1.0);
+        settings.AlertVolume = System.Math.Clamp(settings.AlertVolume, 0.0, 1.0);
+        settings.AlertOutputDevice ??= string.Empty;
         settings.MapOpacity = System.Math.Clamp(settings.MapOpacity, 0.0, 1.0);
         settings.MapLabelBackgroundOpacity = System.Math.Clamp(settings.MapLabelBackgroundOpacity, 0.0, 1.0);
         settings.TargetSymbolScale = System.Math.Clamp(settings.TargetSymbolScale, 0.6, 1.8);
@@ -446,6 +448,7 @@ public sealed class JsonConfigStore
         if (!Enum.IsDefined(settings.OrientationMode) ||
             !Enum.IsDefined(settings.DirectionReferenceMode) ||
             !Enum.IsDefined(settings.LabelMode) ||
+            !Enum.IsDefined(settings.AlertSounds) ||
             !Enum.IsDefined(settings.CategoryFilter))
         {
             throw new InvalidDataException("Display settings contain an invalid enum value.");

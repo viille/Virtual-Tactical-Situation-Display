@@ -767,6 +767,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
             case "area":
                 _viewModel.ToggleControlledAirspaceCommand.Execute(null);
                 break;
+            case "ack":
+                _viewModel.AcknowledgeAlertCommand.Execute(null);
+                break;
             case "adiz-clearance":
                 _viewModel.ToggleAdizClearanceCommand.Execute(null);
                 break;
@@ -1201,6 +1204,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     }
     .adiz [hidden] { display: none; }
     .adiz button { pointer-events: auto; width: auto; height: 40px; min-height: 40px; margin: 0; padding: 0 14px; }
+    .adiz .adiz-text { height: auto; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
     .adiz-warning {
       display: flex;
       flex-wrap: wrap;
@@ -1453,7 +1457,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       <canvas id="scope"></canvas>
       <div class="adiz">
         <div id="adizWarning" class="adiz-warning" hidden>
-          <span id="adizText" role="alert"></span>
+          <button type="button" data-command="ack" class="adiz-text" title="Tap to acknowledge: the sound stops"><span id="adizText" role="alert"></span></button>
           <button type="button" data-command="adiz-clearance" id="adizClearBtn">CLEARANCE</button>
         </div>
         <button type="button" data-command="adiz-clearance" id="adizClearedBtn" class="active" hidden>ADIZ CLEARED</button>

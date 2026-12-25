@@ -76,6 +76,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private string _connectionText = "Waiting for simulator";
     private string _connectionGuidance = string.Empty;
     private readonly AdizMonitor _adizMonitor = new();
+    private readonly AlertSoundPolicy _alertSoundPolicy = new();
+    private readonly AlertSoundPlayer _alertSoundPlayer = new();
     private bool _hasAdizClearance;
     private string _adizWarningText = string.Empty;
     private bool _isAdizWarningUrgent;
@@ -178,6 +180,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         SwitchMapCommand = CreateUiCommand(nameof(SwitchMapCommand), SwitchMap);
         ToggleAirspaceCommand = CreateUiCommand(nameof(ToggleAirspaceCommand), ToggleAirspace);
         ToggleControlledAirspaceCommand = CreateUiCommand(nameof(ToggleControlledAirspaceCommand), ToggleControlledAirspace);
+        AcknowledgeAlertCommand = CreateUiCommand(nameof(AcknowledgeAlertCommand), AcknowledgeAlert);
+        TestAlertSoundCommand = CreateUiCommand(nameof(TestAlertSoundCommand), TestAlertSound);
         ToggleAdizClearanceCommand = CreateUiCommand(nameof(ToggleAdizClearanceCommand), ToggleAdizClearance);
         ToggleAtcSectorsCommand = CreateUiCommand(nameof(ToggleAtcSectorsCommand), ToggleAtcSectors);
         ToggleLabelsCommand = CreateUiCommand(nameof(ToggleLabelsCommand), ToggleLabels);
@@ -390,6 +394,56 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         get => _airspaceText;
         private set => SetField(ref _airspaceText, value);
+    }
+
+    public IReadOnlyList<string> AlertSoundOptions { get; } = ["Off", "Tone only", "Tone and voice"];
+
+    /// <summary>The place in <see cref="AlertSoundOptions"/>, in the order of <see cref="AlertSoundMode"/>.</summary>
+    public int AlertSoundIndex
+    {
+        get => (int)Settings.AlertSounds;
+        set
+        {
+            if (value < 0 || Settings.AlertSounds == (AlertSoundMode)value) return;
+            Settings.AlertSounds = (AlertSoundMode)value;
+            if (Settings.AlertSounds == AlertSoundMode.Off) _alertSoundPlayer.Stop();
+            SaveSettings();
+            Raise();
+        }
+    }
+
+    public double AlertVolumePercent
+    {
+        get => Math.Round(Settings.AlertVolume * 100);
+        set
+        {
+            var volume = Math.Clamp(value / 100, 0, 1);
+            if (Math.Abs(Settings.AlertVolume - volume) < 0.001) return;
+            Settings.AlertVolume = volume;
+            SaveSettings();
+            Raise();
+            Raise(nameof(AlertVolumeText));
+        }
+    }
+    public string AlertVolumeText => $"Volume {AlertVolumePercent:0}%";
+
+    private const string DefaultAlertDevice = "Windows default";
+
+    /// <summary>A chosen device stays in the list while it is unplugged. Until it is back, the Windows default is used.</summary>
+    public IReadOnlyList<string> AlertDevices =>
+        new[] { DefaultAlertDevice }.Concat(AlertSoundPlayer.GetDevices()).Append(SelectedAlertDevice!).Distinct().ToArray();
+
+    public string? SelectedAlertDevice
+    {
+        get => Settings.AlertOutputDevice.Length == 0 ? DefaultAlertDevice : Settings.AlertOutputDevice;
+        set
+        {
+            // The list box clears its selection while the list is read again.
+            if (value is null || value == SelectedAlertDevice) return;
+            Settings.AlertOutputDevice = value == DefaultAlertDevice ? string.Empty : value;
+            SaveSettings();
+            Raise();
+        }
     }
 
     public bool ShowUpcomingAirspaceBookings
@@ -1051,6 +1105,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand SwitchMapCommand { get; }
     public RelayCommand ToggleAirspaceCommand { get; }
     public RelayCommand ToggleControlledAirspaceCommand { get; }
+    public RelayCommand AcknowledgeAlertCommand { get; }
+    public RelayCommand TestAlertSoundCommand { get; }
     public RelayCommand ToggleAdizClearanceCommand { get; }
     public RelayCommand ToggleAtcSectorsCommand { get; }
     public RelayCommand ToggleLabelsCommand { get; }
@@ -1125,6 +1181,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             _airspaceTimer.Stop();
             _atcTimer.Stop();
             _runCts.Cancel();
+            _alertSoundPlayer.Dispose();
             Aar.Dispose();
             _aarFuelTransferCoordinator.Dispose();
             _aarClient.Dispose();
@@ -1182,6 +1239,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 return true;
             case "atc":
                 ToggleAtcSectorsCommand.Execute(null);
+                return true;
+            case "ack":
+                AcknowledgeAlertCommand.Execute(null);
                 return true;
             case "pin":
                 ToggleAlwaysOnTopCommand.Execute(null);
@@ -1416,6 +1476,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _adizClearanceChangedAt = Stopwatch.GetTimestamp();
         HasAdizClearance = !HasAdizClearance;
         _adizMonitor.Reset();
+        _alertSoundPlayer.Stop();
         UpdateAdizWarning();
     }
 
@@ -1427,7 +1488,20 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         IsAdizWarningUrgent = warning?.IsUrgent == true;
         CanClearAdiz = warning?.CanBeCleared == true;
         AdizWarningText = warning?.Text ?? string.Empty;
+        // Without new data the position is old, and nobody can turn the aircraft away.
+        if (warning is not null && Picture?.OutdatedText is not null) return;
+        if (_alertSoundPolicy.Update(warning?.Level, DateTimeOffset.UtcNow) is { } alert)
+            _alertSoundPlayer.Play(alert, Settings.AlertSounds, Settings.AlertVolume, Settings.AlertOutputDevice);
     }
+
+    private void AcknowledgeAlert()
+    {
+        _alertSoundPolicy.Acknowledge(DateTimeOffset.UtcNow);
+        _alertSoundPlayer.Stop();
+    }
+
+    private void TestAlertSound() => _alertSoundPlayer.Play(AdizWarningLevel.InsideAdiz,
+        Settings.AlertSounds == AlertSoundMode.Off ? AlertSoundMode.ToneAndVoice : Settings.AlertSounds, Settings.AlertVolume, Settings.AlertOutputDevice);
 
     private void ToggleAtcSectors()
     {
@@ -1576,6 +1650,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         ShowTacticalLinkMenu = false;
         ShowSettings = !ShowSettings;
         Raise(nameof(ShowUtilityPanel));
+        // A headset may have been plugged in since the last time.
+        if (ShowSettings) Raise(nameof(AlertDevices));
     }
 
     private void ToggleAlwaysOnTop() => IsAlwaysOnTop = !IsAlwaysOnTop;

@@ -1,0 +1,128 @@
+using System.IO;
+using NAudio.Wave;
+using TacticalDisplay.Core.Models;
+using TacticalDisplay.Core.Services;
+
+namespace TacticalDisplay.App.Services;
+
+/// <summary>Plays the built-in alert clips. A computer without a working sound device only goes without the sound.</summary>
+public sealed class AlertSoundPlayer : IDisposable
+{
+    private readonly object _lock = new();
+    private WaveOutEvent? _output;
+    private int _request;
+
+    /// <summary>The names of the sound devices, which Windows cuts to 31 characters.</summary>
+    public static IReadOnlyList<string> GetDevices()
+    {
+        try
+        {
+            return Enumerable.Range(0, WaveInterop.waveOutGetNumDevs()).Select(GetDeviceName).Where(name => name.Length > 0).Distinct().ToArray();
+        }
+        catch (Exception ex)
+        {
+            DataSourceDebugLog.Warn("Sound", $"Sound devices cannot be listed | {ex.Message}");
+            return [];
+        }
+    }
+
+    public void Play(AdizWarningLevel alert, AlertSoundMode mode, double volume, string device)
+    {
+        if (mode == AlertSoundMode.Off || volume <= 0) return;
+        var request = Interlocked.Increment(ref _request);
+        // Opening a sound device can take a while, for example with a sleeping wireless headset, so the lock is never taken on the caller's thread.
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var (sound, format) = CreateSound(alert, mode, volume);
+                lock (_lock)
+                {
+                    if (request != Volatile.Read(ref _request)) return;
+                    CloseOutput();
+                    var output = _output = new WaveOutEvent { DeviceNumber = FindDevice(device) };
+                    output.PlaybackStopped += (_, _) =>
+                    {
+                        // Other programs may want the device for themselves.
+                        lock (_lock)
+                            if (ReferenceEquals(_output, output)) CloseOutput();
+                    };
+                    output.Init(new RawSourceWaveStream(new MemoryStream(sound), format));
+                    output.Play();
+                }
+            }
+            catch (Exception ex)
+            {
+                DataSourceDebugLog.Warn("Sound", $"Alert cannot be played | alert={alert} device={device} {ex.Message}");
+            }
+        });
+    }
+
+    public void Stop()
+    {
+        var request = Interlocked.Increment(ref _request);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                lock (_lock)
+                    if (request == Volatile.Read(ref _request)) CloseOutput();
+            }
+            catch (Exception ex)
+            {
+                DataSourceDebugLog.Warn("Sound", $"Alert cannot be stopped | {ex.Message}");
+            }
+        });
+    }
+
+    public void Dispose() => Stop();
+
+    internal static (byte[] Sound, WaveFormat Format) CreateSound(AdizWarningLevel alert, AlertSoundMode mode, double volume)
+    {
+        var (tone, voice) = alert switch
+        {
+            AdizWarningLevel.ApproachingAdiz => ("tone-1", "adiz-ahead"),
+            AdizWarningLevel.InsideAdiz => ("tone-2", "adiz-turn-away"),
+            AdizWarningLevel.ApproachingBorder => ("tone-2", "border-turn-away"),
+            _ => ("tone-3", "turn-away")
+        };
+        using var sound = new MemoryStream();
+        WaveFormat? format = null;
+        foreach (var clip in mode == AlertSoundMode.ToneAndVoice ? new[] { tone, voice } : [tone])
+        {
+            using var stream = typeof(AlertSoundPlayer).Assembly.GetManifestResourceStream($"TacticalDisplay.App.Sounds.{clip}.wav")
+                ?? throw new InvalidOperationException($"The clip {clip} is missing");
+            using var reader = new WaveFileReader(stream);
+            format = reader.WaveFormat;
+            reader.CopyTo(sound);
+        }
+
+        var bytes = sound.ToArray();
+        // The ear hears loudness roughly as the square of the level.
+        var gain = Math.Clamp(volume, 0, 1) * Math.Clamp(volume, 0, 1);
+        for (var i = 0; i + 1 < bytes.Length; i += 2)
+            BitConverter.TryWriteBytes(bytes.AsSpan(i), (short)(BitConverter.ToInt16(bytes, i) * gain));
+        return (bytes, format!);
+    }
+
+    private static int FindDevice(string name)
+    {
+        const int windowsDefault = -1;
+        if (string.IsNullOrEmpty(name)) return windowsDefault;
+        for (var i = 0; i < WaveInterop.waveOutGetNumDevs(); i++)
+            if (GetDeviceName(i) == name) return i;
+        return windowsDefault;
+    }
+
+    private static string GetDeviceName(int number) =>
+        WaveInterop.waveOutGetDevCaps(number, out var capabilities, System.Runtime.InteropServices.Marshal.SizeOf<WaveOutCapabilities>()) == NAudio.MmResult.NoError
+            ? capabilities.ProductName
+            : string.Empty;
+
+    private void CloseOutput()
+    {
+        var output = _output;
+        _output = null;
+        output?.Dispose();
+    }
+}

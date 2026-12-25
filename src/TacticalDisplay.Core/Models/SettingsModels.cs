@@ -45,6 +45,10 @@ public sealed class TacticalDisplaySettings
     public bool ShowAirspaceBoundaries { get; set; } = true;
     public bool ShowControlledAirspaceLayer { get; set; }
     public bool ShowAtcSectors { get; set; }
+    public AlertSoundMode AlertSounds { get; set; } = AlertSoundMode.ToneAndVoice;
+    public double AlertVolume { get; set; } = 0.8;
+    /// <summary>Empty for the default device of Windows.</summary>
+    public string AlertOutputDevice { get; set; } = string.Empty;
     public bool AtcListCollapsed { get; set; }
     public bool ShowOnlyActiveAirspaceBoundaries { get; set; } = true;
     public bool ShowUpcomingAirspaceBookings { get; set; }
@@ -101,6 +105,13 @@ public sealed class HotkeyBinding
     public bool IsEnabled { get; set; } = true;
 }
 
+public enum AlertSoundMode
+{
+    Off,
+    ToneOnly,
+    ToneAndVoice
+}
+
 public static class HotkeyDefaults
 {
     public static readonly IReadOnlyList<HotkeyActionDefinition> Actions =
@@ -117,6 +128,7 @@ public static class HotkeyDefaults
         new("airspace", "Toggle LARA airspace", string.Empty, string.Empty),
         new("area", "Switch standard/tactical map", string.Empty, string.Empty),
         new("atc", "Toggle open VATSIM sectors", string.Empty, string.Empty),
+        new("ack", "Acknowledge alert (ACK)", string.Empty, string.Empty),
         new("pin", "Pin window on top", "Ctrl+T", string.Empty),
         new("fullscreen", "Toggle fullscreen", "Ctrl+Shift+F", string.Empty),
         new("settings", "Show or hide settings", "Ctrl+H", "Start"),

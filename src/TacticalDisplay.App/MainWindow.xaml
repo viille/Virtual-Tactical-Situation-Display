@@ -63,7 +63,15 @@
                         </Style>
                     </Border.Style>
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="{Binding AdizWarningText}" VerticalAlignment="Center" FontFamily="Consolas" FontSize="20" FontWeight="Bold" Foreground="White" />
+                        <Button Command="{Binding AcknowledgeAlertCommand}" Focusable="False" ToolTip="Click to acknowledge: the sound stops until the situation gets worse">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="Transparent">
+                                        <TextBlock Text="{Binding AdizWarningText}" VerticalAlignment="Center" FontFamily="Consolas" FontSize="20" FontWeight="Bold" Foreground="White" />
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
                         <Button Content="CLEARANCE" Command="{Binding ToggleAdizClearanceCommand}" Style="{StaticResource MfdButtonStyle}" Focusable="False"
                                 Height="30" Padding="10,2" Margin="14,0,0,0" ToolTip="Press when you have a clearance to enter the ADIZ. Its warnings stop; the Russian border still warns."
                                 Visibility="{Binding CanClearAdiz, Converter={StaticResource BooleanToVisibilityConverter}}" />
@@ -599,7 +607,7 @@
                                             <TextBlock Text="SCOPE AND MAP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="RNG + and &#x2212; change range. The four rings mark 25%, 50%, 75% and 100% of that range. N/HDG switches north-up and heading-up. MAP goes around the standard map (STD), the tactical map with controlled airspace (TAC), and no map (OFF)." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="The buttons on the left are for range and traffic, the ones on the right choose what the map shows, the ones at the top change how it looks, and the ones at the bottom open windows. The top right corner has pin, settings, help, minimize, fullscreen, and close. At the top, MAP + and &#x2212; change the brightness of the map, and LBL + and &#x2212; the background of the labels. DCLR reduces clutter. TRAIL toggles target trails. TGT + and &#x2212; resize target symbols." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="The ADIZ is always shown in red: do not enter it without a clearance. A warning appears about two minutes or 5 NM before it, and ADIZ - TURN AWAY inside it. If you have a clearance, press CLEARANCE in the warning: the ADIZ warnings stop, and ADIZ CLEARED stays at the bottom. Press it to turn them on again; they are also on again at every start. The Russian side of the border is darker red and always gives a warning. LARA shows reserved military airspace: active reservations are filled in yellow, and upcoming ones have a dashed yellow outline and a start time. ATC colors the areas and airports that have open VATSIM ATC in blue, and opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. The pin keeps the window above other windows. The square switches to fullscreen; Esc leaves it." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
+                                            <TextBlock Text="The ADIZ is always shown in red: do not enter it without a clearance. A warning appears about two minutes or 5 NM before it, and ADIZ - TURN AWAY inside it. If you have a clearance, press CLEARANCE in the warning: the ADIZ warnings stop, and ADIZ CLEARED stays at the bottom. Press it to turn them on again; they are also on again at every start. The Russian side of the border is darker red and always gives a warning. The warnings also have a sound: click the warning text, or press the ACK hotkey, to stop it until the situation gets worse. LARA shows reserved military airspace: active reservations are filled in yellow, and upcoming ones have a dashed yellow outline and a start time. ATC colors the areas and airports that have open VATSIM ATC in blue, and opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. The pin keeps the window above other windows. The square switches to fullscreen; Esc leaves it." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="TRAFFIC AND LABELS" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Click a target to cycle its affiliation. Right-click a target or label to correct its callsign or to give it a name of your own. A name such as HAWK 1-4 means that the flight is known, but not which member the aircraft is. Drag a label to move it. Middle-click a target or label to hide or show its label. LBL cycles label detail." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
@@ -617,7 +625,7 @@
                                             <TextBlock Text="WEB starts or stops the tablet display. When enabled, open the Web address in the footer on a device on the same local network and enter the tablet code shown under Settings, Online. Sign in through VTSD Cloud to sync authorized collections, share codes, kneepad pages and map features." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="SETTINGS AND HELP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
-                                            <TextBlock Text="Open the settings to adjust the map, traffic filters, and V-LARA under Display. Use Simulator for the data source and AAR Bridge, Online for VATSIM, TacticalLink, Cloud, and Tablet Web, and Hotkeys for input bindings. Privacy and debug tools are under Support." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
+                                            <TextBlock Text="Open the settings to adjust the map, traffic filters, and V-LARA under Display. Use Simulator for the data source and AAR Bridge, Online for VATSIM, TacticalLink, Cloud, and Tablet Web, Sound for the alerts, and Hotkeys for input bindings. Privacy and debug tools are under Support." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="Ctrl+H opens settings. Ctrl+D toggles declutter. Ctrl+T pins the window. Ctrl+K opens the kneepad. ? opens this guide. Click anywhere here to close it." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
                                             <TextBlock Text="VTSD is for simulator use only. It is not for real-world aviation, air traffic control or operational decision-making." TextWrapping="Wrap" Foreground="#9AFAD7" FontWeight="SemiBold" Margin="0,4,0,4" />
                                         </StackPanel>
@@ -1716,6 +1724,26 @@
                                                        TextWrapping="Wrap" Margin="0,6,0,0" />
                                             <TextBlock Text="{Binding WebDisplayPairingText}" Foreground="#D9F2EC"
                                                        TextWrapping="Wrap" Margin="0,6,0,0" />
+                                        </StackPanel>
+                                    </GroupBox>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+                        <TabItem Header="Sound">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel Margin="8,8,8,0">
+                                    <GroupBox Header="Alerts" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                        <StackPanel>
+                                            <TextBlock Text="The ADIZ and the Russian border have a sound. Click the warning, or press the ACK hotkey, to stop it. It comes back if the situation gets worse."
+                                                       Foreground="#7CB9A9" TextWrapping="Wrap" />
+                                            <ComboBox ItemsSource="{Binding AlertSoundOptions}" SelectedIndex="{Binding AlertSoundIndex, Mode=TwoWay}"
+                                                      Width="160" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                                            <TextBlock Text="{Binding AlertVolumeText}" Foreground="#7CB9A9" Margin="0,8,0,0" />
+                                            <Slider Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
+                                                    Value="{Binding AlertVolumePercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0" />
+                                            <TextBlock Text="Output device" Foreground="#7CB9A9" Margin="0,8,0,0" />
+                                            <ComboBox ItemsSource="{Binding AlertDevices}" SelectedItem="{Binding SelectedAlertDevice, Mode=TwoWay}" Margin="0,4,0,0" />
+                                            <Button Content="TEST" Command="{Binding TestAlertSoundCommand}" Width="100" HorizontalAlignment="Left" Margin="0,8,0,0" />
                                         </StackPanel>
                                     </GroupBox>
                                 </StackPanel>
