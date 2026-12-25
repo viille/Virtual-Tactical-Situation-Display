@@ -453,7 +453,7 @@ public sealed class TacticalScopeControl : FrameworkElement
     private Drawing? _sectorLayer;
     private Drawing? _trailLayer;
     private List<AreaLabel> _areaLabels = [];
-    private List<(Point Place, string Name, string Services)> _airportLabels = [];
+    private List<(Point Place, string Services)> _airportLabels = [];
 
     private void UpdateTurningLayers(double radius)
     {
@@ -584,28 +584,25 @@ public sealed class TacticalScopeControl : FrameworkElement
             if (sector.Location is not { } position) continue;
             var place = ProjectNorthUp(position.LatitudeDeg, position.LongitudeDeg, radius);
             dc.DrawEllipse(AtcAirportBrush, null, place, 4.5, 4.5);
-            _airportLabels.Add((place, sector.Id, sector.Services));
+            if (sector.Services.Length > 0) _airportLabels.Add((place, sector.Services));
         }
 
-        // Where airports are close together, the nearest ones keep their label.
+        // Where airports are close together, the nearest ones keep their letters.
         _airportLabels.Sort((a, b) => ((Vector)a.Place).LengthSquared.CompareTo(((Vector)b.Place).LengthSquared));
     }
 
-    /// <summary>The name of each open airport and its open services under the dot. They stay upright in turns.</summary>
+    /// <summary>The open services of each airport under its dot, upright in turns. The map has the airport names.</summary>
     private void DrawAirportLabels(DrawingContext dc, Matrix turn)
     {
         var usedAreas = new List<Rect>(_airportLabels.Count);
         dc.PushClip(new RectangleGeometry(new Rect(0, 0, RenderSize.Width, RenderSize.Height)));
-        foreach (var (place, name, services) in _airportLabels)
+        foreach (var (place, services) in _airportLabels)
         {
             var point = turn.Transform(place);
-            var title = _texts.Get(name, AtcColor, 11, FontWeights.SemiBold, halo: true);
-            var letters = services.Length == 0 ? null : _texts.Get(services, AtcColor, 11, FontWeights.Bold, halo: true);
-            var width = Math.Max(title.Width, letters?.Width ?? 0);
-            var area = new Rect(point.X - width / 2.0, point.Y + 6, width, title.Height + (letters?.Height ?? 0));
+            var letters = _texts.Get(services, AtcColor, 11, FontWeights.Bold, halo: true);
+            var area = new Rect(point.X - letters.Width / 2.0, point.Y + 6, letters.Width, letters.Height);
             if (usedAreas.Any(area.IntersectsWith)) continue;
-            title.Draw(dc, point.X - title.Width / 2.0, area.Top);
-            letters?.Draw(dc, point.X - letters.Width / 2.0, area.Top + title.Height);
+            letters.Draw(dc, area.Left, area.Top);
             usedAreas.Add(area);
         }
 

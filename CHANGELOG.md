@@ -20,7 +20,7 @@ All changes since 0.16.2, the previous final version. The release candidate sect
 ## 0.16.4-rc.7 - 2026-12-25
 - Draw open center sectors (`_CTR`, `_FSS`) as a thicker blue outline with a narrow, dim inner band on the scope and tablet. The fill tinted the whole map inside a large sector such as `EFIN_CTR`.
 - Draw open approach areas with a thin outline and a wide band that fades inwards (`AtcSector.IsApproach`), including towers with radar service such as `EFRO_R_TWR`. The areas come from the latest release of the SimAware TRACON Project and are cached for a week. Without them, approach is shown only at its airport.
-- Write the name of each open airport and its open services (`D G T A`) under the dot (`AtcSector.Services`).
+- Write the open services of each airport (`D G T A`) under its dot (`AtcSector.Services`).
 - Approach positions without a known airport are placed by their area instead of being listed as not on the map.
 
 ## 0.16.4-rc.6 - 2026-12-24

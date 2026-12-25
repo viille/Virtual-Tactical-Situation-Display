@@ -2080,7 +2080,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         airports.push({ sector, point, distance: Math.hypot(point.x - center.x, point.y - center.y) });
       }
 
-      // Same labels as on the desktop: where airports are close together, the nearest ones keep theirs.
+      // Same letters as on the desktop: where airports are close together, the nearest ones keep theirs.
       airports.sort((a, b) => a.distance - b.distance);
       ctx.fillStyle = 'rgb(120,190,255)';
       ctx.strokeStyle = 'rgba(0,8,10,0.86)';
@@ -2094,15 +2094,13 @@ public sealed class WebDisplayServer : IAsyncDisposable
         ctx.beginPath();
         ctx.arc(point.x, point.y, 4.5, 0, Math.PI * 2);
         ctx.fill();
-        const lines = [sector.id, sector.services].filter(Boolean);
-        const width = Math.max(...lines.map(line => ctx.measureText(line).width));
-        const box = { left: point.x - width / 2, right: point.x + width / 2, top: point.y + 7, bottom: point.y + 7 + lines.length * 13 };
+        if (!sector.services) continue;
+        const width = ctx.measureText(sector.services).width;
+        const box = { left: point.x - width / 2, right: point.x + width / 2, top: point.y + 7, bottom: point.y + 20 };
         if (used.some(other => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top)) continue;
         used.push(box);
-        lines.forEach((line, i) => {
-          ctx.strokeText(line, point.x, box.top + i * 13);
-          ctx.fillText(line, point.x, box.top + i * 13);
-        });
+        ctx.strokeText(sector.services, point.x, box.top);
+        ctx.fillText(sector.services, point.x, box.top);
       }
       ctx.restore();
     }
