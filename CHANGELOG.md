@@ -14,6 +14,7 @@
 - Sounds for these warnings (`AlertSoundPolicy`, `AlertSoundPlayer`): a tone and a voice, repeated every 10 to 15 seconds until acknowledged. The voice is made in advance with Kokoro-82M (`af_kore`, speed 0.88, Apache 2.0). They are played with NAudio.WinMM (MIT).
 - A general `ack` action: a hotkey without a default key, or a click or tap on the warning. It silences the current alert until it gets worse; across the border for a minute.
 - A Sound tab in the settings: off, tone only, or tone and voice, volume, output device, and a test.
+- Warn about active TSA, TRA, and Local TRA areas and free-form bookings (`AreaMonitor`): 60 seconds before entering, 30 seconds before leaving at the side or the altitude limit, and 5 minutes and 1 minute before the reservation ends. Areas side by side count as one. Each call sounds once.
 - Show the Russian side of the border as a forbidden area (`AdizAirspace.CreateForbiddenArea`). It is made from the border in the outline of EFD400. Its other sides, in the Gulf of Finland and inland, are approximate and are drawn without a line.
 
 ## 0.16.4 (Unreleased)

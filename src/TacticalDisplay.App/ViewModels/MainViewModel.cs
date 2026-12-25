@@ -76,11 +76,12 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private string _connectionText = "Waiting for simulator";
     private string _connectionGuidance = string.Empty;
     private readonly AdizMonitor _adizMonitor = new();
+    private readonly AreaMonitor _areaMonitor = new();
     private readonly AlertSoundPolicy _alertSoundPolicy = new();
     private readonly AlertSoundPlayer _alertSoundPlayer = new();
     private bool _hasAdizClearance;
-    private string _adizWarningText = string.Empty;
-    private bool _isAdizWarningUrgent;
+    private string _alertText = string.Empty;
+    private bool _isAlertUrgent;
     private bool _canClearAdiz;
     private long _adizClearanceChangedAt;
     private bool _msfsRunning;
@@ -299,15 +300,15 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         private set => SetField(ref _hasAdizClearance, value);
     }
 
-    public string AdizWarningText
+    public string AlertText
     {
-        get => _adizWarningText;
-        private set => SetField(ref _adizWarningText, value);
+        get => _alertText;
+        private set => SetField(ref _alertText, value);
     }
-    public bool IsAdizWarningUrgent
+    public bool IsAlertUrgent
     {
-        get => _isAdizWarningUrgent;
-        private set => SetField(ref _isAdizWarningUrgent, value);
+        get => _isAlertUrgent;
+        private set => SetField(ref _isAlertUrgent, value);
     }
     public bool CanClearAdiz
     {
@@ -394,6 +395,19 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         get => _airspaceText;
         private set => SetField(ref _airspaceText, value);
+    }
+
+    public bool AreaAlerts
+    {
+        get => Settings.AreaAlerts;
+        set
+        {
+            if (Settings.AreaAlerts == value) return;
+            Settings.AreaAlerts = value;
+            _areaMonitor.Reset();
+            SaveSettings();
+            Raise();
+        }
     }
 
     public IReadOnlyList<string> AlertSoundOptions { get; } = ["Off", "Tone only", "Tone and voice"];
@@ -1477,22 +1491,48 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         HasAdizClearance = !HasAdizClearance;
         _adizMonitor.Reset();
         _alertSoundPlayer.Stop();
-        UpdateAdizWarning();
+        UpdateAlerts();
     }
 
-    private void UpdateAdizWarning()
+    /// <summary>One warning at a time: the ADIZ and the border come before the training areas.</summary>
+    private void UpdateAlerts()
     {
-        var warning = _repository.Ownship is { } ownship
-            ? _adizMonitor.Update(ownship, Airspaces, HasAdizClearance, DateTimeOffset.UtcNow)
-            : null;
-        IsAdizWarningUrgent = warning?.IsUrgent == true;
+        var now = DateTimeOffset.UtcNow;
+        var ownship = _repository.Ownship;
+        var warning = ownship is null ? null : _adizMonitor.Update(ownship, Airspaces, HasAdizClearance, now);
+        AreaWarning? areaWarning = null;
+        var areaSounds = false;
+        if (warning is null && ownship is not null && Settings.AreaAlerts)
+            areaWarning = _areaMonitor.Update(ownship, Airspaces, now, out areaSounds);
+        IsAlertUrgent = warning?.IsUrgent == true;
         CanClearAdiz = warning?.CanBeCleared == true;
-        AdizWarningText = warning?.Text ?? string.Empty;
+        AlertText = warning?.Text ?? areaWarning?.Text ?? string.Empty;
         // Without new data the position is old, and nobody can turn the aircraft away.
-        if (warning is not null && Picture?.OutdatedText is not null) return;
-        if (_alertSoundPolicy.Update(warning?.Level, DateTimeOffset.UtcNow) is { } alert)
-            _alertSoundPlayer.Play(alert, Settings.AlertSounds, Settings.AlertVolume, Settings.AlertOutputDevice);
+        if ((warning is not null || areaWarning is not null) && Picture?.OutdatedText is not null) return;
+        if (_alertSoundPolicy.Update(warning?.Level, now) is { } level)
+        {
+            PlayAlert(level switch
+            {
+                AdizWarningLevel.ApproachingAdiz => AlertSound.AdizAhead,
+                AdizWarningLevel.InsideAdiz => AlertSound.AdizTurnAway,
+                AdizWarningLevel.ApproachingBorder => AlertSound.BorderTurnAway,
+                _ => AlertSound.TurnAway
+            });
+        }
+        else if (areaSounds && areaWarning is not null)
+        {
+            PlayAlert(areaWarning.Kind switch
+            {
+                AreaWarningKind.Entering => AlertSound.AreaAhead,
+                AreaWarningKind.LeavingSide => AlertSound.AreaLimit,
+                AreaWarningKind.LeavingLevel => AlertSound.Altitude,
+                _ => AlertSound.AreaClosing
+            });
+        }
     }
+
+    private void PlayAlert(AlertSound alert) =>
+        _alertSoundPlayer.Play(alert, Settings.AlertSounds, Settings.AlertVolume, Settings.AlertOutputDevice);
 
     private void AcknowledgeAlert()
     {
@@ -1500,7 +1540,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _alertSoundPlayer.Stop();
     }
 
-    private void TestAlertSound() => _alertSoundPlayer.Play(AdizWarningLevel.InsideAdiz,
+    private void TestAlertSound() => _alertSoundPlayer.Play(AlertSound.AdizTurnAway,
         Settings.AlertSounds == AlertSoundMode.Off ? AlertSoundMode.ToneAndVoice : Settings.AlertSounds, Settings.AlertVolume, Settings.AlertOutputDevice);
 
     private void ToggleAtcSectors()
@@ -2189,7 +2229,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _latestOwnship = null;
         Picture = null;
         _adizMonitor.Reset();
-        UpdateAdizWarning();
+        _areaMonitor.Reset();
+        UpdateAlerts();
         TrafficText = "0 contacts";
         _refreshCounter = 0;
         _rateWindowStart = DateTimeOffset.UtcNow;
@@ -2697,7 +2738,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Picture = basePicture with { Targets = mappedTargets, Ownship = ownship with { HeadingDeg = heading } };
         _hasNewData = false;
         _calculatedAt = Stopwatch.GetTimestamp();
-        UpdateAdizWarning();
+        UpdateAlerts();
         Raise(nameof(HeaderText));
         UpdateRefreshRate();
     }

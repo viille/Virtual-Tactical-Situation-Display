@@ -8,6 +8,8 @@ namespace TacticalDisplay.Tests;
 
 public sealed class AlertSoundTests
 {
+    public static IEnumerable<object[]> Sounds => Enum.GetValues<AlertSound>().Select(sound => new object[] { sound });
+
     private readonly AlertSoundPolicy _policy = new();
 
     private AdizWarningLevel? At(double second, AdizWarningLevel? level) => _policy.Update(level, DateTimeOffset.UnixEpoch.AddSeconds(second));
@@ -74,11 +76,8 @@ public sealed class AlertSoundTests
     }
 
     [Theory]
-    [InlineData(ApproachingAdiz)]
-    [InlineData(InsideAdiz)]
-    [InlineData(ApproachingBorder)]
-    [InlineData(AcrossBorder)]
-    public void EveryAlertHasItsClips(AdizWarningLevel alert)
+    [MemberData(nameof(Sounds))]
+    public void EveryAlertHasItsClips(AlertSound alert)
     {
         var (tone, _) = AlertSoundPlayer.CreateSound(alert, AlertSoundMode.ToneOnly, 1);
         var (full, format) = AlertSoundPlayer.CreateSound(alert, AlertSoundMode.ToneAndVoice, 1);

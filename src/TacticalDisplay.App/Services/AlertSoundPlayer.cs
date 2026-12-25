@@ -1,7 +1,6 @@
 using System.IO;
 using NAudio.Wave;
 using TacticalDisplay.Core.Models;
-using TacticalDisplay.Core.Services;
 
 namespace TacticalDisplay.App.Services;
 
@@ -26,7 +25,7 @@ public sealed class AlertSoundPlayer : IDisposable
         }
     }
 
-    public void Play(AdizWarningLevel alert, AlertSoundMode mode, double volume, string device)
+    public void Play(AlertSound alert, AlertSoundMode mode, double volume, string device)
     {
         if (mode == AlertSoundMode.Off || volume <= 0) return;
         var request = Interlocked.Increment(ref _request);
@@ -77,14 +76,19 @@ public sealed class AlertSoundPlayer : IDisposable
 
     public void Dispose() => Stop();
 
-    internal static (byte[] Sound, WaveFormat Format) CreateSound(AdizWarningLevel alert, AlertSoundMode mode, double volume)
+    internal static (byte[] Sound, WaveFormat Format) CreateSound(AlertSound alert, AlertSoundMode mode, double volume)
     {
         var (tone, voice) = alert switch
         {
-            AdizWarningLevel.ApproachingAdiz => ("tone-1", "adiz-ahead"),
-            AdizWarningLevel.InsideAdiz => ("tone-2", "adiz-turn-away"),
-            AdizWarningLevel.ApproachingBorder => ("tone-2", "border-turn-away"),
-            _ => ("tone-3", "turn-away")
+            AlertSound.AdizAhead => ("tone-1", "adiz-ahead"),
+            AlertSound.AdizTurnAway => ("tone-2", "adiz-turn-away"),
+            AlertSound.BorderTurnAway => ("tone-2", "border-turn-away"),
+            AlertSound.TurnAway => ("tone-3", "turn-away"),
+            AlertSound.AreaAhead => ("tone-1", "area-ahead"),
+            AlertSound.AreaLimit => ("tone-1", "area-limit"),
+            AlertSound.Altitude => ("tone-1", "altitude"),
+            AlertSound.AreaClosing => ("tone-1", "area-closing"),
+            _ => throw new ArgumentOutOfRangeException(nameof(alert))
         };
         using var sound = new MemoryStream();
         WaveFormat? format = null;

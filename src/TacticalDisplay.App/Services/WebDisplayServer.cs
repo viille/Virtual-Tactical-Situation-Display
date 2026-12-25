@@ -582,9 +582,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
         {
             DemoBanner = _viewModel.IsDemo ? _viewModel.DemoBannerText : "",
             HasAdizClearance = _viewModel.HasAdizClearance,
-            AdizWarning = _viewModel.AdizWarningText,
+            AlertText = _viewModel.AlertText,
             CanClearAdiz = _viewModel.CanClearAdiz,
-            IsAdizWarningUrgent = _viewModel.IsAdizWarningUrgent,
+            IsAlertUrgent = _viewModel.IsAlertUrgent,
             ShowAtcSectors = settings.ShowAtcSectors,
             AtcSectors = _viewModel.AtcSectors,
             AtcList = _viewModel.AtcList,
@@ -913,9 +913,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
     {
         public string DemoBanner { get; init; } = "";
         public bool HasAdizClearance { get; init; }
-        public string AdizWarning { get; init; } = "";
+        public string AlertText { get; init; } = "";
         public bool CanClearAdiz { get; init; }
-        public bool IsAdizWarningUrgent { get; init; }
+        public bool IsAlertUrgent { get; init; }
         public bool ShowAtcSectors { get; init; }
         public IReadOnlyList<AtcSector>? AtcSectors { get; init; } = [];
         public string AtcVersion { get; init; } = "";
@@ -1656,9 +1656,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
       setToggle(fields.laraBtn, snapshot.showAirspaceBoundaries, 'LARA');
       fields.adizClearedBtn.hidden = !snapshot.hasAdizClearance;
       fields.adizClearBtn.hidden = !snapshot.canClearAdiz;
-      fields.adizWarning.hidden = !snapshot.adizWarning;
-      if (fields.adizText.textContent !== (snapshot.adizWarning || '')) fields.adizText.textContent = snapshot.adizWarning || '';
-      fields.adizWarning.classList.toggle('urgent', !!snapshot.isAdizWarningUrgent);
+      fields.adizWarning.hidden = !snapshot.alertText;
+      if (fields.adizText.textContent !== (snapshot.alertText || '')) fields.adizText.textContent = snapshot.alertText || '';
+      fields.adizWarning.classList.toggle('urgent', !!snapshot.isAlertUrgent);
       setToggle(fields.atcBtn, snapshot.showAtcSectors, 'ATC');
       updateAtcList();
       setToggle(fields.kneepadBtn, snapshot.kneepad?.show, 'KNEE');

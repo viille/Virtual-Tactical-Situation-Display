@@ -69,7 +69,7 @@ The tablet has the same buttons in the same places, without `TAC`, `WEB`, settin
 
 A warning appears at the bottom before you reach the ADIZ and inside it. If you have a clearance, press `CLEARANCE` in the warning. `ADIZ CLEARED` then stays on the display; press it to turn the warnings on again. The Russian border always warns.
 
-The warnings also sound on the computer, not on the tablet. Click or tap the warning text to acknowledge it: the sound stops until the situation gets worse. You can also set an `Acknowledge alert (ACK)` hotkey. The volume and the output device are in the settings under `Sound`.
+The warnings also sound on the computer, not on the tablet. Click or tap the warning text to acknowledge it: the sound stops until the situation gets worse. You can also set an `Acknowledge alert (ACK)` hotkey. Active TSA and TRA areas give a single call before you fly into one, before you leave it, and before its reservation ends. The volume and the output device are in the settings under `Sound`.
 
 **Top: how it looks**
 - `N/HDG`: north up or your heading up
@@ -155,6 +155,7 @@ In planned order:
 
 - [x] ADIZ warning on the desktop and the tablet: a warning before you reach the ADIZ, and `ADIZ - TURN AWAY` inside it, unless you have pressed `CLEARANCE` in the warning, which is forgotten at every start; the Russian side of the border is marked as forbidden and always gives a warning
 - [x] a sound and a voice for the ADIZ and border warnings, with an acknowledge (ACK) hotkey and a Sound tab in the settings
+- [x] calls for active TSA and TRA areas: before you fly into one, before you leave it at the side or the altitude limit, and before its reservation ends
 - [ ] open a briefing PDF in the kneepad, on the desktop and the tablet
 - [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway; until then it is marked as experimental
 - [ ] smoother refueling for both crews: `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling
@@ -180,7 +181,7 @@ In planned order:
   - `THREAT`: enemy and unknown targets from the nearest, with bearing, distance, altitude, aspect, and closure rate
   - `AREA`: active and upcoming V-LARA reservations nearby, with altitudes and time left
 - [ ] flight overview: fuel and state of every member in the `GROUP` list
-- [ ] training area monitor: pick your reserved V-LARA area to see the time and distance to its edge and the time left on the reservation, with a warning before you leave it sideways or vertically
+- [ ] training area monitor: pick your reserved V-LARA area to see the distance to its edge and the time left on the reservation all the time
 - [ ] grouping of close targets into one symbol with count and altitude
 - [ ] picture call: the situation as one line to read on the radio or hear as live speech (Kokoro, an optional download)
 
