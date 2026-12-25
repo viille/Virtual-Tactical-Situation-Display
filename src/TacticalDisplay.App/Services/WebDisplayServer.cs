@@ -1188,7 +1188,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     .right-controls small { font-size: 8px; }
     .adiz-warning {
       position: absolute;
-      top: 48px; /* below the heading */
+      bottom: 44px; /* never over the heading, which is at the top */
       left: 50%;
       transform: translateX(-50%);
       z-index: 6;

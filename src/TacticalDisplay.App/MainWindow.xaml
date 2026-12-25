@@ -43,6 +43,30 @@
             <Setter Property="Margin" Value="4,2" />
             <Setter Property="Width" Value="60" />
         </Style>
+        <Style x:Key="AdizWarningStyle" TargetType="Border">
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="Padding" Value="14,5" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="Background" Value="#E8483208" />
+            <Setter Property="BorderBrush" Value="#F0C060" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsAdizWarningUrgent}" Value="True">
+                    <Setter Property="Background" Value="#F0A01414" />
+                    <Setter Property="BorderBrush" Value="#FFFFFF" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding AdizWarningText}" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="AdizWarningTextStyle" TargetType="TextBlock">
+            <Setter Property="Text" Value="{Binding AdizWarningText}" />
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="White" />
+        </Style>
         <!-- The raised ridges between the bezel buttons of the real display. -->
         <Style x:Key="MfdTickStyle" TargetType="Border">
             <Setter Property="Width" Value="5" />
@@ -486,6 +510,10 @@
                                            Foreground="#9AFAD7" />
                             </Border>
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,14" IsHitTestVisible="False">
+                                <!-- At the bottom, so that it never covers the heading. The margin leaves room for the intercept readout. -->
+                                <Border Style="{StaticResource AdizWarningStyle}" Margin="0,0,0,22">
+                                    <TextBlock Style="{StaticResource AdizWarningTextStyle}" />
+                                </Border>
                                 <Border Background="#D0071015" BorderBrush="#F0C060" BorderThickness="1" Padding="12,5"
                                         Visibility="{Binding IsDemo, Converter={StaticResource BooleanToVisibilityConverter}}">
                                     <TextBlock Text="{Binding DemoBannerText}" FontFamily="Consolas" FontSize="15" FontWeight="Bold" Foreground="#F0C060" />
@@ -496,29 +524,6 @@
                                                FontSize="14" FontWeight="SemiBold" Foreground="#F0C060" />
                                 </Border>
                             </StackPanel>
-                            <!-- Below the heading. Over the kneepad it moves up to the header row, where a web page cannot cover it. -->
-                            <Border Panel.ZIndex="1" HorizontalAlignment="Center" VerticalAlignment="Top" Padding="14,5" BorderThickness="2" IsHitTestVisible="False">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="Margin" Value="0,48,0,0" />
-                                        <Setter Property="Background" Value="#E8483208" />
-                                        <Setter Property="BorderBrush" Value="#F0C060" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding ShowKneepad}" Value="True">
-                                                <Setter Property="Margin" Value="0,8,0,0" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding IsAdizWarningUrgent}" Value="True">
-                                                <Setter Property="Background" Value="#F0A01414" />
-                                                <Setter Property="BorderBrush" Value="#FFFFFF" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding AdizWarningText}" Value="">
-                                                <Setter Property="Visibility" Value="Collapsed" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                                <TextBlock Text="{Binding AdizWarningText}" FontFamily="Consolas" FontSize="20" FontWeight="Bold" Foreground="White" />
-                            </Border>
                             <Border x:Name="HelpOverlay"
                                     Background="#E0071015"
                                     BorderBrush="#9AFAD7"
@@ -645,6 +650,10 @@
                                         <RowDefinition Height="*" />
                                     </Grid.RowDefinitions>
                                     <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                                        <!-- The kneepad hides the scope, and a web page would cover anything drawn over it. -->
+                                        <Border DockPanel.Dock="Bottom" Style="{StaticResource AdizWarningStyle}" Margin="0,8,0,0">
+                                            <TextBlock Style="{StaticResource AdizWarningTextStyle}" />
+                                        </Border>
                                         <Button DockPanel.Dock="Right"
                                                 Content="Close"
                                                 Command="{Binding ToggleKneepadCommand}"
