@@ -19,7 +19,7 @@ Virtual Tactical Situation Display (VTSD) is a Windows app that shows a simple t
 - VTSD Cloud for synced collections, kneepad pages, and map features
 - optional TacticalLink for directly sharing simulator ownship state with nearby, explicitly connected VTSD users
 - experimental air-to-air refueling (AAR) between TacticalLink users in MSFS
-- kneepad for mission text, images, URL pages, and Cloud pages
+- kneepad for mission text, images, briefing PDFs, URL pages, and Cloud pages
 - tablet web display on the local network
 - global keyboard and gamepad hotkeys
 - a scrollable in-app guide opened with `?`
@@ -109,7 +109,9 @@ If the tablet cannot connect, allow VTSD through Windows Firewall for private ne
 
 Open the kneepad with `KNEE` or `Ctrl+K`.
 
-Kneepad pages can contain mission text, imported images, URL pages, and synced VTSD Cloud kneepad pages. Use `<` / `>` or `Ctrl+PageUp` / `Ctrl+PageDown` to change pages.
+Kneepad pages can contain mission text, imported images, briefing PDFs, URL pages, and synced VTSD Cloud kneepad pages. Use `<` / `>` or `Ctrl+PageUp` / `Ctrl+PageDown` to change pages.
+
+On a PDF page, the hotkeys turn the pages of the PDF first. Enlarge it with the mouse wheel, `+`, or two fingers on the tablet, drag to move it, and press `FIT` to see the whole page. The PDF stays on your computer and is sent only to your paired tablet. Local pages, also PDFs, are hidden on the desktop while a VTSD Cloud collection with kneepad pages is active.
 
 ## Hotkeys
 
@@ -156,7 +158,7 @@ In planned order:
 - [x] ADIZ warning on the desktop and the tablet: a warning before you reach the ADIZ, and `ADIZ - TURN AWAY` inside it, unless you have pressed `CLEARANCE` in the warning, which is forgotten at every start; the Russian side of the border is marked as forbidden and always gives a warning
 - [x] a sound and a voice for the ADIZ and border warnings, with an acknowledge (ACK) hotkey and a Sound tab in the settings
 - [x] calls for active TSA and TRA areas: before you fly into one, before you leave it at the side or the altitude limit, and before its reservation ends
-- [ ] open a briefing PDF in the kneepad, on the desktop and the tablet
+- [x] open a briefing PDF in the kneepad, on the desktop and the tablet
 - [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway; until then it is marked as experimental
 - [ ] smoother refueling for both crews: `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling
 - [ ] tanker view on the scope and tablet: the receiver's position and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAKAWAY` always in the same place

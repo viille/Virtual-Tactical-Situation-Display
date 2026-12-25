@@ -158,6 +158,9 @@ public sealed class KneepadPage
     public string MissionInformation { get; set; } = string.Empty;
     public string ImagePath { get; set; } = string.Empty;
     public string Url { get; set; } = string.Empty;
+    public string PdfPath { get; set; } = string.Empty;
+    /// <summary>The page that was open last, from 1.</summary>
+    public int PdfPageNumber { get; set; } = 1;
 }
 
 public sealed class ClassificationConfig

@@ -164,6 +164,18 @@ public sealed class JsonConfigStoreTests
     }
 
     [Fact]
+    public void KneepadPdfAndItsPageAreKept()
+    {
+        var directory = CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory, "display.json"), """
+        { "KneepadPages": [ { "ContentMode": "Pdf", "PdfPath": "C:\\brief.pdf", "PdfPageNumber": 7 }, { "ContentMode": "Pdf", "PdfPath": null, "PdfPageNumber": -2 } ] }
+        """);
+        var pages = new JsonConfigStore(directory).LoadDisplaySettings().KneepadPages;
+        Assert.Equal(("Pdf", "C:\\brief.pdf", 7), (pages[0].ContentMode, pages[0].PdfPath, pages[0].PdfPageNumber));
+        Assert.Equal(("Pdf", "", 1), (pages[1].ContentMode, pages[1].PdfPath, pages[1].PdfPageNumber));
+    }
+
+    [Fact]
     public void LoadDisplaySettings_WhenOneValueIsInvalid_KeepsTheOthers()
     {
         var directory = CreateTempDirectory();

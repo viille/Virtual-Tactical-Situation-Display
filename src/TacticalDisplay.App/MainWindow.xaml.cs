@@ -701,6 +701,10 @@ public partial class MainWindow : Window
         dialog.ShowDialog();
     }
 
+    private void OnKneepadPdfZoomInClick(object sender, RoutedEventArgs e) => KneepadPdfView.ZoomBy(1.4);
+    private void OnKneepadPdfZoomOutClick(object sender, RoutedEventArgs e) => KneepadPdfView.ZoomBy(1 / 1.4);
+    private void OnKneepadPdfFitClick(object sender, RoutedEventArgs e) => KneepadPdfView.Fit();
+
     private void OnCloudKneepadDashboardClick(object sender, RoutedEventArgs e)
     {
         if (_viewModel.CloudDashboardUri is null)

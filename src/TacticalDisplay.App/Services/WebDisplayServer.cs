@@ -215,6 +215,16 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 return;
             }
 
+            if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && path == "/api/kneepad-pdf")
+            {
+                timeout.CancelAfter(ImageTimeout);
+                if (_viewModel.KneepadPdf is { } pdf)
+                    await WriteImageAsync(stream, "image/png", pdf.Png, cancellationToken).ConfigureAwait(false);
+                else
+                    await WriteResponseAsync(stream, 404, "Not Found", "text/plain; charset=utf-8", "Kneepad PDF not found.", cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             if (string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase) && path == "/api/command")
             {
                 var commandRequest = ParseCommand(body);
@@ -410,7 +420,11 @@ public sealed class WebDisplayServer : IAsyncDisposable
             _ => "image/png"
         };
 
-        var bodyBytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+        await WriteImageAsync(stream, contentType, await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task WriteImageAsync(NetworkStream stream, string contentType, byte[] bodyBytes, CancellationToken cancellationToken)
+    {
         var header =
             "HTTP/1.1 200 OK\r\n" +
             $"Content-Type: {contentType}\r\n" +
@@ -602,6 +616,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         var page = pages[pageIndex];
         var mode = string.Equals(page.ContentMode, "Image", StringComparison.OrdinalIgnoreCase) ? "Image" :
             string.Equals(page.ContentMode, "Url", StringComparison.OrdinalIgnoreCase) ? "Url" :
+            string.Equals(page.ContentMode, "Pdf", StringComparison.OrdinalIgnoreCase) ? "Pdf" :
             string.Equals(page.ContentMode, "Mission", StringComparison.OrdinalIgnoreCase) ? "Mission" :
             "Empty";
         var url = NormalizeKneepadUrl(page.Url);
@@ -614,7 +629,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
             mode,
             page.MissionInformation,
             false,
-            mode == "Url" && Uri.TryCreate(url, UriKind.Absolute, out _) ? url : string.Empty);
+            mode == "Url" && Uri.TryCreate(url, UriKind.Absolute, out _) ? url : string.Empty,
+            PdfPageText: mode == "Pdf" ? _viewModel.KneepadPdfPageText : null,
+            PdfVersion: mode == "Pdf" ? _viewModel.KneepadPdf?.Version : null,
+            PdfMessage: mode == "Pdf" ? _viewModel.KneepadPdfMessage : null);
     }
 
     private static string NormalizeKneepadUrl(string? value)
@@ -786,10 +804,25 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 _viewModel.ToggleKneepadCommand.Execute(null);
                 break;
             case "kneepad-prev":
-                _viewModel.PreviousKneepadPageCommand.Execute(null);
+                _viewModel.StepKneepad(-1);
                 break;
             case "kneepad-next":
+                _viewModel.StepKneepad(1);
+                break;
+            case "kneepad-page-prev":
+                _viewModel.PreviousKneepadPageCommand.Execute(null);
+                break;
+            case "kneepad-page-next":
                 _viewModel.NextKneepadPageCommand.Execute(null);
+                break;
+            case "kneepad-pdf-prev":
+                _viewModel.PreviousPdfPageCommand.Execute(null);
+                break;
+            case "kneepad-pdf-next":
+                _viewModel.NextPdfPageCommand.Execute(null);
+                break;
+            case "kneepad-pdf":
+                _viewModel.SetKneepadPdfPageCommand.Execute(null);
                 break;
             case "kneepad-new":
                 _viewModel.AddKneepadPageCommand.Execute(null);
@@ -974,7 +1007,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
         bool HasImage,
         string Url,
         string MissionVersion = "",
-        string? ImageVersion = null);
+        string? ImageVersion = null,
+        string? PdfPageText = null,
+        string? PdfVersion = null,
+        string? PdfMessage = null);
 
     private sealed record WebOwnship(
         string Id,
@@ -1271,6 +1307,14 @@ public sealed class WebDisplayServer : IAsyncDisposable
       object-fit: contain;
       display: block;
     }
+    /* The buttons are at the top, since alerts cover the bottom. */
+    .pdf { width: 100%; height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
+    /* The automatic margins center a small page and still let a large one be scrolled to its edges. */
+    .pdf-scroller { display: flex; min-width: 0; min-height: 0; overflow: auto; touch-action: pan-x pan-y; scrollbar-width: none; }
+    .pdf-scroller img { display: block; flex: none; margin: auto; }
+    .pdf-bar { display: flex; align-items: center; justify-content: center; margin-bottom: 6px; }
+    .pdf-bar button { height: 48px; min-width: 0; flex: 0 1 72px; margin: 0 3px; font-size: 18px; }
+    .pdf-page { min-width: 40px; padding: 0 4px; white-space: nowrap; text-align: center; color: #9afad7; font-size: 18px; font-weight: 700; }
     .kneepad-frame {
       width: 100%;
       height: 100%;
@@ -1466,8 +1510,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
         <div class="kneepad-header">
           <span id="kneepadPageLabel">Page 1/1</span>
           <div>
-            <button type="button" class="kneepad-close" data-command="kneepad-prev">&lt;</button>
-            <button type="button" class="kneepad-close" data-command="kneepad-next">&gt;</button>
+            <button type="button" class="kneepad-close" data-command="kneepad-page-prev">&lt;</button>
+            <button type="button" class="kneepad-close" data-command="kneepad-page-next">&gt;</button>
             <button type="button" class="kneepad-close" data-command="kneepad-new">New</button>
             <button type="button" class="kneepad-close" data-command="kneepad-delete">Del</button>
           </div>
@@ -1684,6 +1728,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
       const signature = JSON.stringify(kneepad);
       if (fields.kneepadBody.dataset.signature === signature) return;
       fields.kneepadBody.dataset.signature = signature;
+      if (kneepad.mode === 'Pdf' && kneepad.pdfVersion) {
+        showPdf(kneepad);
+        return;
+      }
       clearKneepadBodyPreservingFrames();
 
       if (kneepad.mode === 'Mission' && kneepad.missionInformation?.trim()) {
@@ -1704,6 +1752,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         for (const item of [
           ['Mission', 'kneepad-mission'],
           ['Image', 'kneepad-image'],
+          ['PDF', 'kneepad-pdf'],
           ['URL', 'kneepad-url']
         ]) {
           const button = document.createElement('button');
@@ -1746,12 +1795,120 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
       const placeholder = document.createElement('div');
       placeholder.className = 'kneepad-placeholder';
-      placeholder.textContent = kneepad.mode === 'Image'
+      placeholder.textContent = kneepad.mode === 'Pdf'
+        ? (kneepad.pdfMessage === 'No PDF selected' ? 'Choose the PDF on the computer: KNEE, OPEN' : kneepad.pdfMessage || 'Opening the PDF')
+        : kneepad.mode === 'Image'
         ? 'No kneepad image selected'
         : kneepad.mode === 'Url'
           ? 'No valid kneepad URL'
           : 'No mission information';
       fields.kneepadBody.appendChild(placeholder);
+    }
+
+    // The enlargement stays when the page turns.
+    let pdfZoom = 1;
+
+    function showPdf(kneepad) {
+      let view = fields.kneepadBody.querySelector('.pdf');
+      if (!view) {
+        clearKneepadBodyPreservingFrames();
+        view = createPdfView();
+        fields.kneepadBody.appendChild(view);
+      }
+      view.querySelector('.pdf-page').textContent = kneepad.pdfPageText || '';
+      const image = view.querySelector('img');
+      if (image.dataset.version === kneepad.pdfVersion) return;
+      image.dataset.version = kneepad.pdfVersion;
+      image.src = `/api/kneepad-pdf?v=${kneepad.pdfVersion}`;
+    }
+
+    function createPdfView() {
+      const view = document.createElement('div');
+      view.className = 'pdf';
+      const scroller = document.createElement('div');
+      scroller.className = 'pdf-scroller';
+      const image = document.createElement('img');
+      image.alt = 'Briefing page';
+      image.draggable = false;
+      image.addEventListener('load', () => {
+        sizePdf(scroller, image);
+        scroller.scrollTop = 0;
+      });
+      image.addEventListener('error', () => {
+        // The next update asks for it again.
+        image.dataset.version = '';
+        fields.kneepadBody.dataset.signature = '';
+      });
+      scroller.appendChild(image);
+      const middle = () => [scroller.clientWidth / 2, scroller.clientHeight / 2];
+      const bar = document.createElement('div');
+      bar.className = 'pdf-bar';
+      const add = (text, label, action) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = text;
+        button.setAttribute('aria-label', label);
+        button.addEventListener('click', action);
+        bar.appendChild(button);
+      };
+      add('<', 'Previous page', () => handleButtonCommand('kneepad-pdf-prev'));
+      const page = document.createElement('span');
+      page.className = 'pdf-page';
+      bar.appendChild(page);
+      add('>', 'Next page', () => handleButtonCommand('kneepad-pdf-next'));
+      add('-', 'Make smaller', () => zoomPdf(scroller, image, pdfZoom / 1.4, ...middle()));
+      add('+', 'Enlarge', () => zoomPdf(scroller, image, pdfZoom * 1.4, ...middle()));
+      add('FIT', 'Whole page', () => zoomPdf(scroller, image, 1, 0, 0));
+      // One finger moves the page as usual, and two fingers enlarge it.
+      let pinch = null;
+      const measure = touches => {
+        const rect = scroller.getBoundingClientRect();
+        return {
+          distance: Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY),
+          x: (touches[0].clientX + touches[1].clientX) / 2 - rect.left,
+          y: (touches[0].clientY + touches[1].clientY) / 2 - rect.top
+        };
+      };
+      scroller.addEventListener('touchstart', event => {
+        pinch = event.touches.length === 2 ? { ...measure(event.touches), zoom: pdfZoom } : null;
+      }, { passive: true });
+      scroller.addEventListener('touchmove', event => {
+        if (!pinch || event.touches.length !== 2 || pinch.distance <= 0) return;
+        event.preventDefault();
+        const now = measure(event.touches);
+        zoomPdf(scroller, image, pinch.zoom * now.distance / pinch.distance, now.x, now.y);
+      }, { passive: false });
+      scroller.addEventListener('touchend', () => { pinch = null; }, { passive: true });
+      scroller.addEventListener('wheel', event => {
+        event.preventDefault();
+        const rect = scroller.getBoundingClientRect();
+        zoomPdf(scroller, image, pdfZoom * Math.pow(1.0015, -event.deltaY), event.clientX - rect.left, event.clientY - rect.top);
+      }, { passive: false });
+      new ResizeObserver(() => sizePdf(scroller, image)).observe(scroller);
+      view.appendChild(bar);
+      view.appendChild(scroller);
+      return view;
+    }
+
+    function sizePdf(scroller, image) {
+      if (!image.naturalWidth || !scroller.clientWidth) return;
+      const scale = Math.min(scroller.clientWidth / image.naturalWidth, scroller.clientHeight / image.naturalHeight) * pdfZoom;
+      image.style.width = `${image.naturalWidth * scale}px`;
+      image.style.height = `${image.naturalHeight * scale}px`;
+    }
+
+    // The place at x, y stays where it is.
+    function zoomPdf(scroller, image, zoom, x, y) {
+      const area = scroller.getBoundingClientRect();
+      const before = image.getBoundingClientRect();
+      if (!before.width) return;
+      const left = (area.left + x - before.left) / before.width;
+      const top = (area.top + y - before.top) / before.height;
+      pdfZoom = Math.min(8, Math.max(1, zoom));
+      sizePdf(scroller, image);
+      const after = image.getBoundingClientRect();
+      scroller.scrollLeft += after.left + left * after.width - area.left - x;
+      scroller.scrollTop += after.top + top * after.height - area.top - y;
     }
 
     function clearKneepadBodyPreservingFrames() {

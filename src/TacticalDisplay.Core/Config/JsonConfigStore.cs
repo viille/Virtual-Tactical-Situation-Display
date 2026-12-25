@@ -410,6 +410,8 @@ public sealed class JsonConfigStore
             page.MissionInformation ??= string.Empty;
             page.ImagePath ??= string.Empty;
             page.Url ??= string.Empty;
+            page.PdfPath ??= string.Empty;
+            page.PdfPageNumber = System.Math.Max(1, page.PdfPageNumber);
         }
 
         settings.SelectedKneepadPageIndex = System.Math.Clamp(settings.SelectedKneepadPageIndex, 0, settings.KneepadPages.Count - 1);
@@ -494,11 +496,13 @@ public sealed class JsonConfigStore
         string.Equals(mode, "Empty", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(mode, "Mission", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(mode, "Image", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(mode, "Url", StringComparison.OrdinalIgnoreCase);
+        string.Equals(mode, "Url", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(mode, "Pdf", StringComparison.OrdinalIgnoreCase);
 
     private static string NormalizeKneepadContentMode(string? mode) =>
         string.Equals(mode, "Image", StringComparison.OrdinalIgnoreCase) ? "Image" :
         string.Equals(mode, "Url", StringComparison.OrdinalIgnoreCase) ? "Url" :
+        string.Equals(mode, "Pdf", StringComparison.OrdinalIgnoreCase) ? "Pdf" :
         string.Equals(mode, "Mission", StringComparison.OrdinalIgnoreCase) ? "Mission" :
         string.Equals(mode, "Empty", StringComparison.OrdinalIgnoreCase) ? "Empty" :
         "Mission";

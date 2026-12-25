@@ -1,3 +1,4 @@
+using System.Windows.Media.Imaging;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -79,6 +80,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private readonly AreaMonitor _areaMonitor = new();
     private readonly AlertSoundPolicy _alertSoundPolicy = new();
     private readonly AlertSoundPlayer _alertSoundPlayer = new();
+    private readonly PdfBriefing _pdfBriefing = new(WindowsPdf.OpenAsync);
+    private (string Path, int Number)? _pdfRequest;
+    private string? _pdfShownPath;
+    private CancellationTokenSource? _pdfCancellation;
     private bool _hasAdizClearance;
     private string _alertText = string.Empty;
     private bool _isAlertUrgent;
@@ -211,6 +216,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         DeleteKneepadPageCommand = CreateUiCommand(nameof(DeleteKneepadPageCommand), DeleteKneepadPage);
         SetKneepadMissionPageCommand = CreateUiCommand(nameof(SetKneepadMissionPageCommand), SetKneepadMissionPage);
         SetKneepadImagePageCommand = CreateUiCommand(nameof(SetKneepadImagePageCommand), SetKneepadImagePage);
+        SetKneepadPdfPageCommand = CreateUiCommand(nameof(SetKneepadPdfPageCommand), SetKneepadPdfPage);
+        ImportKneepadPdfCommand = CreateUiCommand(nameof(ImportKneepadPdfCommand), ImportKneepadPdf);
+        PreviousPdfPageCommand = CreateUiCommand(nameof(PreviousPdfPageCommand), () => TurnPdfPage(-1));
+        NextPdfPageCommand = CreateUiCommand(nameof(NextPdfPageCommand), () => TurnPdfPage(1));
         SetKneepadUrlPageCommand = CreateUiCommand(nameof(SetKneepadUrlPageCommand), SetKneepadUrlPage);
         ImportKneepadImageCommand = CreateUiCommand(nameof(ImportKneepadImageCommand), ImportKneepadImage);
         ClearKneepadImageCommand = CreateUiCommand(nameof(ClearKneepadImageCommand), ClearKneepadImage);
@@ -1072,7 +1081,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         !ShowKneepadPageChooser &&
         !ShowKneepadMission &&
         !string.Equals(SelectedKneepadContentMode, "Image", StringComparison.Ordinal) &&
-        !string.Equals(SelectedKneepadContentMode, "Url", StringComparison.Ordinal);
+        !string.Equals(SelectedKneepadContentMode, "Url", StringComparison.Ordinal) &&
+        !string.Equals(SelectedKneepadContentMode, "Pdf", StringComparison.Ordinal);
 
     public string KneepadPlaceholderText =>
         SelectedKneepadContentMode switch
@@ -1084,6 +1094,13 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     public string KneepadPageText => $"Page {Settings.SelectedKneepadPageIndex + 1}/{Settings.KneepadPages.Count}";
     public string KneepadImagePath => CurrentKneepadPage.ImagePath;
+
+    /// <summary>The PDF page on the kneepad, or null while there is none. The tablet gets the same image.</summary>
+    public PdfPageImage? KneepadPdf { get; private set; }
+    public BitmapSource? KneepadPdfImage { get; private set; }
+    /// <summary>Why there is no page, or empty.</summary>
+    public string KneepadPdfMessage { get; private set; } = string.Empty;
+    public string KneepadPdfPageText => KneepadPdf is { } pdf ? $"{pdf.PageNumber}/{pdf.PageCount}" : "-";
 
     public string SelectedDirectionReference
     {
@@ -1150,6 +1167,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand SetKneepadMissionPageCommand { get; }
     public RelayCommand SetKneepadImagePageCommand { get; }
     public RelayCommand SetKneepadUrlPageCommand { get; }
+    public RelayCommand SetKneepadPdfPageCommand { get; }
+    public RelayCommand ImportKneepadPdfCommand { get; }
+    public RelayCommand PreviousPdfPageCommand { get; }
+    public RelayCommand NextPdfPageCommand { get; }
     public RelayCommand ImportKneepadImageCommand { get; }
     public RelayCommand ClearKneepadImageCommand { get; }
     public RelayCommand OpenDebugLogFolderCommand { get; }
@@ -1270,10 +1291,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 ToggleKneepadCommand.Execute(null);
                 return true;
             case "kneepad-prev":
-                PreviousKneepadPageCommand.Execute(null);
+                StepKneepad(-1);
                 return true;
             case "kneepad-next":
-                NextKneepadPageCommand.Execute(null);
+                StepKneepad(1);
                 return true;
             default:
                 DataSourceDebugLog.Warn("Input", $"Unknown hotkey action | action={action}");
@@ -1875,11 +1896,128 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(KneepadPlaceholderText));
         Raise(nameof(ShowCloudKneepad));
         Raise(nameof(ShowLocalKneepad));
+        _ = UpdateKneepadPdfAsync();
+    }
+
+    /// <summary>The hotkeys turn the pages of a PDF first, and go on to the next kneepad page after its last one.</summary>
+    public void StepKneepad(int step)
+    {
+        if (!HasActiveCloudKneepad && CurrentKneepadPage.ContentMode == "Pdf" && TurnPdfPage(step)) return;
+        (step < 0 ? PreviousKneepadPageCommand : NextKneepadPageCommand).Execute(null);
+    }
+
+    private bool TurnPdfPage(int step)
+    {
+        var page = CurrentKneepadPage;
+        if (!ShowKneepad || page.ContentMode != "Pdf" || KneepadPdf is not { } pdf) return false;
+        var target = page.PdfPageNumber + step;
+        if (target < 1 || target > pdf.PageCount) return false;
+        page.PdfPageNumber = target;
+        _ = UpdateKneepadPdfAsync();
+        return true;
+    }
+
+    private void SetKneepadPdfPage()
+    {
+        CurrentKneepadPage.ContentMode = "Pdf";
+        SyncLegacyKneepadSettings();
+        Raise(nameof(SelectedKneepadContentMode));
+        RaiseKneepadState();
+    }
+
+    private void ImportKneepadPdf()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Select briefing PDF",
+            Filter = "PDF files|*.pdf|All files|*.*",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        var page = CurrentKneepadPage;
+        page.PdfPath = dialog.FileName;
+        page.PdfPageNumber = 1;
+        page.ContentMode = "Pdf";
+        _pdfRequest = null;
+        SyncLegacyKneepadSettings();
+        SaveSettings();
+        RaiseKneepadState();
+    }
+
+    /// <summary>Draws the page that the kneepad should show, if it is not there already.</summary>
+    private async Task UpdateKneepadPdfAsync()
+    {
+        var page = CurrentKneepadPage;
+        // Opening the kneepad again looks at the file again, since the briefing may have changed.
+        if (!ShowKneepad) _pdfRequest = null;
+        if (!ShowKneepad || page.ContentMode != "Pdf") return;
+        var request = (Path: page.PdfPath, Number: page.PdfPageNumber);
+        if (_pdfRequest == request) return;
+
+        var isSameFile = _pdfShownPath == request.Path;
+        _pdfRequest = request;
+        _pdfCancellation?.Cancel();
+        if (string.IsNullOrWhiteSpace(request.Path))
+        {
+            ShowPdf(null, null, "No PDF selected");
+            return;
+        }
+
+        var cancellation = _pdfCancellation = new CancellationTokenSource();
+        // The page before stays until the next one is ready.
+        if (!isSameFile || KneepadPdf is null) ShowPdf(null, null, "Opening the PDF");
+        _pdfShownPath = request.Path;
+        try
+        {
+            var (pdf, image) = await Task.Run(async () =>
+            {
+                var result = await _pdfBriefing.GetPageAsync(request.Path, request.Number, cancellation.Token);
+                return (result, DecodeImage(result.Png));
+            }, cancellation.Token);
+            if (cancellation.IsCancellationRequested) return;
+            // A newer briefing can be shorter.
+            if (pdf.PageNumber != request.Number)
+            {
+                page.PdfPageNumber = pdf.PageNumber;
+                _pdfRequest = (request.Path, pdf.PageNumber);
+            }
+
+            ShowPdf(pdf, image, string.Empty);
+        }
+        catch (Exception ex)
+        {
+            if (cancellation.IsCancellationRequested) return;
+            DataSourceDebugLog.Warn("App", $"Kneepad PDF could not be shown | {ex.GetType().Name} 0x{ex.HResult:X8}");
+            ShowPdf(null, null, PdfBriefing.Describe(ex));
+        }
+    }
+
+    private void ShowPdf(PdfPageImage? pdf, BitmapSource? image, string message)
+    {
+        (KneepadPdf, KneepadPdfImage, KneepadPdfMessage) = (pdf, image, message);
+        Raise(nameof(KneepadPdfImage));
+        Raise(nameof(KneepadPdfMessage));
+        Raise(nameof(KneepadPdfPageText));
+    }
+
+    private static BitmapSource DecodeImage(byte[] png)
+    {
+        using var stream = new MemoryStream(png);
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.StreamSource = stream;
+        image.EndInit();
+        image.Freeze();
+        return image;
     }
 
     private static string NormalizeKneepadContentMode(string? mode) =>
         string.Equals(mode, "Image", StringComparison.OrdinalIgnoreCase) ? "Image" :
         string.Equals(mode, "Url", StringComparison.OrdinalIgnoreCase) ? "Url" :
+        string.Equals(mode, "Pdf", StringComparison.OrdinalIgnoreCase) ? "Pdf" :
         string.Equals(mode, "Empty", StringComparison.OrdinalIgnoreCase) ? "Empty" :
         "Mission";
 

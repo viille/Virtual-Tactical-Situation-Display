@@ -621,7 +621,7 @@
                                             <TextBlock Text="Live fuel transfer in MSFS 2024 also requires the AAR Bridge installed in the Community2024 folder and an aircraft fuel system the bridge can read and write. Use INSTALL / UPDATE, then restart MSFS to load an updated WASM module. Dry Hookup remains available without live fuel support." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="KNEEPAD, WEB AND CLOUD" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
-                                            <TextBlock Text="KNEE / Ctrl+K opens the kneepad. Add pages with New; pages can contain mission text, an image, a URL or synced Cloud content. Use the arrows or Ctrl+PageUp / Ctrl+PageDown to change pages." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
+                                            <TextBlock Text="KNEE / Ctrl+K opens the kneepad. Add pages with New; pages can contain mission text, an image, a briefing PDF, a URL or synced Cloud content. Use the arrows to change pages. Ctrl+PageUp / Ctrl+PageDown turn the pages of a PDF first. Enlarge a PDF with the mouse wheel or +, drag to move it, and press FIT to see the whole page. The PDF stays on this computer and is shown only here and on your paired tablet." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="WEB starts or stops the tablet display. When enabled, open the Web address in the footer on a device on the same local network and enter the tablet code shown under Settings, Online. Sign in through VTSD Cloud to sync authorized collections, share codes, kneepad pages and map features." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="SETTINGS AND HELP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
@@ -809,6 +809,10 @@
                                                             Command="{Binding SetKneepadImagePageCommand}"
                                                             MinWidth="90"
                                                             Margin="0,0,8,0" />
+                                                    <Button Content="PDF"
+                                                            Command="{Binding ImportKneepadPdfCommand}"
+                                                            MinWidth="90"
+                                                            Margin="0,0,8,0" />
                                                     <Button Content="URL"
                                                             Command="{Binding SetKneepadUrlPageCommand}"
                                                             MinWidth="90" />
@@ -909,6 +913,34 @@
                                                      ToolTip="Example: https://briefing.example"
                                                      Margin="0,0,0,8" />
                                             <Grid x:Name="KneepadWebViewHost" Grid.Row="1" />
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.Style>
+                                                <Style TargetType="Grid">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding SelectedKneepadContentMode}" Value="Pdf">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Grid.Style>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="*" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <controls:PdfPageView x:Name="KneepadPdfView" Source="{Binding KneepadPdfImage}" ToolTip="{x:Null}" />
+                                            <TextBlock Text="{Binding KneepadPdfMessage}" FontFamily="Consolas" FontSize="14" Foreground="#8EA5AD" TextWrapping="Wrap" TextAlignment="Center"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                            <DockPanel Grid.Row="1" Margin="0,8,0,0" LastChildFill="False">
+                                                <Button Content="&lt;" ToolTip="Previous page of the PDF" Command="{Binding PreviousPdfPageCommand}" MinWidth="64" MinHeight="40" FontSize="18" />
+                                                <TextBlock Text="{Binding KneepadPdfPageText}" FontFamily="Consolas" FontSize="18" FontWeight="Bold" Foreground="#9AFAD7" VerticalAlignment="Center" Margin="10,0" />
+                                                <Button Content="&gt;" ToolTip="Next page of the PDF" Command="{Binding NextPdfPageCommand}" MinWidth="64" MinHeight="40" FontSize="18" />
+                                                <Button DockPanel.Dock="Right" Content="OPEN" ToolTip="Choose a PDF" Command="{Binding ImportKneepadPdfCommand}" MinWidth="64" MinHeight="40" Margin="14,0,0,0" />
+                                                <Button DockPanel.Dock="Right" Content="FIT" ToolTip="Show the whole page" Click="OnKneepadPdfFitClick" MinWidth="52" MinHeight="40" Margin="6,0,0,0" />
+                                                <Button DockPanel.Dock="Right" Content="+" ToolTip="Enlarge. The mouse wheel does the same, and dragging moves the page." Click="OnKneepadPdfZoomInClick" MinWidth="52" MinHeight="40" FontSize="18" Margin="6,0,0,0" />
+                                                <Button DockPanel.Dock="Right" Content="-" ToolTip="Make smaller" Click="OnKneepadPdfZoomOutClick" MinWidth="52" MinHeight="40" FontSize="18" />
+                                            </DockPanel>
                                         </Grid>
                                         <TextBlock Text="{Binding KneepadPlaceholderText}"
                                                    FontFamily="Consolas"
