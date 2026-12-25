@@ -75,6 +75,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private static readonly TimeSpan MsfsConnectionPatience = TimeSpan.FromSeconds(90);
     private string _connectionText = "Waiting for simulator";
     private string _connectionGuidance = string.Empty;
+    private readonly AdizMonitor _adizMonitor = new();
+    private bool _hasAdizClearance;
+    private string _adizWarningText = string.Empty;
+    private bool _isAdizWarningUrgent;
     private bool _msfsRunning;
     private DateTimeOffset _msfsCheckedAt = DateTimeOffset.MinValue;
     private string _simConnectText = "N/A";
@@ -172,6 +176,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         SwitchMapCommand = CreateUiCommand(nameof(SwitchMapCommand), SwitchMap);
         ToggleAirspaceCommand = CreateUiCommand(nameof(ToggleAirspaceCommand), ToggleAirspace);
         ToggleControlledAirspaceCommand = CreateUiCommand(nameof(ToggleControlledAirspaceCommand), ToggleControlledAirspace);
+        ToggleAdizClearanceCommand = CreateUiCommand(nameof(ToggleAdizClearanceCommand), ToggleAdizClearance);
         ToggleAtcSectorsCommand = CreateUiCommand(nameof(ToggleAtcSectorsCommand), ToggleAtcSectors);
         ToggleLabelsCommand = CreateUiCommand(nameof(ToggleLabelsCommand), ToggleLabels);
         ToggleTrailsCommand = CreateUiCommand(nameof(ToggleTrailsCommand), ToggleTrails);
@@ -280,6 +285,24 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public bool HasConnectionGuidance => ConnectionGuidanceText.Length > 0;
     public bool IsDemo => !DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode);
     public string DemoBannerText => ConnectionGuidance.DemoBanner;
+
+    /// <summary>Not saved: the pilot has to ask for a clearance on every flight.</summary>
+    public bool HasAdizClearance
+    {
+        get => _hasAdizClearance;
+        private set => SetField(ref _hasAdizClearance, value);
+    }
+
+    public string AdizWarningText
+    {
+        get => _adizWarningText;
+        private set => SetField(ref _adizWarningText, value);
+    }
+    public bool IsAdizWarningUrgent
+    {
+        get => _isAdizWarningUrgent;
+        private set => SetField(ref _isAdizWarningUrgent, value);
+    }
 
     public string TrafficText
     {
@@ -1021,6 +1044,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand SwitchMapCommand { get; }
     public RelayCommand ToggleAirspaceCommand { get; }
     public RelayCommand ToggleControlledAirspaceCommand { get; }
+    public RelayCommand ToggleAdizClearanceCommand { get; }
     public RelayCommand ToggleAtcSectorsCommand { get; }
     public RelayCommand ToggleLabelsCommand { get; }
     public RelayCommand ToggleTrailsCommand { get; }
@@ -1376,6 +1400,22 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Settings.ShowControlledAirspaceLayer = !Settings.ShowControlledAirspaceLayer;
         Raise(nameof(MapButtonText));
         Raise(nameof(Settings));
+    }
+
+    private void ToggleAdizClearance()
+    {
+        HasAdizClearance = !HasAdizClearance;
+        _adizMonitor.Reset();
+        UpdateAdizWarning();
+    }
+
+    private void UpdateAdizWarning()
+    {
+        var warning = _repository.Ownship is { } ownship
+            ? _adizMonitor.Update(ownship, Airspaces, HasAdizClearance, DateTimeOffset.UtcNow)
+            : null;
+        IsAdizWarningUrgent = warning?.IsUrgent == true;
+        AdizWarningText = warning?.Text ?? string.Empty;
     }
 
     private void ToggleAtcSectors()
@@ -2061,6 +2101,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _repository = new TrafficRepository();
         _latestOwnship = null;
         Picture = null;
+        _adizMonitor.Reset();
+        UpdateAdizWarning();
         TrafficText = "0 contacts";
         _refreshCounter = 0;
         _rateWindowStart = DateTimeOffset.UtcNow;
@@ -2568,6 +2610,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Picture = basePicture with { Targets = mappedTargets, Ownship = ownship with { HeadingDeg = heading } };
         _hasNewData = false;
         _calculatedAt = Stopwatch.GetTimestamp();
+        UpdateAdizWarning();
         Raise(nameof(HeaderText));
         UpdateRefreshRate();
     }

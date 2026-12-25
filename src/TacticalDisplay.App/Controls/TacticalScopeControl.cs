@@ -514,12 +514,13 @@ public sealed class TacticalScopeControl : FrameworkElement
         var now = DateTimeOffset.UtcNow;
         var upcomingAirspaces = new List<AirspaceArea>();
         // The ADIZ comes first, so that nothing in the reservations can keep it from being drawn.
-        foreach (var sourceAirspace in Airspaces.OrderByDescending(AdizAirspace.IsAdiz))
+        foreach (var sourceAirspace in Airspaces.OrderByDescending(AdizAirspace.IsAlwaysShown))
         {
             // The ADIZ stays visible also when the reservations are hidden or dimmed.
-            if (!Settings.ShowAirspaceBoundaries && !AdizAirspace.IsAdiz(sourceAirspace)) continue;
+            if (!Settings.ShowAirspaceBoundaries && !AdizAirspace.IsAlwaysShown(sourceAirspace)) continue;
             var airspace = AirspaceBookingVisibility.Resolve(sourceAirspace, now, Settings.ShowUpcomingAirspaceBookings);
-            var isAdiz = AdizAirspace.IsAdiz(airspace);
+            var isForbidden = AdizAirspace.IsForbidden(airspace);
+            var isAdiz = isForbidden || AdizAirspace.IsAdiz(airspace);
             var isActive = airspace.IsActive || airspace.IsUpcoming && airspace.ReservationStartUtc <= now && airspace.ReservationEndUtc > now;
             var isUpcoming = airspace.IsUpcoming && !isActive && airspace.ReservationStartUtc > now;
             if (Settings.ShowOnlyActiveAirspaceBoundaries && !isActive && !isUpcoming && !isAdiz)
@@ -536,7 +537,9 @@ public sealed class TacticalScopeControl : FrameworkElement
                 }
 
                 var geometry = BuildAirspaceGeometry(projected);
-                if (isAdiz) dc.DrawGeometry(AdizBrush, AdizPen, geometry);
+                // The ADIZ already has a line along the border, and the other sides of the forbidden area are not real borders.
+                if (isForbidden) dc.DrawGeometry(ForbiddenBrush, null, geometry);
+                else if (isAdiz) dc.DrawGeometry(AdizBrush, AdizPen, geometry);
                 else if (isUpcoming) dc.DrawGeometry(null, upcomingPen, geometry);
                 else dc.DrawGeometry(isActive ? activeFill : inactiveFill, isActive ? pen : inactivePen, geometry);
             }
@@ -555,6 +558,7 @@ public sealed class TacticalScopeControl : FrameworkElement
 
     private static readonly Pen AdizPen = CreateFrozenPen(Color.FromArgb(220, 255, 80, 80), 1.4);
     private static readonly Brush AdizBrush = CreateFrozenBrush(Color.FromArgb(28, 255, 80, 80));
+    private static readonly Brush ForbiddenBrush = CreateFrozenBrush(Color.FromArgb(52, 255, 40, 40));
 
     private void DrawAtcSectors(DrawingContext dc, double radius)
     {

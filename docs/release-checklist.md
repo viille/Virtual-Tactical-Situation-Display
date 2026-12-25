@@ -24,6 +24,8 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - A tablet pairs with the code and keeps working after VTSD restarts.
 - `ATC` colors open sectors and airports. Its list is beside the map, never on it, and scrolls and folds; the map gets narrower and wider with it.
 - The ADIZ is red at full strength at once after the start, also without a network, with `LARA` off, with any `MAP` choice, and with the lowest area opacity.
+- Flying towards the ADIZ shows a warning on the desktop and the tablet, and `ADIZ - TURN AWAY` inside it, also over the kneepad and its web pages. It never covers the heading.
+- `ADIZ CLEARANCE` is off after a restart. When it is on, the ADIZ is silent and the Russian border still warns.
 - Reserved airspace shows its altitude block. Active reservations are filled yellow; upcoming ones have a dashed yellow outline and the start time.
 - The buttons are in the same places on the desktop and the tablet, and all fit when the window is at its smallest.
 

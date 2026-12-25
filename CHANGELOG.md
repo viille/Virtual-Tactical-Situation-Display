@@ -8,6 +8,11 @@
 - Store `ADIZ.geojson` with six decimals and one area per line. It shrinks from 2.3 MB to 0.5 MB, and no point moves more than 10 cm.
 - Update the setting names in `config/display.json`: `TrailLengthSeconds` instead of `TrailLengthSamples`, and no `RenderRateFps`.
 
+## 0.17.0 (Unreleased)
+- ADIZ warning on the scope and tablet (`AdizMonitor`): when the ground track reaches the ADIZ within two minutes, or closer than 5 NM and closing by at least 20 kt, and `ADIZ - TURN AWAY` inside it. There are no warnings below 40 kt, because some airfields are inside the ADIZ.
+- Add an `ADIZ CLEARANCE` button on the scope and tablet. It silences the ADIZ but not the Russian border, and is not saved.
+- Show the Russian side of the border as a forbidden area (`AdizAirspace.CreateForbiddenArea`). It is made from the border in the outline of EFD400. Its other sides, in the Gulf of Finland and inland, are approximate and are drawn without a line.
+
 ## 0.16.4 (Unreleased)
 All changes since 0.16.2, the previous final version. The release candidate sections below have the details.
 - Display: turn the map, compass, and scope together at 60 Hz (`TurnRateHz` replaces `RenderRateFps`), and draw less for each frame (`ScopeTextCache`, `TrailThinner`, `OutlineSimplifier`).

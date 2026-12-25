@@ -581,6 +581,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 : null)
         {
             DemoBanner = _viewModel.IsDemo ? _viewModel.DemoBannerText : "",
+            HasAdizClearance = _viewModel.HasAdizClearance,
+            AdizWarning = _viewModel.AdizWarningText,
+            IsAdizWarningUrgent = _viewModel.IsAdizWarningUrgent,
             ShowAtcSectors = settings.ShowAtcSectors,
             AtcSectors = _viewModel.AtcSectors,
             AtcList = _viewModel.AtcList,
@@ -645,12 +648,12 @@ public sealed class WebDisplayServer : IAsyncDisposable
     {
         var nowUtc = DateTimeOffset.UtcNow;
         return request.Areas
-            .Where(area => request.Show || AdizAirspace.IsAdiz(area))
+            .Where(area => request.Show || AdizAirspace.IsAlwaysShown(area))
             .Select(area => AirspaceBookingVisibility.Resolve(area, nowUtc, request.ShowUpcoming))
-            .Where(area => !request.OnlyActive || area.IsActive || area.IsUpcoming || AdizAirspace.IsAdiz(area))
+            .Where(area => !request.OnlyActive || area.IsActive || area.IsUpcoming || AdizAirspace.IsAlwaysShown(area))
             .Select(area =>
             {
-                var isAdiz = AdizAirspace.IsAdiz(area);
+                var isAdiz = AdizAirspace.IsAlwaysShown(area);
                 var activeNow = area.IsActive || area.IsUpcoming && area.ReservationStartUtc <= DateTimeOffset.UtcNow && area.ReservationEndUtc > DateTimeOffset.UtcNow;
                 var upcoming = area.IsUpcoming && !activeNow;
                 return new WebAirspace(
@@ -658,6 +661,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                     area.Type,
                     activeNow,
                     isAdiz,
+                    AdizAirspace.IsForbidden(area),
                     upcoming ? AirspaceLabel.UpcomingTitles(area) : [area.Name],
                     AirspaceLabel.Block(area),
                     upcoming && area.ReservationEndUtc.HasValue,
@@ -761,6 +765,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 break;
             case "area":
                 _viewModel.ToggleControlledAirspaceCommand.Execute(null);
+                break;
+            case "adiz-clearance":
+                _viewModel.ToggleAdizClearanceCommand.Execute(null);
                 break;
             case "atc":
                 _viewModel.ToggleAtcSectorsCommand.Execute(null);
@@ -901,6 +908,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
         string AirspacesVersion = "")
     {
         public string DemoBanner { get; init; } = "";
+        public bool HasAdizClearance { get; init; }
+        public string AdizWarning { get; init; } = "";
+        public bool IsAdizWarningUrgent { get; init; }
         public bool ShowAtcSectors { get; init; }
         public IReadOnlyList<AtcSector>? AtcSectors { get; init; } = [];
         public string AtcVersion { get; init; } = "";
@@ -995,6 +1005,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         string Type,
         bool IsActive,
         bool IsAdiz,
+        bool IsForbidden,
         IReadOnlyList<string> Titles,
         string Block,
         bool FirstTitleHasEnd,
@@ -1174,6 +1185,25 @@ public sealed class WebDisplayServer : IAsyncDisposable
     .atc-note { color: #8ea5ad; }
     .atc-title { margin-top: 6px; color: #78beff; font-weight: 700; }
     .atc-row { display: flex; justify-content: space-between; gap: 6px; }
+    .right-controls small { font-size: 8px; }
+    .adiz-warning {
+      position: absolute;
+      top: 48px; /* below the heading */
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 6;
+      padding: 5px 14px;
+      border: 2px solid #f0c060;
+      background: rgba(72,50,8,0.92);
+      color: #fff;
+      font: 700 18px Consolas, monospace;
+      width: max-content;
+      max-width: calc(100% - 16px);
+      text-align: center;
+      pointer-events: none;
+    }
+    .adiz-warning[hidden] { display: none; }
+    .adiz-warning.urgent { border-color: #fff; background: rgba(160,20,20,0.94); }
     .kneepad {
       position: absolute;
       inset: 0;
@@ -1401,6 +1431,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
       <div class="side-tick"></div>
       <button type="button" data-command="lara" id="laraBtn">LARA</button>
       <div class="side-tick"></div>
+      <button type="button" data-command="adiz-clearance" id="adizBtn">ADIZ<br><small>CLEARANCE</small></button>
+      <div class="side-tick"></div>
       <button type="button" data-command="atc" id="atcBtn">ATC</button>
       <div class="side-tick"></div>
       <button type="button" data-command="bullseye" id="bullseyeBtn">BE</button>
@@ -1410,6 +1442,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     <div class="display-surface">
       <div id="map"></div>
       <canvas id="scope"></canvas>
+      <div id="adizWarning" class="adiz-warning" role="alert" hidden></div>
       <div id="kneepad" class="kneepad">
         <div class="kneepad-header">
           <span id="kneepadPageLabel">Page 1/1</span>
@@ -1466,6 +1499,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
       interceptBtn: document.getElementById('interceptBtn'),
       labelsBtn: document.getElementById('labelsBtn'),
       laraBtn: document.getElementById('laraBtn'),
+      adizBtn: document.getElementById('adizBtn'),
+      adizWarning: document.getElementById('adizWarning'),
       atcBtn: document.getElementById('atcBtn'),
       kneepadBtn: document.getElementById('kneepadBtn'),
       kneepad: document.getElementById('kneepad'),
@@ -1598,6 +1633,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
       fields.interceptBtn.classList.toggle('selection-armed', !!snapshot.interceptSelectionArmed);
       setToggle(fields.labelsBtn, snapshot.labelMode !== 'Off', `LBL ${snapshot.labelMode || ''}`.trim());
       setToggle(fields.laraBtn, snapshot.showAirspaceBoundaries, 'LARA');
+      fields.adizBtn.classList.toggle('active', !!snapshot.hasAdizClearance);
+      fields.adizWarning.hidden = !snapshot.adizWarning;
+      fields.adizWarning.textContent = snapshot.adizWarning || '';
+      fields.adizWarning.classList.toggle('urgent', !!snapshot.isAdizWarningUrgent);
       setToggle(fields.atcBtn, snapshot.showAtcSectors, 'ATC');
       updateAtcList();
       setToggle(fields.kneepadBtn, snapshot.kneepad?.show, 'KNEE');
@@ -2000,7 +2039,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
         if (!snapshot.showAirspaceBoundaries && !airspace.isAdiz) continue;
         if (airspace.isUpcoming && !snapshot.showUpcomingAirspaceBookings) continue;
         if (snapshot.showOnlyActiveAirspaceBoundaries && !airspace.isActive && !airspace.isUpcoming && !airspace.isAdiz) continue;
-        const style = airspace.isAdiz
+        // The ADIZ already has a line along the border, and the other sides of the forbidden area are not real borders.
+        const style = airspace.isForbidden
+          ? { stroke: 'transparent', fill: 'rgba(255,40,40,0.2)', width: 1, label: 'rgb(255,120,120)' }
+          : airspace.isAdiz
           ? {
               stroke: 'rgba(255,80,80,0.86)',
               fill: 'rgba(255,80,80,0.11)',
