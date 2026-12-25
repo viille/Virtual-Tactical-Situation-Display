@@ -18,7 +18,7 @@ public sealed class TacticalComputationEngineTests
         var contact = new TrafficContactState("T1", null, 60.1, 24.0, 199, 180, 250, DateTimeOffset.UtcNow);
         var tracked = new TrafficRepository.TrackedContact(contact, ownship, TargetCategory.Unknown);
 
-        var computed = engine.Compute(null, ownship, tracked, settings);
+        var computed = engine.Compute(tracked, settings);
 
         Assert.Null(computed);
     }
@@ -35,7 +35,7 @@ public sealed class TacticalComputationEngineTests
         var contact = new TrafficContactState("T1", null, 60.1, 24.0, 100700, 180, 250, DateTimeOffset.UtcNow);
         var tracked = new TrafficRepository.TrackedContact(contact, ownship, TargetCategory.Unknown);
 
-        var computed = engine.Compute(null, ownship, tracked, settings);
+        var computed = engine.Compute(tracked, settings);
 
         Assert.Null(computed);
     }
@@ -50,7 +50,7 @@ public sealed class TacticalComputationEngineTests
         var contact = new TrafficContactState("T1", null, 60.1, 24.0, 5000, 180, 250, now);
         var tracked = new TrafficRepository.TrackedContact(contact, ownship, TargetCategory.Unknown);
 
-        var computed = engine.Compute(null, ownship, tracked, settings);
+        var computed = engine.Compute(tracked, settings);
 
         Assert.NotNull(computed);
         Assert.NotNull(computed!.ClosureKt);
@@ -64,7 +64,7 @@ public sealed class TacticalComputationEngineTests
         var ownship = new OwnshipState("OWN", 0, 0, 5000, 0, 300, now, GroundTrackDeg: 90);
         var contact = new TrafficContactState("T1", "TRACK1", 0, 1, 5000, 180, 250, now, GroundTrackDeg: 270);
         var tracked = new TrafficRepository.TrackedContact(contact, ownship, TargetCategory.Unknown);
-        var result = new TacticalComputationEngine().Compute(ownship, ownship, tracked,
+        var result = new TacticalComputationEngine().Compute(tracked,
             new TacticalDisplaySettings { SelectedRangeNm = 100 });
         Assert.NotNull(result);
         Assert.InRange(result!.ClosureKt!.Value, 549.9, 550.1);
@@ -80,7 +80,7 @@ public sealed class TacticalComputationEngineTests
         var contact = new TrafficContactState("T1", "fin123", 60.1, 24.0, 5000, 180, 250, now);
         var tracked = new TrafficRepository.TrackedContact(contact, ownship, TargetCategory.Unknown);
 
-        var computed = engine.Compute(null, ownship, tracked, settings);
+        var computed = engine.Compute(tracked, settings);
 
         Assert.NotNull(computed);
         Assert.Equal("FIN123", computed!.DisplayName);

@@ -3,7 +3,6 @@ using System.ComponentModel;
 using System.Windows;
 using Microsoft.Extensions.DependencyInjection;
 using TacticalDisplay.App.Cloud;
-using TacticalDisplay.App.Storage;
 
 namespace TacticalDisplay.App;
 

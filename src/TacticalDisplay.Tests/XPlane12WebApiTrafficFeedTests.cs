@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
-using System.Text.Json;
 using TacticalDisplay.App.Data;
 using TacticalDisplay.Core.Models;
 using Xunit;

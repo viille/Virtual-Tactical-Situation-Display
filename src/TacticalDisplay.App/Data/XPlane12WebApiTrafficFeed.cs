@@ -11,7 +11,6 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
 {
     private const string LogSource = "XPlane12";
     private const string AarLogSource = "MSFS-AAR";
-    private const int MaxTcasTargets = 63;
     private const int MaxMultiplayerTargets = 19;
     private const double MetersPerNauticalMile = 1852.0;
     private const double FeetPerMeter = 3.280839895;

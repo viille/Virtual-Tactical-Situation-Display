@@ -2,6 +2,12 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## Unreleased
+- Remove code that nothing used: the `TacticalDisplay.Rendering` project, `CsvCacheService`, the plaintext `FileFallbackTokenStore`, `AarBridgeFuelDistributionPolicy`, two diagnostic methods of `VatsimCallsignMatcher`, and unused members, parameters, styles, and usings.
+- Remove `src/SimConnect.dll`, a copy of `src/TacticalDisplay.App/simconnect/SimConnect.dll`.
+- Store `ADIZ.geojson` with six decimals and one area per line. It shrinks from 2.3 MB to 0.5 MB, and no point moves more than 10 cm.
+- Update the setting names in `config/display.json`: `TrailLengthSeconds` instead of `TrailLengthSamples`, and no `RenderRateFps`.
+
 ## 0.16.4 (Unreleased)
 All changes since 0.16.2, the previous final version. The release candidate sections below have the details.
 - Display: turn the map, compass, and scope together at 60 Hz (`TurnRateHz` replaces `RenderRateFps`), and draw less for each frame (`ScopeTextCache`, `TrailThinner`, `OutlineSimplifier`).

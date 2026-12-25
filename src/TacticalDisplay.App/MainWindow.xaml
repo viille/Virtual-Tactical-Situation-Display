@@ -43,14 +43,6 @@
             <Setter Property="Margin" Value="4,2" />
             <Setter Property="Width" Value="60" />
         </Style>
-        <Style x:Key="MfdSlotStyle" TargetType="Border">
-            <Setter Property="Height" Value="34" />
-            <Setter Property="Width" Value="60" />
-            <Setter Property="Margin" Value="5" />
-            <Setter Property="Background" Value="#263742" />
-            <Setter Property="BorderBrush" Value="#566976" />
-            <Setter Property="BorderThickness" Value="1" />
-        </Style>
         <!-- The raised ridges between the bezel buttons of the real display. -->
         <Style x:Key="MfdTickStyle" TargetType="Border">
             <Setter Property="Width" Value="5" />

@@ -9,7 +9,6 @@ public sealed record AarServerEvent(string ParticipantId, string Kind, string? O
 
 public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider? timeProvider = null, AarContactConfiguration? contactConfiguration = null, BackgroundLoopMonitor? loopMonitor = null) : IModuleMessageHandler, IModuleOperationalStateChangeSource, IHostedService
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan CompletedResultTtl = TimeSpan.FromHours(24);
     private static readonly TimeSpan TransferAckReplayTtl = TimeSpan.FromMinutes(3);
     private const int MaxResultsPerParticipant = 256;
@@ -355,11 +354,11 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             return Result("POSE_IGNORED", null, null, new { reason = "STALE_OR_DUPLICATE_POSE" });
         state.Poses.Enqueue(pose);
         while (state.Poses.Count > 40) state.Poses.Dequeue();
-        EvaluateContact(context, peer.ParticipantId, pose.TimestampUtc);
+        EvaluateContact(peer.ParticipantId, pose.TimestampUtc);
         return Result("POSE_ACCEPTED", null, null, new { timestampUtc = pose.TimestampUtc });
     }
 
-    private void EvaluateContact(ModuleCommandContext context, string participantId, DateTimeOffset sampleTime)
+    private void EvaluateContact(string participantId, DateTimeOffset sampleTime)
     {
         foreach (var operation in _operations.Values.Where(item => item.Slot == "Active" && !IsTerminal(item.State) &&
                      (item.TankerId == participantId || item.ReceiverId == participantId)).ToArray())
@@ -439,7 +438,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
                 ExpireCancelledTransferSettlement(operation, cancelled);
                 throw new InvalidOperationException("The cancelled transfer settlement expired; explicit reconciliation is required.");
             }
-            return SettleCancelledTransfer(context, peer, operation, cancelled, applied, appliedKg);
+            return SettleCancelledTransfer(peer, operation, cancelled, applied, appliedKg);
         }
 
         if (operation.PendingTransfer is null)
@@ -504,7 +503,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         return Result("OPERATION_SNAPSHOT", operation.Id, operation.Revision, view);
     }
 
-    private CommandResponse SettleCancelledTransfer(ModuleCommandContext context, AarPeerSnapshot peer, AarOperation operation,
+    private CommandResponse SettleCancelledTransfer(AarPeerSnapshot peer, AarOperation operation,
         CancelledTransferSettlement settlement, double appliedCumulativeKg, double appliedKg)
     {
         var proposal = settlement.Proposal;

@@ -153,10 +153,3 @@ public sealed class ClassificationConfig
     public HashSet<string> PackageCallsigns { get; init; } = [];
     public HashSet<string> SupportCallsigns { get; init; } = [];
 }
-
-public sealed class RuntimeStatus
-{
-    public bool SimConnected { get; set; }
-    public int TrafficCount { get; set; }
-    public double ActualPollRateHz { get; set; }
-}

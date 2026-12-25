@@ -9,7 +9,6 @@ public sealed class CloudApiException : Exception
     public HttpStatusCode? StatusCode { get; }
     public string? ErrorCode { get; }
     public bool IsUnauthorized => StatusCode == HttpStatusCode.Unauthorized;
-    public bool IsForbidden => StatusCode == HttpStatusCode.Forbidden;
     public bool IsRateLimited => StatusCode == HttpStatusCode.TooManyRequests;
     public bool IsNetworkError { get; }
     /// <summary>The same request can succeed later without any change by the user.</summary>

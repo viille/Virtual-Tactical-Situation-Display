@@ -1,10 +1,8 @@
 using System.Windows;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
@@ -38,10 +36,6 @@ public partial class MainWindow : Window
     private const int MaxCachedKneepadWebViews = 6;
     private bool _kneepadRefreshRunning;
     private bool _kneepadRefreshPending;
-    private static readonly MarkdownPipeline CloudKneepadMarkdownPipeline = new MarkdownPipelineBuilder()
-        .UseAdvancedExtensions()
-        .DisableHtml()
-        .Build();
 
     private readonly MainViewModel _viewModel = new();
     private readonly UpdateCheckService _updateCheckService = new();

@@ -5,7 +5,6 @@ using TacticalDisplay.App.Commands;
 using TacticalDisplay.App.Data;
 using TacticalDisplay.App.Services;
 using TacticalDisplay.App.TacticalLink;
-using TacticalDisplay.Core.Config;
 using TacticalDisplay.Core.Models;
 
 namespace TacticalDisplay.App.ViewModels;
@@ -168,7 +167,6 @@ public sealed class AarViewModel : ViewModelBase
     public bool HasAarCommittedNext => _committedNextOperationId is not null;
     public bool HasOwnAarPendingRequest => _ownPendingRequestId is not null;
     public bool IsAarReceiverCapable => _isReceiverCapable() && _isConnected();
-    public bool IsAarTankerModeJoined => _client.IsTankerJoined;
     public bool IsLocalTankerJoined => _client.IsTankerJoined;
     public bool IsTankerCapable => _isTankerCapable();
     public bool CanToggleTankerMode => CanOfferTanker;
@@ -232,8 +230,6 @@ public sealed class AarViewModel : ViewModelBase
         Raise(nameof(IsLocalTankerJoined)); Raise(nameof(TankerButtonText)); Raise(nameof(AarAvailabilityButtonText));
         RaiseOperationCommandStates();
     }
-
-    public void SetFuelAdapterUnavailable() => AarTankerMetricsText = "Fuel adapter unavailable";
 
     public void Dispose() => _client.StateChanged -= OnClientStateChanged;
 

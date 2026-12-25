@@ -175,22 +175,6 @@ public sealed class MsfsAarFuelAdapterTests
         Assert.Equal(140, adapter.ReadFuel()!.CurrentFuelKg);
     }
 
-    [Fact]
-    public void TankDistributionIsProportionalAndClampedToCapacityOrFuel()
-    {
-        var tanks = new[]
-        {
-            new AarBridgeFuelTank { TankId = "left", CurrentKg = 50, CapacityKg = 100, Writable = true },
-            new AarBridgeFuelTank { TankId = "right", CurrentKg = 150, CapacityKg = 200, Writable = true }
-        };
-
-        var positive = AarBridgeFuelDistributionPolicy.Distribute(tanks, 20);
-        var negative = AarBridgeFuelDistributionPolicy.Distribute(tanks, -1000);
-
-        Assert.Equal(new[] { 10d, 10d }, positive.Select(item => item.DeltaKg));
-        Assert.Equal(new[] { -50d, -150d }, negative.Select(item => item.DeltaKg));
-    }
-
     /// <summary>An aircraft whose engines keep using fuel while the adapter writes and verifies.</summary>
     private sealed class BurningTransport(double burnKgPerSecond, string bridgeVersion = "1.1.10", double fullTankKg = 0) : IAarBridgeTransport
     {
