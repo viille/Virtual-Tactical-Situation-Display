@@ -375,6 +375,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "FUEL TOTAL QUANTITY WEIGHT", "pounds", (uint)SimConnectDataType.Float64, 0, 8);
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "FUEL TOTAL CAPACITY", "gallons", (uint)SimConnectDataType.Float64, 0, 9);
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "FUEL WEIGHT PER GALLON", "pounds", (uint)SimConnectDataType.Float64, 0, 10);
+        // Not "PRESSURE ALTITUDE": users report that it follows the true altitude.
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "AMBIENT PRESSURE", "millibars", (uint)SimConnectDataType.Float64, 0, 19);
 
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "PLANE LATITUDE", "degrees", (uint)SimConnectDataType.Float64, 0, 11);
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "PLANE LONGITUDE", "degrees", (uint)SimConnectDataType.Float64, 0, 12);
@@ -544,7 +546,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                     now,
                     ownshipRaw.MagneticVariationDeg,
                     GeoMath.NormalizeDegrees(ownshipRaw.GroundTrackDeg),
-                    _sessionGeneration);
+                    _sessionGeneration,
+                    PressureAltitude.FromPressure(ownshipRaw.AmbientPressureHpa));
                 _latestOwnship = ownship;
             }
             if (AarSamplingEnabled) AarPoseSampled?.Invoke(this, ownship);
@@ -1173,6 +1176,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         public double FuelWeightLbs;
         public double FuelCapacityGallons;
         public double FuelWeightPerGallonLbs;
+        public double AmbientPressureHpa;
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]

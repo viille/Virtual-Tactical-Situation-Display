@@ -50,6 +50,7 @@ public sealed class XPlane12WebApiTrafficFeedTests
                 Assert.Equal(60, sample.LatitudeDeg);
                 Assert.Equal(25, sample.LongitudeDeg);
                 Assert.Equal(10000 * 3.280839895, sample.AltitudeFt, 4);
+                Assert.Equal(33500, sample.PressureAltitudeFt);
                 Assert.Equal(45, sample.HeadingDeg);
                 Assert.Equal(90, sample.GroundTrackDeg.GetValueOrDefault());
                 Assert.Equal(100 * 1.9438444924406, sample.SpeedKt.GetValueOrDefault(), 4);
@@ -121,6 +122,7 @@ public sealed class XPlane12WebApiTrafficFeedTests
                 "sim/flightmodel/position/hpath" => "90",
                 "sim/flightmodel/position/groundspeed" => "100",
                 "sim/flightmodel/position/mag_psi" => "20",
+                "sim/flightmodel2/position/pressure_altitude" => "33500",
                 _ when name.StartsWith("sim/multiplayer/position/", StringComparison.Ordinal) => "0",
                 _ => "[]"
             };

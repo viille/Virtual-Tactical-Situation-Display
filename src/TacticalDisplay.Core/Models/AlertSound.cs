@@ -10,5 +10,6 @@ public enum AlertSound
     AreaAhead,
     AreaLimit,
     Altitude,
-    AreaClosing
+    AreaClosing15,
+    AreaClosing5
 }

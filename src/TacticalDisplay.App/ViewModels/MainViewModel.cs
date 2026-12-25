@@ -1526,7 +1526,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 AreaWarningKind.Entering => AlertSound.AreaAhead,
                 AreaWarningKind.LeavingSide => AlertSound.AreaLimit,
                 AreaWarningKind.LeavingLevel => AlertSound.Altitude,
-                _ => AlertSound.AreaClosing
+                _ => areaWarning.IsLastClosingCall ? AlertSound.AreaClosing5 : AlertSound.AreaClosing15
             });
         }
     }

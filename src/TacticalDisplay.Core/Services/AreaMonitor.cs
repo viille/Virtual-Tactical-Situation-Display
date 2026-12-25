@@ -14,6 +14,9 @@ public enum AreaWarningKind
 /// <param name="Limit">The altitude limit ahead, only for <see cref="AreaWarningKind.LeavingLevel"/>.</param>
 public sealed record AreaWarning(AreaWarningKind Kind, string Area, TimeSpan Time, string Limit = "")
 {
+    /// <summary>The second and last call before the reservation ends.</summary>
+    public bool IsLastClosingCall => Kind == AreaWarningKind.Closing && Time <= AreaMonitor.LastClosingCall;
+
     public string Text
     {
         get
@@ -39,9 +42,9 @@ public sealed class AreaMonitor
     public static readonly TimeSpan EntryTime = TimeSpan.FromSeconds(60);
     /// <summary>Shorter than for entering: in an area the aircraft turns all the time, and most tracks towards the edge are never flown.</summary>
     public static readonly TimeSpan ExitTime = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan FirstClosingCall = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan FirstClosingCallLength = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan LastClosingCall = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan FirstClosingCall = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan ClosingCallLength = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan LastClosingCall = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan Step = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan HoldTime = TimeSpan.FromSeconds(3);
 
@@ -49,6 +52,10 @@ public sealed class AreaMonitor
     // An aircraft that holds the lowest or highest level of the block is inside.
     private const double LevelToleranceFt = 200;
     private const double LevelFlightFpm = 500;
+    // The Finnish transition altitude. Limits up to it are altitudes, and higher ones are flight levels.
+    private const int TransitionAltitudeFt = 5000;
+    // More than any weather can do, so the value is broken.
+    private const double MaximumPressureErrorFt = 6000;
     private const int UnlimitedFt = 99900;
     private const int GapSeconds = 3;
 
@@ -102,7 +109,7 @@ public sealed class AreaMonitor
 
     // Without the name: a reservation often covers many small areas side by side, and each of them must not call on its own.
     private static (AreaWarningKind Kind, bool IsLastCall) Key(AreaWarning warning) =>
-        (warning.Kind, warning.Kind == AreaWarningKind.Closing && warning.Time <= LastClosingCall);
+        (warning.Kind, warning.IsLastClosingCall);
 
     // "Local TRA" is in the Finnish data, and "Reservation" is a booking with an outline of its own.
     private static bool IsReservable(string type) => type is "TSA" or "TRA" or "Local TRA" or "Reservation";
@@ -117,6 +124,7 @@ public sealed class AreaMonitor
     private AreaWarning? Evaluate(OwnshipState ownship, IReadOnlyList<AirspaceArea> airspaces, DateTimeOffset now)
     {
         var climbFpm = MeasureClimb(ownship.AltitudeFt, now);
+        var pressureErrorFt = ownship.PressureAltitudeFt - ownship.AltitudeFt is { } error && System.Math.Abs(error) <= MaximumPressureErrorFt ? error : 0;
         if (ownship.SpeedKt is not { } speed || speed < MovingSpeedKt) return null;
 
         var active = airspaces.Where(area => IsReservable(area.Type))
@@ -130,7 +138,7 @@ public sealed class AreaMonitor
         (double Latitude, double Longitude, double Altitude) At(int second) =>
             (ownship.LatitudeDeg + north * second, ownship.LongitudeDeg + east * second, ownship.AltitudeFt + climbFpm / 60 * second);
         AirspaceArea? AreaAt((double Latitude, double Longitude, double Altitude) place) =>
-            active.FirstOrDefault(area => IsAtLevel(area, place.Altitude) && IsOver(area, place.Latitude, place.Longitude));
+            active.FirstOrDefault(area => IsAtLevel(area, place.Altitude, pressureErrorFt) && IsOver(area, place.Latitude, place.Longitude));
 
         var seconds = Enumerable.Range(1, GapSeconds).ToArray();
         var current = AreaAt(At(0));
@@ -159,7 +167,7 @@ public sealed class AreaMonitor
 
         if (current is null || EndOf(current, now) is not { } end) return null;
         var left = end - now;
-        var isCalled = left > TimeSpan.Zero && (left <= LastClosingCall || left <= FirstClosingCall && left > FirstClosingCall - FirstClosingCallLength);
+        var isCalled = new[] { FirstClosingCall, LastClosingCall }.Any(call => left <= call && left > call - ClosingCallLength);
         return isCalled ? new AreaWarning(AreaWarningKind.Closing, current.Name, left) : null;
     }
 
@@ -194,9 +202,12 @@ public sealed class AreaMonitor
     private static int? Lower(AirspaceArea area) => area.ActiveLowerAltitudeFt ?? area.LowerFlightLevel * 100;
     private static int? Upper(AirspaceArea area) => area.ActiveUpperAltitudeFt ?? area.UpperFlightLevel * 100;
 
-    private static bool IsAtLevel(AirspaceArea area, double altitudeFt) =>
-        (Lower(area) is not > 0 || altitudeFt >= Lower(area) - LevelToleranceFt) &&
-        (Upper(area) is not { } upper || upper >= UnlimitedFt || altitudeFt <= upper + LevelToleranceFt);
+    private static bool IsAtLevel(AirspaceArea area, double altitudeFt, double pressureErrorFt)
+    {
+        double AltitudeFor(int limitFt) => limitFt > TransitionAltitudeFt ? altitudeFt + pressureErrorFt : altitudeFt;
+        return (Lower(area) is not { } lower || lower <= 0 || AltitudeFor(lower) >= lower - LevelToleranceFt) &&
+            (Upper(area) is not { } upper || upper >= UnlimitedFt || AltitudeFor(upper) <= upper + LevelToleranceFt);
+    }
 
     private static bool IsOver(AirspaceArea area, double latitude, double longitude)
     {

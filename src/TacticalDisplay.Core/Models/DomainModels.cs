@@ -48,7 +48,8 @@ public sealed record OwnshipState(
     DateTimeOffset Timestamp,
     double? MagneticVariationDeg = null,
     double? GroundTrackDeg = null,
-    long SessionGeneration = 0);
+    long SessionGeneration = 0,
+    double? PressureAltitudeFt = null);
 
 public sealed record TrafficContactState(
     string Id,

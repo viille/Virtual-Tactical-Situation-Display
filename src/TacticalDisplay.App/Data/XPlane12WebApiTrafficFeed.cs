@@ -155,6 +155,7 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
         }
 
         await TryResolveOptionalDataRefAsync("sim/flightmodel/position/mag_psi", cancellationToken);
+        await TryResolveOptionalDataRefAsync("sim/flightmodel2/position/pressure_altitude", cancellationToken);
         if (_aarFuelAdapter is not null)
         {
             try { await _aarFuelAdapter.InitializeAsync(cancellationToken).ConfigureAwait(false); }
@@ -432,9 +433,10 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
         var headingTask = GetDoubleAsync(_dataRefIds["sim/flightmodel/position/true_psi"], cancellationToken);
         var trackTask = GetDoubleAsync(_dataRefIds["sim/flightmodel/position/hpath"], cancellationToken);
         var magneticHeadingTask = GetOptionalDoubleAsync("sim/flightmodel/position/mag_psi", cancellationToken);
+        var pressureAltitudeTask = GetOptionalDoubleAsync("sim/flightmodel2/position/pressure_altitude", cancellationToken);
         var groundspeedTask = GetDoubleAsync(_dataRefIds["sim/flightmodel/position/groundspeed"], cancellationToken);
 
-        await Task.WhenAll(latitudeTask, longitudeTask, elevationTask, headingTask, trackTask, magneticHeadingTask, groundspeedTask);
+        await Task.WhenAll(latitudeTask, longitudeTask, elevationTask, headingTask, trackTask, magneticHeadingTask, pressureAltitudeTask, groundspeedTask);
 
         var trueHeading = GeoMath.NormalizeDegrees(headingTask.Result);
         var magneticVariation = magneticHeadingTask.Result.HasValue
@@ -450,7 +452,8 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
             groundspeedTask.Result * KnotsPerMeterPerSecond,
             timestamp,
             magneticVariation,
-            GeoMath.NormalizeDegrees(trackTask.Result));
+            GeoMath.NormalizeDegrees(trackTask.Result),
+            PressureAltitudeFt: pressureAltitudeTask.Result);
 
         DataSourceDebugLog.ThrottledDebug(
             LogSource,

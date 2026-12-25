@@ -1,4 +1,5 @@
 using TacticalDisplay.App.Services;
+using TacticalDisplay.Core.Math;
 using TacticalDisplay.Core.Models;
 using TacticalDisplay.Core.Services;
 using Xunit;
@@ -88,13 +89,15 @@ public sealed class AreaMonitorTests
     }
 
     [Fact]
-    public void ReservationCallsFiveMinutesAndOneMinuteBeforeItsEnd()
+    public void ReservationCallsFifteenAndFiveMinutesBeforeItsEnd()
     {
-        var (warnings, sounds) = Fly([Area("A", 20, 32, endMinutes: 7)], 24, 460);
+        var (warnings, sounds) = Fly([Area("A", 20, 32, endMinutes: 17)], 24, 1080);
         Assert.Equal([AreaWarningKind.Closing, AreaWarningKind.Closing], sounds.Select(sound => sound.Kind));
         Assert.InRange(sounds[0].Second, 120, 123);
-        Assert.InRange(sounds[1].Second, 360, 363);
-        Assert.StartsWith("A CLOSES IN 4:5", warnings[0].Text);
+        Assert.InRange(sounds[1].Second, 720, 723);
+        Assert.StartsWith("A CLOSES IN 14:5", warnings[0].Text);
+        Assert.False(warnings[0].IsLastClosingCall);
+        Assert.True((warnings[0] with { Time = TimeSpan.FromMinutes(5) }).IsLastClosingCall);
     }
 
     [Fact]
@@ -105,6 +108,50 @@ public sealed class AreaMonitorTests
         Assert.Empty(Fly([area], 24, 200).Warnings);
         // The controller keeps the area active past its end.
         Assert.Empty(Fly([Area("A", 20, 32, endMinutes: -5, activeStatus: true)], 24, 60).Warnings);
+    }
+
+    [Theory]
+    // Low pressure: the true altitude is below FL285, but the flight level is above it.
+    [InlineData(28000, 29000.0, 285, false)]
+    [InlineData(29000, 28000.0, 285, true)]
+    [InlineData(28000, null, 285, true)]
+    // A broken value is not used.
+    [InlineData(20000, 0.0, 285, true)]
+    // Up to the transition altitude the limits are altitudes.
+    [InlineData(4000, 5000.0, 40, true)]
+    public void FlightLevelsUseThePressureAltitude(double altitude, double? pressureAltitude, int upperFlightLevel, bool isInArea)
+    {
+        var area = Area("A", 26, 27);
+        area = area with { LowerFlightLevel = 0, UpperFlightLevel = upperFlightLevel, Reservations = [new(null, null, [], Start.AddMinutes(-5), Start.AddHours(5), false)] };
+        var monitor = new AreaMonitor();
+        AreaWarning? warning = null;
+        for (var second = 0; second < 4; second++)
+        {
+            var own = new OwnshipState("OWN", 60, 25.9, altitude, 90, 360, Start.AddSeconds(second), PressureAltitudeFt: pressureAltitude);
+            warning = monitor.Update(own, [area], Start.AddSeconds(second), out _);
+        }
+
+        Assert.Equal(isInArea, warning?.Kind == AreaWarningKind.Entering);
+    }
+
+    [Theory]
+    [InlineData(1013.25, 0)]
+    [InlineData(696.8, 10000)]
+    [InlineData(300.9, 30000)]
+    [InlineData(187.5, 40000)]
+    public void PressureAltitudeFollowsTheStandardAtmosphere(double pressureHpa, double altitudeFt) =>
+        Assert.InRange(PressureAltitude.FromPressure(pressureHpa)!.Value, altitudeFt - 40, altitudeFt + 40);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(double.NaN)]
+    [InlineData(29.92)]
+    [InlineData(101325)]
+    public void ImpossiblePressureIsNotUsed(double pressureHpa)
+    {
+        // 29.92 is inches of mercury, and as hPa it would be far above any fighter; the monitor drops it.
+        var altitude = PressureAltitude.FromPressure(pressureHpa);
+        Assert.True(altitude is null or > 70000);
     }
 
     [Fact]

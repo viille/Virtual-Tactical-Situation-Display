@@ -87,7 +87,8 @@ public sealed class AlertSoundPlayer : IDisposable
             AlertSound.AreaAhead => ("tone-1", "area-ahead"),
             AlertSound.AreaLimit => ("tone-1", "area-limit"),
             AlertSound.Altitude => ("tone-1", "altitude"),
-            AlertSound.AreaClosing => ("tone-1", "area-closing"),
+            AlertSound.AreaClosing15 => ("tone-1", "area-closing-15"),
+            AlertSound.AreaClosing5 => ("tone-1", "area-closing-5"),
             _ => throw new ArgumentOutOfRangeException(nameof(alert))
         };
         using var sound = new MemoryStream();
