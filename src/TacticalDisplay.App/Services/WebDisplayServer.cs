@@ -2056,7 +2056,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
       ctx.save();
       ctx.strokeStyle = 'rgba(120,190,255,0.67)';
       ctx.lineWidth = 1.1;
-      ctx.fillStyle = 'rgb(120,190,255)';
+      const airports = [];
+      ctx.fillStyle = 'rgba(120,190,255,0.1)';
       for (const sector of snapshot.atcSectors || []) {
         for (const polygon of sector.polygons || []) {
           const points = projectAirspacePolygon(polygon, center, radius);
@@ -2064,13 +2065,37 @@ public sealed class WebDisplayServer : IAsyncDisposable
           ctx.beginPath();
           points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
           ctx.closePath();
+          if (sector.isApproach) ctx.fill();
           ctx.stroke();
         }
         if (!sector.location) continue;
         const point = projectGeo(sector.location.latitudeDeg, sector.location.longitudeDeg, center, radius, false);
+        airports.push({ sector, point, distance: Math.hypot(point.x - center.x, point.y - center.y) });
+      }
+
+      // Same labels as on the desktop: where airports are close together, the nearest ones keep theirs.
+      airports.sort((a, b) => a.distance - b.distance);
+      ctx.fillStyle = 'rgb(120,190,255)';
+      ctx.strokeStyle = 'rgba(0,8,10,0.86)';
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      ctx.font = '700 11px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const used = [];
+      for (const { sector, point } of airports) {
         ctx.beginPath();
         ctx.arc(point.x, point.y, 4.5, 0, Math.PI * 2);
         ctx.fill();
+        const lines = [sector.id, sector.services].filter(Boolean);
+        const width = Math.max(...lines.map(line => ctx.measureText(line).width));
+        const box = { left: point.x - width / 2, right: point.x + width / 2, top: point.y + 7, bottom: point.y + 7 + lines.length * 13 };
+        if (used.some(other => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top)) continue;
+        used.push(box);
+        lines.forEach((line, i) => {
+          ctx.strokeText(line, point.x, box.top + i * 13);
+          ctx.fillText(line, point.x, box.top + i * 13);
+        });
       }
       ctx.restore();
     }
