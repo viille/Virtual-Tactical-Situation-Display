@@ -2056,20 +2056,18 @@ public sealed class WebDisplayServer : IAsyncDisposable
       ctx.save();
       ctx.strokeStyle = 'rgba(120,190,255,0.67)';
       ctx.lineWidth = 1.1;
+      ctx.fillStyle = 'rgb(120,190,255)';
       for (const sector of snapshot.atcSectors || []) {
-        ctx.fillStyle = 'rgba(120,190,255,0.1)';
         for (const polygon of sector.polygons || []) {
           const points = projectAirspacePolygon(polygon, center, radius);
           if (points.length < 3 || !intersectsViewport(points)) continue;
           ctx.beginPath();
           points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
           ctx.closePath();
-          ctx.fill();
           ctx.stroke();
         }
         if (!sector.location) continue;
         const point = projectGeo(sector.location.latitudeDeg, sector.location.longitudeDeg, center, radius, false);
-        ctx.fillStyle = 'rgb(120,190,255)';
         ctx.beginPath();
         ctx.arc(point.x, point.y, 4.5, 0, Math.PI * 2);
         ctx.fill();

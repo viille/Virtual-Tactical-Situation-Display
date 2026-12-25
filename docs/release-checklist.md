@@ -22,7 +22,7 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - The map and compass rose turn smoothly together in slow and fast turns. The memory of the WebView2 processes stays level during a long flight.
 - The map and a kneepad web page return after their WebView2 browser processes are ended.
 - A tablet pairs with the code and keeps working after VTSD restarts.
-- `ATC` colors open sectors and airports. Its list is beside the map, never on it, and scrolls and folds; the map gets narrower and wider with it.
+- `ATC` outlines open sectors in blue without filling them, and marks open airports with a blue dot. Its list is beside the map, never on it, and scrolls and folds; the map gets narrower and wider with it.
 - The ADIZ is red at full strength at once after the start, also without a network, with `LARA` off, with any `MAP` choice, and with the lowest area opacity.
 - Reserved airspace shows its altitude block. Active reservations are filled yellow; upcoming ones have a dashed yellow outline and the start time.
 - The buttons are in the same places on the desktop and the tablet, and all fit when the window is at its smallest.

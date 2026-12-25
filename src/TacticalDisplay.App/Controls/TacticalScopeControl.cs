@@ -76,7 +76,6 @@ public sealed class TacticalScopeControl : FrameworkElement
         typeof(TacticalScopeControl),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
-    private static readonly Brush AtcSectorBrush = CreateFrozenBrush(Color.FromArgb(26, 120, 190, 255));
     private static readonly Brush AtcAirportBrush = CreateFrozenBrush(Color.FromRgb(120, 190, 255));
     private static readonly Pen AtcSectorPen = CreateFrozenPen(Color.FromArgb(170, 120, 190, 255), 1.1);
 
@@ -564,7 +563,7 @@ public sealed class TacticalScopeControl : FrameworkElement
             foreach (var polygon in sector.Polygons)
             {
                 var projected = ProjectAirspacePolygon(polygon, radius);
-                if (projected.Count >= 3 && CanBeSeen(projected)) dc.DrawGeometry(AtcSectorBrush, AtcSectorPen, BuildAirspaceGeometry(projected));
+                if (projected.Count >= 3 && CanBeSeen(projected)) dc.DrawGeometry(null, AtcSectorPen, BuildAirspaceGeometry(projected));
             }
 
             if (sector.Location is not { } position) continue;
