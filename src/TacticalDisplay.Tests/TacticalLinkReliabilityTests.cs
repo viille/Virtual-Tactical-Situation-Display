@@ -303,7 +303,12 @@ public sealed class TacticalLinkReliabilityTests
 
         public void AbortAll()
         {
-            foreach (var socket in _sockets.Keys) socket.Abort();
+            foreach (var socket in _sockets.Keys)
+            {
+                // A connection can end by itself just before this.
+                try { socket.Abort(); }
+                catch (ObjectDisposedException) { }
+            }
         }
 
         public async ValueTask DisposeAsync()
