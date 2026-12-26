@@ -24,8 +24,13 @@ public sealed record AarContactConfiguration(
     TimeSpan? CaptureDebounce = null,
     TimeSpan? ReleaseDebounce = null,
     TimeSpan? MaximumPoseAge = null,
-    TimeSpan? MaximumAlignmentGap = null)
+    TimeSpan? MaximumAlignmentGap = null,
+    double MinimumCaptureLateralMeters = 0,
+    double ReleaseMinimumLateralMeters = 0,
+    int LateralSide = 0)
 {
+    /// <summary>The distance to the side: to the left (-1) or to the right (1) of the tanker, or to either side (0).</summary>
+    public double ToSide(double lateralMeters) => LateralSide == 0 ? Math.Abs(lateralMeters) : LateralSide * lateralMeters;
     public TimeSpan EffectiveCaptureDebounce => CaptureDebounce ?? TimeSpan.FromSeconds(1);
     public TimeSpan EffectiveReleaseDebounce => ReleaseDebounce ?? TimeSpan.FromMilliseconds(250);
     public TimeSpan EffectiveMaximumPoseAge => MaximumPoseAge ?? TimeSpan.FromMilliseconds(750);
@@ -71,13 +76,13 @@ public static class AarContactGeometry
 
     public static bool IsInsideCapture(AarRelativePosition relative, AarContactConfiguration configuration) =>
         relative.BehindMeters >= configuration.MinimumBehindMeters && relative.BehindMeters <= configuration.MaximumBehindMeters &&
-        Math.Abs(relative.LateralMeters) <= configuration.MaximumCaptureLateralMeters &&
+        configuration.ToSide(relative.LateralMeters) >= configuration.MinimumCaptureLateralMeters && configuration.ToSide(relative.LateralMeters) <= configuration.MaximumCaptureLateralMeters &&
         relative.BelowMeters >= configuration.MinimumBelowMeters && relative.BelowMeters <= configuration.MaximumBelowMeters &&
         relative.RelativeSpeedMps <= configuration.MaximumCaptureRelativeSpeedMps;
 
     public static bool IsInsideRelease(AarRelativePosition relative, AarContactConfiguration configuration) =>
         relative.BehindMeters >= configuration.MinimumBehindMeters * 0.5 && relative.BehindMeters <= configuration.ReleaseMaximumBehindMeters &&
-        Math.Abs(relative.LateralMeters) <= configuration.ReleaseMaximumLateralMeters &&
+        configuration.ToSide(relative.LateralMeters) >= configuration.ReleaseMinimumLateralMeters && configuration.ToSide(relative.LateralMeters) <= configuration.ReleaseMaximumLateralMeters &&
         relative.BelowMeters >= 0 && relative.BelowMeters <= configuration.ReleaseMaximumBelowMeters &&
         relative.RelativeSpeedMps <= configuration.ReleaseMaximumRelativeSpeedMps;
 

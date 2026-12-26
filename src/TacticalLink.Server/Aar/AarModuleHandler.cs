@@ -8,7 +8,7 @@ namespace TacticalLink.Server.Aar;
 
 public sealed record AarServerEvent(string ParticipantId, string Kind, string? OperationId, long? OperationRevision, object Payload);
 
-public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider? timeProvider = null, AarContactConfiguration? contactConfiguration = null, BackgroundLoopMonitor? loopMonitor = null) : IModuleMessageHandler, IModuleOperationalStateChangeSource, IHostedService
+public sealed partial class AarModuleHandler(IAarRegistryProvider registry, TimeProvider? timeProvider = null, AarContactConfiguration? contactConfiguration = null, BackgroundLoopMonitor? loopMonitor = null) : IModuleMessageHandler, IModuleOperationalStateChangeSource, IHostedService
 {
     private static readonly TimeSpan CompletedResultTtl = TimeSpan.FromHours(24);
     private static readonly TimeSpan TransferAckReplayTtl = TimeSpan.FromMinutes(3);
@@ -18,7 +18,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
     private const int MaxTransferAckHistoryGlobal = MaxOperationsGlobal * 4;
     private const int MaxSafetyResultsPerParticipant = 64;
     private const int MaxSafetyResultsGlobal = 2_048;
-    private const int MaxPendingPerTanker = 8;
+    private const int MaxReportedOperations = 16;
     private const int MaxRequestsGlobal = 10_000;
     private const int MaxOperationsGlobal = 2_048;
     private readonly object _gate = new();
@@ -226,6 +226,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
                 "MOVE_QUEUE_ENTRY" => MoveQueueEntry(context, peer),
                 "SET_PLANNED_ONLOAD" => SetPlannedOnload(context, peer),
                 "SET_TRANSFER_MODE" => SetTransferMode(context, peer),
+                "SET_STATION" => SetStation(context, peer),
                 "RETURN_TO_PENDING" => ReturnCommittedToPending(context, peer),
                 "CLEAR_ASTERN" => ClearAstern(context, peer),
                 "HOLD" => Hold(context, peer),
@@ -238,6 +239,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
                 "CANCEL_COMMITMENT" => CancelCommitment(context, peer),
                 "CLEAR_CONTACT" => ClearContact(context, peer),
                 "DISCONNECT" => ChangeActiveState(context, peer, "Complete", "OPERATION_COMPLETE"),
+                "BREAKAWAY" when context.Payload.ValueKind == JsonValueKind.Object && context.Payload.TryGetProperty("all", out var all) && all.ValueKind == JsonValueKind.True => BreakAwayAll(context, peer),
                 "BREAKAWAY" => ChangeActiveState(context, peer, "Breakaway", "BREAKAWAY"),
                 "GET_STATE" => GetState(context, peer),
                 _ => Result("MODULE_ERROR", context.OperationId, null, new { messageId = context.MessageId, code = "UNKNOWN_AAR_COMMAND", message = "Unsupported AAR command." })
@@ -263,10 +265,12 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         RequireCapability(peer, "aar.tanker");
         var state = GetParticipant(peer.ParticipantId);
         if (state.Availability == "Busy") throw new InvalidOperationException("A tanker with an active operation cannot leave or rejoin tanker mode.");
+        if (!HasNonTerminalOperation(peer.ParticipantId))
+            state.SeveralReceivers = context.Payload.ValueKind == JsonValueKind.Object && context.Payload.TryGetProperty("severalReceivers", out var several) && several.ValueKind == JsonValueKind.True;
         state.TankerJoined = true;
         state.Availability = "Unavailable";
         context.SetOperationalState("tankerAvailability", state.Availability);
-        return Result("TANKER_MODE_JOINED", null, null, new { availability = state.Availability, requiresReserve = !state.ReserveSet });
+        return Result("TANKER_MODE_JOINED", null, null, new { availability = state.Availability, requiresReserve = !state.ReserveSet, severalReceivers = state.SeveralReceivers });
     }
 
     private CommandResponse LeaveTanker(ModuleCommandContext context, AarPeerSnapshot peer)
@@ -282,6 +286,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         }
         Notify(context, peer.ParticipantId, "QUEUE_UPDATED", null, null, QueueView(peer.ParticipantId));
         state.TankerJoined = false;
+        state.SeveralReceivers = false;
         state.Track = null;
         state.Availability = "Off";
         context.SetOperationalState("tankerAvailability", "Off");
@@ -347,15 +352,26 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         else if (state.FuelReadySince is null || now - state.FuelUpdatedAt > FuelStatusLifetime) state.FuelReadySince = now;
         state.AdapterReady = ready;
         state.FuelUpdatedAt = now;
-        state.LastAppliedOperationId = OptionalString(context.Payload, "appliedOperationId");
-        state.LastAppliedTransferredKg = state.LastAppliedOperationId is not null && context.Payload.TryGetProperty("lastAppliedTransferredKg", out var watermark) && watermark.ValueKind == JsonValueKind.Number && watermark.TryGetDouble(out var applied) && double.IsFinite(applied) && applied >= 0
-            ? applied
-            : null;
+        state.UnreportedKg = 0;
+        state.AppliedKg.Clear();
+        if (OptionalString(context.Payload, "appliedOperationId") is { } appliedOperationId && TryReadAppliedKg(context.Payload, "lastAppliedTransferredKg", out var applied))
+            state.AppliedKg[appliedOperationId] = applied;
+        // A tanker with several receivers reports what it has given to each of them.
+        if (context.Payload.TryGetProperty("appliedOperations", out var appliedOperations) && appliedOperations.ValueKind == JsonValueKind.Array)
+            foreach (var item in appliedOperations.EnumerateArray().Take(MaxReportedOperations))
+                if (item.ValueKind == JsonValueKind.Object && OptionalString(item, "operationId") is { } reportedId && TryReadAppliedKg(item, "transferredKg", out var reportedKg))
+                    state.AppliedKg[reportedId] = reportedKg;
         if (!ready && state.Availability == "Available") SetAvailabilityState(context, state, "Unavailable");
         if (!ready)
             foreach (var operation in _operations.Values.Where(item => item.TransferMode == "Fuel" && !IsTerminal(item.State) && (item.TankerId == peer.ParticipantId || item.ReceiverId == peer.ParticipantId)))
                 Suspend(operation, "FUEL_ADAPTER_UNAVAILABLE", FuelRecoveryTime);
         return Result("FUEL_STATUS_ACCEPTED", null, null, new { adapterReady = ready });
+    }
+
+    private static bool TryReadAppliedKg(JsonElement payload, string name, out double kg)
+    {
+        kg = 0;
+        return payload.TryGetProperty(name, out var node) && node.ValueKind == JsonValueKind.Number && node.TryGetDouble(out kg) && double.IsFinite(kg) && kg >= 0;
     }
 
     private CommandResponse UpdatePose(ModuleCommandContext context, AarPeerSnapshot peer)
@@ -480,6 +496,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             throw new InvalidOperationException("Transfer acknowledgement did not match the outstanding proposal.");
         }
         RecordAppliedWatermark(peer.ParticipantId, operation.Id, applied);
+        NoteUnreportedFuel(peer.ParticipantId, operation, peer.ParticipantId == operation.TankerId ? pending.TankerAppliedKg : pending.ReceiverAppliedKg, applied);
         if (peer.ParticipantId == operation.TankerId) pending.TankerAppliedKg = applied;
         else pending.ReceiverAppliedKg = applied;
         if (pending.TankerAppliedKg is { } tankerApplied && pending.ReceiverAppliedKg is { } receiverApplied)
@@ -500,8 +517,6 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             operation.ProposalsWithoutProgress = confirmedKg - operation.TransferredKg > 0.01 ? 0 : operation.ProposalsWithoutProgress + 1;
             operation.TransferredKg = confirmedKg;
             operation.PendingTransfer = null;
-            operation.LastConfirmedDeltaKg = pending.DeltaKg;
-            operation.LastTransferProposalAt = _clock.GetUtcNow();
             operation.Revision++;
             Publish(operation.TankerId, "TRANSFER_CONFIRMED", operation.Id, operation.Revision, OperationView(operation));
             Publish(operation.ReceiverId, "TRANSFER_CONFIRMED", operation.Id, operation.Revision, ReceiverOperationView(operation));
@@ -538,6 +553,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         var existing = tanker ? settlement.TankerAppliedKg : settlement.ReceiverAppliedKg;
         if (existing is { } prior && Math.Abs(prior - appliedCumulativeKg) > 0.05)
             throw new InvalidOperationException("A cancelled proposal acknowledgement conflicts with its earlier result.");
+        NoteUnreportedFuel(peer.ParticipantId, operation, existing, appliedCumulativeKg);
         if (tanker) settlement.TankerAppliedKg = appliedCumulativeKg;
         else settlement.ReceiverAppliedKg = appliedCumulativeKg;
         RecordAppliedWatermark(peer.ParticipantId, operation.Id, appliedCumulativeKg);
@@ -560,9 +576,14 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
 
     private void RecordAppliedWatermark(string participantId, string operationId, double applied)
     {
-        var state = GetParticipant(participantId);
-        state.LastAppliedOperationId = operationId;
-        state.LastAppliedTransferredKg = applied;
+        GetParticipant(participantId).AppliedKg[operationId] = applied;
+    }
+
+    /// <summary>The last fuel report of this aircraft does not include the portion that it has just confirmed.</summary>
+    private void NoteUnreportedFuel(string participantId, AarOperation operation, double? alreadyConfirmedKg, double appliedKg)
+    {
+        if (alreadyConfirmedKg is not null) return;
+        GetParticipant(participantId).UnreportedKg += Math.Max(0, appliedKg - (participantId == operation.TankerId ? operation.TankerAppliedKg : operation.ReceiverAppliedKg));
     }
 
     private void ProposeTransfer(AarOperation operation, DateTimeOffset now)
@@ -574,6 +595,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
                 Suspend(operation, "TRANSFER_ACK_TIMEOUT", FuelRecoveryTime);
             return;
         }
+        if (IsTankerWritingForAnother(operation)) return;
         // Counted from the previous proposal, so the flow continues as soon as both aircraft have confirmed a portion.
         if (now - (operation.PreviousProposalCreatedAt ?? DateTimeOffset.MinValue) < TimeSpan.FromSeconds(1)) return;
         var tankerPoses = GetParticipant(operation.TankerId).Poses;
@@ -604,10 +626,8 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             Suspend(operation, "FUEL_STATE_UNAVAILABLE", FuelRecoveryTime);
             return;
         }
-        var otherTankerCommitments = _operations.Values.Where(candidate => candidate.TankerId == operation.TankerId && candidate.Id != operation.Id && !IsTerminal(candidate.State))
-            .Sum(candidate => Math.Max(0, candidate.PlannedKg - candidate.TransferredKg));
-        var tankerHeadroom = tanker.CurrentFuelKg.Value - tanker.ProtectedReserveKg - otherTankerCommitments - UnreportedKg(tanker);
-        var receiverHeadroom = receiver.FuelCapacityKg.Value - receiver.CurrentFuelKg.Value - UnreportedKg(receiver);
+        var tankerHeadroom = UncommittedFuelKg(operation.TankerId, operation);
+        var receiverHeadroom = receiver.FuelCapacityKg.Value - receiver.CurrentFuelKg.Value - receiver.UnreportedKg;
         var remaining = operation.PlannedKg - operation.TransferredKg;
         if (remaining <= 0.01)
         {
@@ -626,8 +646,10 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             return;
         }
         // A verified write takes longer than a second in some simulators, so each proposal covers the time since the previous one.
+        // With several receivers each of them waits for the portions of the others.
+        var sharing = ActiveOperations(operation.TankerId).Count(other => other.State == "Refueling" && other.FuelOnAuthorized);
         var cycleSeconds = operation.PreviousProposalCreatedAt is { } previousProposal
-            ? Math.Clamp((now - previousProposal).TotalSeconds, 1, MaximumProposalSeconds)
+            ? Math.Clamp((now - previousProposal).TotalSeconds, 1, MaximumProposalSeconds * Math.Max(1, sharing))
             : 1;
         operation.PreviousProposalCreatedAt = now;
         var amount = Math.Min(operation.EffectiveFlowKgPerSecond * cycleSeconds,
@@ -650,9 +672,6 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         if (proposal.ReceiverAppliedKg is null)
             Publish(operation.ReceiverId, "TRANSFER_PROPOSAL", operation.Id, operation.Revision,
                 new { operationId = operation.Id, status = "TRANSFER_IN_PROGRESS", proposalId = proposal.Id, participantRole = "Receiver", deltaKg = proposal.ReceiverDeltaKg, targetCumulativeKg = target, operationRevision = operation.Revision });
-
-        // A fuel report from before the last confirmed portion does not include that portion yet.
-        double UnreportedKg(ParticipantState state) => state.FuelUpdatedAt < operation.LastTransferProposalAt ? operation.LastConfirmedDeltaKg : 0;
     }
 
     private AarPose? At(Queue<AarPose> poses, DateTimeOffset timestamp)
@@ -713,9 +732,8 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         if (!tankerState.TankerJoined || tankerState.Availability is not ("Available" or "Busy")) throw new InvalidOperationException("The selected tanker is not Available.");
         var requestAmount = ParseRequestAmount(context.Payload);
         EnsureAarCompatible(peer.AircraftType, tanker.AircraftType);
+        EnsureStationFits(tankerId, tanker.AircraftType, peer.AircraftType);
         if (_requests.Count >= MaxRequestsGlobal) throw new InvalidOperationException("The AAR request history is at capacity.");
-        var pending = _requests.Values.Count(request => request.TankerId == tankerId && request.Status == "Pending");
-        if (pending >= MaxPendingPerTanker) throw new InvalidOperationException("The tanker pending request queue is full.");
         var id = "req_" + Guid.NewGuid().ToString("N");
         var item = new AarRequest(id, peer.ParticipantId, tankerId, requestAmount, _clock.GetUtcNow(), ++_nextQueueOrder) { TransferMode = transferMode };
         _requests.Add(id, item);
@@ -745,31 +763,32 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         if (transferMode == "Fuel" && (!tankerState.AdapterReady || !receiverState.AdapterReady)) throw new InvalidOperationException("Both fuel adapters must be ready for live fuel transfer; choose DryHookup without a writable bridge.");
         EnsureAarCompatible(receiver.AircraftType, peer.AircraftType);
         var tankerOps = _operations.Values.Where(operation => operation.TankerId == peer.ParticipantId && !IsTerminal(operation.State)).ToArray();
-        if (tankerOps.Count(operation => operation.Slot == "Active") >= 1 && tankerOps.Any(operation => operation.Slot == "CommittedNext"))
+        var several = tankerState.SeveralReceivers;
+        if (!several && tankerOps.Count(operation => operation.Slot == "Active") >= 1 && tankerOps.Any(operation => operation.Slot == "CommittedNext"))
             throw new InvalidOperationException("The CommittedNext slot is occupied; the request remains Pending.");
-        var slot = tankerOps.Any(operation => operation.Slot == "Active") ? "CommittedNext" : "Active";
+        var slot = !several && tankerOps.Any(operation => operation.Slot == "Active") ? "CommittedNext" : "Active";
+        var registrySnapshot = registry.Current ?? throw new InvalidOperationException("AAR registry is unavailable.");
+        var tankerProfile = ResolveProfile(registrySnapshot, peer.AircraftType)!;
+        var receiverProfile = ResolveProfile(registrySnapshot, receiver.AircraftType)!;
+        var station = several ? ChooseStation(peer.ParticipantId, tankerProfile, receiverProfile, OptionalString(context.Payload, "station")) : null;
         var planned = 0d;
         if (transferMode == "Fuel")
         {
-            var committed = tankerOps.Where(operation => operation.TransferMode == "Fuel")
-                .Sum(operation => Math.Max(0, operation.PlannedKg - operation.TransferredKg));
-            var available = Math.Max(0, tankerState.CurrentFuelKg!.Value - tankerState.ProtectedReserveKg - committed);
+            var available = Math.Max(0, UncommittedFuelKg(peer.ParticipantId));
             var receiverFree = Math.Max(0, receiverState.FuelCapacityKg!.Value - receiverState.CurrentFuelKg!.Value);
             var maxAllowed = Math.Min(request.RequestedKg ?? receiverFree, Math.Min(receiverFree, available));
             planned = TryNumber(context.Payload, "plannedKg", out var selectedPlan) ? selectedPlan : maxAllowed;
             if (planned > maxAllowed + 0.01) throw new AarLimitExceededException(maxAllowed);
             if (planned <= 0) throw new InvalidOperationException("No safe positive fuel commitment is available; request remains Pending.");
         }
-        var registrySnapshot = registry.Current ?? throw new InvalidOperationException("AAR registry is unavailable.");
         if (_operations.Count >= MaxOperationsGlobal) throw new InvalidOperationException("The AAR operation history is at capacity.");
-        var tankerProfile = ResolveProfile(registrySnapshot, peer.AircraftType)!;
-        var receiverProfile = ResolveProfile(registrySnapshot, receiver.AircraftType)!;
-        var flow = ResolveV016AarFlow(tankerProfile, receiverProfile);
+        var flow = ResolveV016AarFlow(station is null ? tankerProfile : AarStations.WithOnly(tankerProfile, station), receiverProfile);
         var operation = new AarOperation(
             "aar_" + Guid.NewGuid().ToString("N"), request.Id, peer.ParticipantId, receiver.ParticipantId,
             peer.ClientInstanceId, receiver.ClientInstanceId, peer.ConnectionGeneration, receiver.ConnectionGeneration,
             slot, "Accepted", 1, request.RequestedKg, planned, 0, flow, registrySnapshot.Version, tankerProfile, receiverProfile, peer, receiver, _clock.GetUtcNow());
         operation.TransferMode = transferMode;
+        operation.Station = station;
         _operations.Add(operation.Id, operation);
         request.Status = "Accepted";
         request.OperationId = operation.Id;
@@ -828,8 +847,8 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             if (receiverState.FuelCapacityKg is null || receiverState.CurrentFuelKg is null || receiverState.FuelCapacityKg <= receiverState.CurrentFuelKg)
                 throw new InvalidOperationException("The receiver has no verified fuel capacity available.");
         }
-        if (_requests.Values.Count(item => item.TankerId == peer.ParticipantId && item.Status == "Pending") >= MaxPendingPerTanker)
-            throw new InvalidOperationException("The tanker pending queue is full.");
+        EnsureStationFits(peer.ParticipantId, peer.AircraftType, receiver.AircraftType);
+        if (_requests.Count >= MaxRequestsGlobal) throw new InvalidOperationException("The AAR request history is at capacity.");
         var item = new AarRequest("req_" + Guid.NewGuid().ToString("N"), receiverId, peer.ParticipantId, null, _clock.GetUtcNow(), ++_nextQueueOrder)
         { Source = "TankerAdded", TransferMode = transferMode };
         _requests.Add(item.Id, item);
@@ -859,7 +878,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         var requestId = String(context.Payload, "requestId");
         if (!_requests.TryGetValue(requestId, out var target) || target.TankerId != peer.ParticipantId || target.Status != "Pending")
             throw new InvalidOperationException("Only a pending entry in this tanker queue can be reordered.");
-        var position = (int)Number(context.Payload, "position", 0, MaxPendingPerTanker - 1);
+        var position = (int)Number(context.Payload, "position", 0, MaxRequestsGlobal);
         var pending = _requests.Values.Where(item => item.TankerId == peer.ParticipantId && item.Status == "Pending")
             .OrderBy(item => item.QueueOrder).ToList();
         pending.Remove(target);
@@ -884,9 +903,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         EnsureFreshFuelState(receiver);
         EnsureFreshFuelState(tanker);
         var receiverMaximum = Math.Max(0, (receiver.FuelCapacityKg ?? 0) - (receiver.CurrentFuelKg ?? 0) + operation.TransferredKg);
-        var otherCommitments = _operations.Values.Where(item => item.TankerId == operation.TankerId && item.Id != operation.Id && !IsTerminal(item.State) && item.TransferMode == "Fuel")
-            .Sum(item => Math.Max(0, item.PlannedKg - item.TransferredKg));
-        var tankerMaximum = Math.Max(0, (tanker.CurrentFuelKg ?? 0) - tanker.ProtectedReserveKg - otherCommitments + operation.TransferredKg);
+        var tankerMaximum = Math.Max(0, UncommittedFuelKg(operation.TankerId, operation) + TankerCountedKg(operation));
         var maxAllowed = Math.Min(receiverMaximum, tankerMaximum);
         if (planned > maxAllowed + 0.01) throw new AarLimitExceededException(maxAllowed);
         operation.PlannedKg = planned;
@@ -918,9 +935,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             EnsureFreshFuelState(tanker);
             EnsureFreshFuelState(receiver);
             if (!tanker.AdapterReady || !receiver.AdapterReady) throw new InvalidOperationException("Both writable fuel adapters must be ready for live fuel transfer.");
-            var otherCommitments = _operations.Values.Where(item => item.TankerId == operation.TankerId && item.Id != operation.Id && !IsTerminal(item.State) && item.TransferMode == "Fuel")
-                .Sum(item => Math.Max(0, item.PlannedKg - item.TransferredKg));
-            var available = Math.Max(0, tanker.CurrentFuelKg!.Value - tanker.ProtectedReserveKg - otherCommitments);
+            var available = Math.Max(0, UncommittedFuelKg(operation.TankerId, operation));
             var receiverFree = Math.Max(0, receiver.FuelCapacityKg!.Value - receiver.CurrentFuelKg!.Value);
             var desired = operation.RequestedKg ?? receiverFree;
             operation.PlannedKg = Math.Min(desired, Math.Min(available, receiverFree));
@@ -1081,14 +1096,17 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
     {
         RequireTanker(peer);
         var operationId = context.OperationId ?? String(context.Payload, "operationId");
-        if (!_operations.TryGetValue(operationId, out var operation) || operation.TankerId != peer.ParticipantId || operation.Slot != "CommittedNext" || operation.State != "Accepted")
-            throw new InvalidOperationException("Only the unstarted CommittedNext receiver can be returned to Pending.");
+        if (!_operations.TryGetValue(operationId, out var operation) || operation.TankerId != peer.ParticipantId || operation.State != "Accepted" ||
+            operation.Slot != "CommittedNext" && (operation.Station is null || operation.TransferredKg > 0 || operation.CancelledTransfer is not null))
+            throw new InvalidOperationException("Only a receiver that has not started can be returned to Pending.");
+        var wasActive = operation.Slot == "Active";
         var pending = _requests.Values.Where(item => item.TankerId == operation.TankerId && item.Status == "Pending")
             .OrderBy(item => item.QueueOrder).ToList();
         var position = pending.Count;
-        if (TryNumber(context.Payload, "position", out var requestedPosition))
+        if (context.Payload.TryGetProperty("position", out _))
         {
-            if (requestedPosition != Math.Truncate(requestedPosition) || requestedPosition < 0 || requestedPosition > pending.Count)
+            var requestedPosition = Number(context.Payload, "position", 0, pending.Count);
+            if (requestedPosition != Math.Truncate(requestedPosition))
                 throw new ArgumentException("position must be an integer between zero and the pending queue length.");
             position = (int)requestedPosition;
         }
@@ -1105,7 +1123,8 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         _nextQueueOrder = Math.Max(_nextQueueOrder, pending.Count);
         Notify(context, operation.TankerId, "OPERATION_CANCELLED", operation.Id, operation.Revision, OperationView(operation));
         Notify(context, operation.ReceiverId, "REQUEST_PENDING", operation.Id, operation.Revision, new { requestId = request.Id, status = "Pending" });
-        Notify(context, operation.TankerId, "QUEUE_UPDATED", null, null, QueueView(operation.TankerId));
+        if (wasActive) PromoteCommittedNext(context, operation.TankerId);
+        else Notify(context, operation.TankerId, "QUEUE_UPDATED", null, null, QueueView(operation.TankerId));
         return Result("REQUEST_RETURNED_TO_PENDING", operation.Id, operation.Revision, OperationView(operation), operation.RequestId);
     }
 
@@ -1201,8 +1220,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         {
             EnsureFreshFuelState(tankerState);
             EnsureFreshFuelState(receiverState);
-            if (tankerState.LastAppliedOperationId != operation.Id || receiverState.LastAppliedOperationId != operation.Id ||
-                tankerState.LastAppliedTransferredKg is not { } tankerApplied || receiverState.LastAppliedTransferredKg is not { } receiverApplied ||
+            if (!tankerState.AppliedKg.TryGetValue(operation.Id, out var tankerApplied) || !receiverState.AppliedKg.TryGetValue(operation.Id, out var receiverApplied) ||
                 Math.Min(tankerApplied, receiverApplied) + 0.05 < operation.TransferredKg || Math.Max(tankerApplied, receiverApplied) > operation.PlannedKg + 0.05)
             {
                 FailOperation(operation, "FUEL_STATE_UNRECONCILABLE", promoteCommittedNext: peer.ParticipantId != operation.TankerId);
@@ -1245,6 +1263,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             {
                 queue = tankerMode ? QueueView(peer.ParticipantId) : null,
                 operations = ops,
+                ownQueuePosition = OwnQueuePosition(peer.ParticipantId),
                 fuel = tankerMode ? FuelSummary(peer.ParticipantId) : null,
                 ownPendingRequestId = _requests.Values.FirstOrDefault(request => request.ReceiverId == peer.ParticipantId && request.Status == "Pending")?.Id
             });
@@ -1257,7 +1276,8 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         if (next is null)
         {
             var state = GetParticipant(tankerId);
-            if (state.Availability == "Busy")
+            // Another receiver may still be at the tanker.
+            if (state.Availability == "Busy" && !ActiveOperations(tankerId).Any())
             {
                 var peer = context?.GetPeers().FirstOrDefault(candidate => candidate.ParticipantId == tankerId) ?? state.LastIdentity;
                 if (state.IsConnected && state.TankerJoined && peer is not null && peer.IsConnected && HasTankerMode(peer))
@@ -1287,7 +1307,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
                 context.ParticipantId == operation.TankerId ? OperationView(operation) : ReceiverOperationView(operation));
     }
 
-    private object QueueView(string tankerId) => new
+    private object QueueView(string tankerId) => HasSeveralReceivers(tankerId) ? SeveralReceiversQueueView(tankerId) : new
     {
         active = _operations.Values.Where(operation => operation.TankerId == tankerId && operation.Slot == "Active" && !IsTerminal(operation.State)).Select(OperationView).FirstOrDefault(),
         committedNext = _operations.Values.Where(operation => operation.TankerId == tankerId && operation.Slot == "CommittedNext" && !IsTerminal(operation.State)).Select(OperationView).FirstOrDefault(),
@@ -1297,19 +1317,12 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
     private object FuelSummary(string participantId)
     {
         var state = GetParticipant(participantId);
-        var commitments = _operations.Values.Where(operation => operation.TankerId == participantId && operation.TransferMode == "Fuel" && !IsTerminal(operation.State))
+        var commitments = _operations.Values.Where(operation => operation.TankerId == participantId && !IsTerminal(operation.State))
             .Sum(operation => Math.Max(0, operation.PlannedKg - operation.TransferredKg));
-        var current = state.CurrentFuelKg ?? 0;
-        return new { currentFuelKg = state.CurrentFuelKg, protectedReserveKg = state.ProtectedReserveKg, committedFuelKg = commitments, availableToPromiseKg = Math.Max(0, current - state.ProtectedReserveKg - commitments) };
+        return new { currentFuelKg = state.CurrentFuelKg, protectedReserveKg = state.ProtectedReserveKg, committedFuelKg = commitments, availableToPromiseKg = AvailableToPromise(participantId) };
     }
 
-    private double AvailableToPromise(string tankerId)
-    {
-        var state = GetParticipant(tankerId);
-        var commitments = _operations.Values.Where(operation => operation.TankerId == tankerId && operation.TransferMode == "Fuel" && !IsTerminal(operation.State))
-            .Sum(operation => Math.Max(0, operation.PlannedKg - operation.TransferredKg));
-        return Math.Max(0, (state.CurrentFuelKg ?? 0) - state.ProtectedReserveKg - commitments);
-    }
+    private double AvailableToPromise(string tankerId) => Math.Max(0, UncommittedFuelKg(tankerId));
 
     private void UpdateParticipant(AarPeerSnapshot peer)
     {
@@ -1374,7 +1387,8 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         operation.CaptureSince = null;
         operation.ReleaseSince = null;
         operation.PendingTransfer = null;
-        GetParticipant(operation.TankerId).Poses.Clear();
+        // The other receivers of the tanker still need its positions.
+        if (!ActiveOperations(operation.TankerId).Any(other => other.State is "ClearedContact" or "Contact" or "Refueling")) GetParticipant(operation.TankerId).Poses.Clear();
         GetParticipant(operation.ReceiverId).Poses.Clear();
         operation.ReconnectDeadline = _clock.GetUtcNow() + (grace ?? TimeSpan.FromSeconds(12));
         operation.Revision++;
@@ -1490,7 +1504,8 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
                 if (operation.SuspendedFromState == "Disconnecting") CompleteDisconnect(null, operation, promote);
                 else FailOperation(operation, "RECONNECT_GRACE_EXPIRED", promoteCommittedNext: promote);
             }
-            foreach (var operation in _operations.Values.Where(item => item.State is "Contact" or "Refueling").ToArray())
+            // The receiver that has waited longest for a portion gets the next one.
+            foreach (var operation in _operations.Values.Where(item => item.State is "Contact" or "Refueling").OrderBy(item => item.PreviousProposalCreatedAt ?? DateTimeOffset.MinValue).ToArray())
             {
                 var tanker = GetParticipant(operation.TankerId);
                 var receiver = GetParticipant(operation.ReceiverId);
@@ -1515,6 +1530,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
                 }
                 participant.Value.ReconnectDeadline = null;
             }
+            PublishQueuePositions();
             ExpireResults();
         }
     }
@@ -1610,7 +1626,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
     private static bool IsSameMethod(string tankerMethod, string receiverMethod) => (tankerMethod == "Boom") == (receiverMethod == "BoomReceptacle");
 
     /// <summary>The hoses under the wings are far from the middle of the tanker, so a probe receiver there needs a wider area.</summary>
-    private AarContactConfiguration GetContactArea(AarOperation operation) =>
+    private AarContactConfiguration GetContactArea(AarOperation operation) => operation.Station is { } station ? GetStationArea(station, operation.TankerProfile) :
         operation.TankerProfile.TankerSystems.Any(system => system.Method == "WingDrogue") &&
         operation.ReceiverProfile.ReceiverSystems.Any(system => system.Method == "Probe")
             ? _contactConfiguration with
@@ -1635,6 +1651,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             tankerParticipantId = operation.TankerId,
             receiverParticipantId = operation.ReceiverId,
             slot = operation.Slot,
+            station = operation.Station,
             state = operation.State,
             operationRevision = operation.Revision,
             plannedKg = operation.PlannedKg,
@@ -1678,6 +1695,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         operationRevision = operation.Revision,
         status = ReceiverStatus(operation.State),
         slot = operation.Slot,
+        station = operation.Station,
         transferMode = operation.TransferMode
     };
 
@@ -1841,11 +1859,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
                      (operation.CancelledTransfer is null || operation.CancelledTransfer.Deadline <= now)).ToArray())
         {
             _operations.Remove(operation.Id);
-            foreach (var participant in _participants.Values.Where(state => state.LastAppliedOperationId == operation.Id))
-            {
-                participant.LastAppliedOperationId = null;
-                participant.LastAppliedTransferredKg = null;
-            }
+            foreach (var participant in _participants.Values) participant.AppliedKg.Remove(operation.Id);
         }
 
         foreach (var request in _requests.Values.Where(request => request.Status != "Pending" && request.TerminalAt is { } terminalAt && terminalAt + CompletedResultTtl <= now &&
@@ -1943,6 +1957,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
     private sealed class ParticipantState
     {
         public bool TankerJoined { get; set; }
+        public bool SeveralReceivers { get; set; }
         public bool ReserveSet { get; set; }
         public double ProtectedReserveKg { get; set; }
         public string Availability { get; set; } = "Off";
@@ -1958,8 +1973,10 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         public bool IsConnected { get; set; }
         public DateTimeOffset? DisconnectedAt { get; set; }
         public DateTimeOffset? ReconnectDeadline { get; set; }
-        public double? LastAppliedTransferredKg { get; set; }
-        public string? LastAppliedOperationId { get; set; }
+        /// <summary>The total of each refueling that this aircraft last reported or confirmed.</summary>
+        public Dictionary<string, double> AppliedKg { get; } = new(StringComparer.Ordinal);
+        /// <summary>Confirmed portions that are not in the last fuel report yet.</summary>
+        public double UnreportedKg { get; set; }
         public Queue<AarPose> Poses { get; } = new();
     }
 
@@ -1976,6 +1993,8 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         public string Status { get; set; } = "Pending";
         public string? OperationId { get; set; }
         public DateTimeOffset? TerminalAt { get; set; }
+        /// <summary>The place in the queue that the receiver was last told.</summary>
+        public string? LastPosition { get; set; }
     }
 
     private sealed class AarOperation(string id, string requestId, string tankerId, string receiverId,
@@ -1994,12 +2013,14 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         public AarPeerSnapshot TankerIdentity { get; } = tankerIdentity;
         public AarPeerSnapshot ReceiverIdentity { get; } = receiverIdentity;
         public string Slot { get; set; } = slot;
+        /// <summary>The boom or hose of this receiver; null for a tanker with one receiver at a time.</summary>
+        public string? Station { get; set; }
         public string State { get; set; } = state;
         public long Revision { get; set; } = revision;
         public double? RequestedKg { get; } = requestedKg;
         public double PlannedKg { get; set; } = plannedKg;
         public double TransferredKg { get; set; } = transferredKg;
-        public double EffectiveFlowKgPerSecond { get; } = effectiveFlowKgPerSecond;
+        public double EffectiveFlowKgPerSecond { get; set; } = effectiveFlowKgPerSecond;
         public int RegistryVersion { get; } = registryVersion;
         public AarAircraftProfile TankerProfile { get; } = tankerProfile;
         public AarAircraftProfile ReceiverProfile { get; } = receiverProfile;
@@ -2015,8 +2036,6 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         public DateTimeOffset? CaptureSince { get; set; }
         public DateTimeOffset? ContactEstablishedAt { get; set; }
         public DateTimeOffset? ReleaseSince { get; set; }
-        public DateTimeOffset LastTransferProposalAt { get; set; } = DateTimeOffset.MinValue;
-        public double LastConfirmedDeltaKg { get; set; }
         /// <summary>When the previous proposal of the running transfer was made; null when the transfer has just started.</summary>
         public DateTimeOffset? PreviousProposalCreatedAt { get; set; }
         public AarTransferProposal? PendingTransfer { get; set; }

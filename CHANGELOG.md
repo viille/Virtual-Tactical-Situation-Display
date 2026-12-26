@@ -53,6 +53,8 @@
 - AAR: leave out the tiny engine supply tanks of the FlyByWire A380X, so that its fuel tanks can be refueled.
 - AAR: measure the tanks after a lost bridge answer instead of reporting zero or trying another write method. A result that cannot be measured is `Unknown` and is not acknowledged.
 - AAR: the TacticalLink server evens out partial writes with the next portion and continues by itself after a fuel interruption (`RecoverFromFuelInterruption`). The server must be updated for this.
+- TacticalLink server: several receivers for one tanker (`AarStations`), two on the wing hoses or one on the boom or the center hose, with a contact area for each and one common fuel account. A tanker app has to ask for it with `severalReceivers` in `JOIN_AS_TANKER`; no app does so yet. See `docs/aar-multi-receiver-plan.md`.
+- TacticalLink server: the queue of a tanker has no limit of eight requests anymore.
 
 ## 0.16.4 - 2026-12-25
 All changes since 0.16.2, the previous final version. The release candidate sections below have the details.

@@ -1,6 +1,6 @@
 # Plan: several receivers for one tanker
 
-Status: plan, nothing is built. It starts after the refueling test with one tanker and one receiver.
+Status: the server part (step 1) and its tests are built. No app uses it yet: a tanker app asks for it with `severalReceivers` in `JOIN_AS_TANKER`. The rest starts after the refueling test with one tanker and one receiver.
 
 ## Rules
 1. The queue has no limit. Every receiver nearby can have one request in it.
@@ -17,15 +17,15 @@ Status: plan, nothing is built. It starts after the refueling test with one tank
 A receiver with a probe gets a hose, and one with a receptacle gets the boom. Only the software decides this, from the aircraft types in the registry. VTSD does not read whether the boom or the hoses of the tanker model are out, because each model controls them in its own way, so the rules are the same for every tanker model. A tanker without a known system keeps one station, as now.
 
 ## Server
-- **Station of an operation.** `ACCEPT_REQUEST` and a new `SET_STATION` take `LEFT`, `CENTER`, `RIGHT`, or `BOOM`. Without one, the server gives the first free station that fits. It can change until `CLEAR_CONTACT`.
+- **Station of an operation.** `ACCEPT_REQUEST` and a new `SET_STATION` take `Left`, `Center`, `Right`, or `Boom`. Without one, the server gives the first free station that fits. It can change until `CLEAR_CONTACT`.
 - **Queue.** The limit of eight requests for a tanker goes away. A request stays in the queue until a station is free for it, so there is no separate `CommittedNext` place for a tanker with this version.
-- **Places.** Up to two operations are `Active`: one at each wing hose, or a single one at the boom or the center hose. The server refuses a station that does not fit the receiver or cannot be used now, at `ACCEPT_REQUEST`, `SET_STATION`, and `CLEAR_ASTERN`, and gives the reason. The panel offers only the stations that are allowed.
+- **Places.** Up to two operations are `Active`: one at each wing hose, or a single one at the boom or the center hose. The server refuses a station that does not fit the receiver or cannot be used now, at `ACCEPT_REQUEST` and `SET_STATION`, and gives the reason. A receiver that no station fits is refused when it asks for fuel. The panel offers only the stations that are allowed.
 - **Contact area.** Each station has its own: 10 to 28 m to its side for a wing hose, and up to 9 m to each side for the boom and the center hose. The areas do not overlap, so a receiver behind the wrong hose gets no contact. The numbers are estimates until the first live test.
 - **Fuel.** The tanker has one account. Its reserve and the fuel promised to the receivers at the stations are checked together before each portion. The queue promises nothing: its requests are added up and shown, and the tanker is told when the fuel is not enough for all. Portions go out in turn, one at a time, since a simulator writes one at a time. Each covers the time since the previous one of the same receiver, so the rate stays the same.
 - **Unreported fuel.** Fuel that was given to one receiver but is not yet in the tanker's fuel report counts for the others too. Today only the same operation is counted.
 - **Lost connection.** A lost receiver stops only its own refueling. A lost tanker stops all of them. Stopping one must not clear the tanker's positions, as it does today, because the others need them.
-- **Recovery.** The last fuel of each receiver is kept separately. Today a client reports only its latest operation.
-- **Older versions.** The app says at `JOIN_AS_TANKER` how many receivers it can handle. Version 0.16.4 does not, and gets one active and one next, as now. A receiver with 0.16.4 can use a new tanker, but does not see its station.
+- **Recovery.** The last fuel of each receiver is kept separately. The app reports the total of each one in `appliedOperations` of `FUEL_STATUS`.
+- **Older versions.** The app says at `JOIN_AS_TANKER` that it can handle several receivers. Version 0.16.4 does not, and gets one active and one next, as now. A receiver with 0.16.4 can use a new tanker, but does not see its station.
 
 ## Tanker panel
 - The tanker is drawn from above with a tile for each station: callsign, light, and fuel given. An empty tile says `FREE`, or `HOSES IN USE` or `BOOM IN USE` when it has to wait for the others.
