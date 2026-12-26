@@ -10,10 +10,25 @@ public sealed class OwnshipMirrorFilter
     private static readonly TimeSpan MaximumSampleSkew = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan MaximumEvidenceGap = TimeSpan.FromMilliseconds(1500);
 
+    // Samples are timed when they are read, up to one 50 ms polling step after the simulator took them.
+    private static readonly TimeSpan SampleTimingError = TimeSpan.FromMilliseconds(50);
+    private const double PositionToleranceNm = 0.003;
+
     private readonly Dictionary<uint, Evidence> _evidence = [];
 
-    public bool Observe(uint objectId, OwnshipState? ownship, TrafficContactState contact)
+    /// <summary>
+    /// Returns true when the contact is the user's own aircraft: at once when the simulator says so,
+    /// and otherwise when another object has followed the ownship exactly for several samples.
+    /// </summary>
+    public bool Observe(uint objectId, OwnshipState? ownship, TrafficContactState contact, bool isUserAircraft = false)
     {
+        if (isUserAircraft)
+        {
+            _evidence[objectId] = new Evidence(
+                RequiredSamples, contact.Timestamp, contact.Timestamp, ownship?.Timestamp ?? contact.Timestamp, true);
+            return true;
+        }
+
         if (ownship is null || !IsCoincident(ownship, contact))
         {
             _evidence.Remove(objectId);
@@ -55,10 +70,27 @@ public sealed class OwnshipMirrorFilter
         (ownship.Timestamp - contact.Timestamp).Duration() <= MaximumSampleSkew &&
         ownship.SpeedKt is double ownshipSpeed && contact.SpeedKt is double contactSpeed &&
         contact.HeadingDeg is double heading &&
-        GeoMath.DistanceNm(ownship.LatitudeDeg, ownship.LongitudeDeg, contact.LatitudeDeg, contact.LongitudeDeg) <= 0.003 &&
+        IsSamePosition(ownship, ownshipSpeed, contact) &&
         System.Math.Abs(ownship.AltitudeFt - contact.AltitudeFt) <= 15 &&
         System.Math.Abs(ownshipSpeed - contactSpeed) <= 4 &&
         System.Math.Abs(GeoMath.SignedRelativeBearingDeg(ownship.HeadingDeg, heading)) <= 5;
+
+    /// <summary>
+    /// Compares the positions at the same moment. A fast aircraft flies past the tolerance between two samples,
+    /// so the timing error is allowed along the track, but not to the side, where a wingman flies.
+    /// </summary>
+    private static bool IsSamePosition(OwnshipState ownship, double speedKt, TrafficContactState contact)
+    {
+        var distanceNm = GeoMath.DistanceNm(ownship.LatitudeDeg, ownship.LongitudeDeg, contact.LatitudeDeg, contact.LongitudeDeg);
+        if (distanceNm <= PositionToleranceNm) return true;
+
+        var bearingDeg = GeoMath.InitialBearingDeg(ownship.LatitudeDeg, ownship.LongitudeDeg, contact.LatitudeDeg, contact.LongitudeDeg);
+        var offTrackRad = (bearingDeg - (ownship.GroundTrackDeg ?? ownship.HeadingDeg)) * System.Math.PI / 180;
+        var flownNm = speedKt * (contact.Timestamp - ownship.Timestamp).TotalHours;
+        return System.Math.Abs(distanceNm * System.Math.Sin(offTrackRad)) <= PositionToleranceNm &&
+            System.Math.Abs(distanceNm * System.Math.Cos(offTrackRad) - flownNm) <=
+                PositionToleranceNm + speedKt * SampleTimingError.TotalHours;
+    }
 
     private readonly record struct Evidence(
         int Samples, DateTimeOffset FirstTrafficTime, DateTimeOffset LastTrafficTime,

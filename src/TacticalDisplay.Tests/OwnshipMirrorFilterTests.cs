@@ -49,6 +49,42 @@ public sealed class OwnshipMirrorFilterTests
     }
 
     [Fact]
+    public void Observe_SuppressesUserAircraftAtOnce()
+    {
+        var filter = new OwnshipMirrorFilter();
+        var time = DateTimeOffset.UtcNow;
+        var contact = new TrafficContactState("3211264", null, 60, 24, 36000, 218, 471, time);
+
+        Assert.True(filter.Observe(3211264, null, contact, isUserAircraft: true));
+        Assert.Equal("3211264", Assert.Single(filter.GetSuppressedIds(time)));
+    }
+
+    [Fact]
+    public void Observe_SuppressesFastMirrorSampledLaterButKeepsAircraftBeside()
+    {
+        var filter = new OwnshipMirrorFilter();
+        var start = DateTimeOffset.UtcNow;
+        const double speedKt = 471;
+        // The timestamps differ by 100 ms, but the positions by 60 ms.
+        var flownNm = speedKt * TimeSpan.FromMilliseconds(60).TotalHours;
+        for (var index = 0; index < 3; index++)
+        {
+            var time = start.AddMilliseconds(index * 500);
+            var position = GeoMath.DestinationPoint(60, 24, 218, speedKt * (time - start).TotalHours);
+            var ownship = new OwnshipState("OWN", position.latitudeDeg, position.longitudeDeg, 36000, 218, speedKt, time);
+            TrafficContactState At(string id, double bearingDeg, double distanceNm)
+            {
+                var point = GeoMath.DestinationPoint(ownship.LatitudeDeg, ownship.LongitudeDeg, bearingDeg, distanceNm);
+                return new TrafficContactState(id, null, point.latitudeDeg, point.longitudeDeg, 36000, 218, speedKt, time.AddMilliseconds(100));
+            }
+
+            Assert.Equal(index == 2, filter.Observe(10, ownship, At("10", 218, flownNm)));
+            Assert.False(filter.Observe(11, ownship, At("11", 308, 0.008)));
+            Assert.False(filter.Observe(12, ownship, At("12", 38, 0.015)));
+        }
+    }
+
+    [Fact]
     public void ApplySnapshot_RemovesSuppressedMirrorImmediately()
     {
         var repository = new TrafficRepository();
