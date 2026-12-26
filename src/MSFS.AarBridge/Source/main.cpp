@@ -30,6 +30,7 @@ constexpr char kBridgeVersion[] = "1.2.0";
 constexpr int kProtocolVersion = 2;
 constexpr int kMaximumTankIndex = 64;
 constexpr int kMaximumTankIndexGap = 20;
+constexpr double kMaximumSupplyTankGallons = 2;
 constexpr double kPoundsToKg = 0.45359237;
 constexpr double kEpsilon = 0.0001;
 
@@ -330,7 +331,7 @@ bool ScanModernTanks(FuelState& state, bool singleTanksOnly, std::string& diagno
     return !state.tanks.empty();
 }
 
-bool ReadModernTanks(FuelState& state, std::string& diagnostic) {
+bool ReadAllModernTanks(FuelState& state, std::string& diagnostic) {
     const FuelState empty = state;
     if (!ScanModernTanks(state, false, diagnostic)) return false;
     // The plain total leaves out unusable fuel, which the tanks may include. That matters when little fuel is left.
@@ -356,6 +357,25 @@ bool ReadModernTanks(FuelState& state, std::string& diagnostic) {
 const NamedTank* FindNamedTank(const char* id) {
     for (const auto& tank : g_namedTanks) if (std::string(tank.id) == id) return &tank;
     return nullptr;
+}
+
+/// Some aircraft, such as the FlyByWire A380X, feed each engine from a tiny tank that they control themselves. Those are no storage.
+void LeaveOutSupplyTanks(FuelState& state) {
+    double largest = 0;
+    for (const auto& tank : state.tanks) largest = std::max(largest, tank.capacityGallons);
+    const auto isSupplyTank = [largest](const Tank& tank) { return tank.capacityGallons <= kMaximumSupplyTankGallons && tank.capacityGallons < largest * 0.01; };
+    for (const auto& tank : state.tanks) {
+        if (!isSupplyTank(tank)) continue;
+        state.totalKg -= tank.quantityGallons * state.kgPerGallon;
+        state.capacityKg -= tank.capacityGallons * state.kgPerGallon;
+    }
+    state.tanks.erase(std::remove_if(state.tanks.begin(), state.tanks.end(), isSupplyTank), state.tanks.end());
+}
+
+bool ReadModernTanks(FuelState& state, std::string& diagnostic) {
+    if (!ReadAllModernTanks(state, diagnostic)) return false;
+    LeaveOutSupplyTanks(state);
+    return true;
 }
 
 // The A32NX family has a modern fuel system, but its own refueling works on the named tank variables. Both must show the same tanks.

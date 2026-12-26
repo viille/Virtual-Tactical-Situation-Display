@@ -24,6 +24,7 @@ The package is built with the locally installed Microsoft Flight Simulator 2024 
 - The bridge supports both modern `[FUEL_SYSTEM]` and legacy `[FUEL]` aircraft. It tries the system that `NEW FUEL SYSTEM` names first, because some aircraft report the wrong one.
 - Modern tank quantity and usable capacity are read per index, also after gaps in the numbering. Tank selections that stand for several tanks are left out when the sum would exceed the larger of `FUEL TOTAL QUANTITY` and `FUEL TOTAL QUANTITY EX1`, which includes unusable fuel. Legacy named tank quantities/capacities are enumerated and checked against aggregate fuel SimVars. The bridge refuses writable capability if discovery is incomplete, aggregates disagree, or any discovered tank cannot pass a same-value setter/read-back probe.
 - `UNLIMITED FUEL` withholds every write method. A failed write probe is repeated at most every ten seconds, because the aircraft may still have been loading.
+- The FlyByWire A380X is written directly. Its fuel protection restores the previous quantities only above 661 US gallons per second, and below that it takes over the quantities it finds. Its five one-gallon engine supply tanks are left out.
 - Tanks with the same priority share the fuel by free space when filling and by content when emptying. Every tank write is read back; a final aggregate read-back determines the actual applied mass. TacticalLink gives each aircraft its missing amount with the next portion, and ends the flow after three portions without progress.
 - VTSD names each operation and gives it a duration of one to three seconds. The bridge writes it in steps from `module_post_sim_systems_update`. The SDK documentation does not say whether this callback stops while the simulator is paused, so a portion of at most three seconds may still finish then.
 - Every operation has an expiry time, 35 seconds after VTSD first sent it. The bridge refuses a request that arrives later and ends an operation that is still running then. It also checks this when a request arrives, because a loading simulator may run no frames. VTSD measures the tanks at the latest after 40 seconds, so it sees everything that was written.
@@ -74,6 +75,7 @@ For the first smoke test, inspect the `[MSFS-AAR]` entries and confirm that SimC
 | Unsupported aircraft fuel setter | Bridge remains read-only and Dry Hookup remains available | Pending |
 | Smooth flow | Tanks change gradually over each portion, without visible one-second steps | Pending |
 | Tank order | The debug log shows `Tank order` with priorities for an add-on aircraft; the wing tanks fill before the centre tank | Pending |
+| A380X | All 11 tanks are offered, the method is `modern`, and the fuel is kept after the portion | Pending |
 | A339X/A32NX smooth flow | Fuel rises in small steps, is kept after the portion, and the EFB refuel rate is unchanged | Pending |
 | Pause during AAR | Fuel stops with the simulator and continues afterwards; both aircraft count the same amount | Pending |
 | Aircraft change during AAR | The running portion stops and the new aircraft is probed again | Pending |

@@ -279,6 +279,37 @@ void TestTankPriorities() {
     Check(Near(aircraft.values["FUEL TANK CENTER QUANTITY"], 20) && Near(aircraft.values["FUEL TANK LEFT MAIN QUANTITY"], 40), "named wing tanks are filled before the centre tank");
 }
 
+void TestEngineSupplyTanks() {
+    // The FlyByWire A380X: 11 tanks, and 5 of one gallon that its engine control fills and empties.
+    static constexpr double capacities[] = { 2731.5, 7299.6, 9632, 12189.4, 7753.2, 7753.2, 12189.4, 9632, 7299.6, 2731.5, 6260.3 };
+    static constexpr int priorities[] = { 2, 5, 3, 4, 5, 5, 4, 3, 5, 2, 1 };
+    std::map<int, std::pair<double, double>> tanks;
+    std::string order = ",\"tankPriorities\":{";
+    for (int i = 0; i < 11; ++i) {
+        tanks[i + 1] = { capacities[i] / 2, capacities[i] };
+        order += (i == 0 ? "\"tank-" : ",\"tank-") + std::to_string(i + 1) + "\":" + std::to_string(priorities[i]);
+    }
+    for (int i = 12; i <= 16; ++i) tanks[i] = { 0.5, 1 };
+    Load(tanks);
+    Check(Fuel()["fuelState"]["tanks"].Size() == 11, "the engine supply tanks are not offered for refueling");
+    const double before = ModernTotal();
+    Apply("a", 20, "modern", 35, order + "}");
+    // The aircraft puts the previous quantities back when more than 661 gallons per second arrive between two of its frames.
+    double largestRate = 0;
+    double previous = before;
+    for (int i = 0; i < 66; ++i) {
+        module_post_sim_systems_update(1.0f / 60);
+        largestRate = std::max(largestRate, (ModernTotal() - previous) * 60);
+        previous = ModernTotal();
+    }
+    Check(Near((ModernTotal() - before) * kGallon, 20) && StateOf(Query("a")) == "Completed", "the A380X receives the whole portion");
+    Check(largestRate > 0 && largestRate < 661 / 5, "the flow stays far below the limit of its fuel protection");
+    Check(Near(aircraft.modern[12].first, 0.5) && Near(aircraft.modern[11].first, capacities[10] / 2) && aircraft.modern[2].first > capacities[1] / 2,
+        "the feed tanks are filled first and the supply tanks stay untouched");
+    Load({ { 1, { 0.5, 1 } }, { 2, { 0.5, 2 } } });
+    Check(Fuel()["fuelState"]["tanks"].Size() == 2, "an aircraft that has only small tanks keeps them");
+}
+
 void TestAirbusController() {
     std::map<int, std::pair<double, double>> tanks;
     static constexpr const char* names5[] = { "CENTER", "LEFT MAIN", "RIGHT MAIN", "LEFT AUX", "RIGHT AUX" };
@@ -407,6 +438,7 @@ int main() {
     TestUnwritableAircraft();
     TestAircraftChangeStopsTheFlow();
     TestTankPriorities();
+    TestEngineSupplyTanks();
     TestAirbusController();
     TestLateRequestsAndResults();
     TestShortReadFailures();
