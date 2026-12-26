@@ -85,7 +85,7 @@ public sealed class FlightLogViewModel : ViewModelBase
     public bool CanRefresh => Selected?.Flight is { } flight && flight == _flights.FirstOrDefault();
 
     public string RecordingText => Selected?.Flight.RecordingFile is { Length: > 0 } file ? $"Tacview recording: {file}"
-        : _settings.RecordFlights ? "No Tacview recording of this flight" : "Tacview recording is off. Turn it on in the settings under Functions.";
+        : _settings.RecordFlights ? "No Tacview recording of this flight" : "Tacview recording is off. Turn it on in the settings under Logbook.";
 
     public FlightItem? Selected
     {

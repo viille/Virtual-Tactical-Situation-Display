@@ -96,7 +96,7 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Frame" Background="Transparent" CornerRadius="5" Padding="8,5">
                             <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="104" /><ColumnDefinition /><ColumnDefinition Width="22" /></Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="90" /><ColumnDefinition /><ColumnDefinition Width="22" /></Grid.ColumnDefinitions>
                                 <TextBlock Text="{Binding Name}" Foreground="#7CB9A9" />
                                 <StackPanel Grid.Column="1">
                                     <TextBlock Text="{Binding Value}" Foreground="#F2FBF8" TextWrapping="Wrap" />

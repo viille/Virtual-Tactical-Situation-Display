@@ -63,7 +63,7 @@ public sealed class SettingsWindowTests
         }
 
         // Every function can be turned off and on.
-        foreach (var name in (string[])["AdizWarnings", "AreaAlerts", "BingoFuel", "PushNumbers", "AirRefueling", "RefuelingSounds", "TankerGuidance", "TankerTracks"])
+        foreach (var name in (string[])["AdizWarnings", "AreaAlerts", "BingoFuel", "PushNumbers", "AirRefueling", "RefuelingSounds", "TankerGuidance", "TankerTracks", "FlightReports"])
         {
             var function = typeof(MainViewModel).GetProperty(name)!;
             var saved = viewModel.Settings.GetType().GetProperty(name)!;
@@ -98,6 +98,7 @@ public sealed class SettingsWindowTests
         Assert.True(steps.IsDiagnosticsStep);
         steps.Dispose();
         LayOut(new Border { Child = new TacticalDisplay.App.Controls.BingoPanel { DataContext = viewModel.Bingo } });
+        LayOut(Detach(new FlightReportWindow(viewModel)));
         LayOut(Detach(new TargetNameDialog([], "HAWK11", null, ManualAffiliation.Package)));
         Stop(viewModel);
         Assert.Equal(string.Empty, errors.Text);

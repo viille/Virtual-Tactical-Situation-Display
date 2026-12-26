@@ -334,13 +334,19 @@ public sealed class TacticalLinkServerIntegrationTests(ITestOutputHelper output)
         var firstStart = first.StartAsync();
         var secondStart = second.StartAsync();
         await Task.WhenAll(firstStart, secondStart);
-        var firstConnectedTask = first.ReadTypeAsync("CONNECTED");
-        var secondConnectedTask = second.ReadTypeAsync("CONNECTED");
-        var connections = await Task.WhenAll(firstConnectedTask, secondConnectedTask);
-        Assert.Equal(connections[0].RootElement.GetProperty("participantId").GetString(), connections[1].RootElement.GetProperty("participantId").GetString());
-        Assert.Equal(new long[] { 1, 2 }, connections.Select(message => message.RootElement.GetProperty("connectionGeneration").GetInt64()).Order());
+        // The replaced connection may be closed before the server has greeted it. The one that stays is always greeted.
+        async Task<(string? Id, long Generation)?> ReadGreetingAsync(TestPeer peer)
+        {
+            var greeting = peer.ReadTypeAsync("CONNECTED");
+            if (await Task.WhenAny(greeting, peer.Ended) != greeting) return null;
+            using var message = await greeting;
+            return (message.RootElement.GetProperty("participantId").GetString(), message.RootElement.GetProperty("connectionGeneration").GetInt64());
+        }
+
+        var greetings = (await Task.WhenAll(ReadGreetingAsync(first), ReadGreetingAsync(second))).OfType<(string? Id, long Generation)>().OrderBy(greeting => greeting.Generation).ToArray();
+        Assert.Equal(2, greetings[^1].Generation);
+        if (greetings.Length == 2) Assert.Equal((greetings[1].Id, 1), greetings[0]);
         Assert.Single(hub.GetConnectedParticipantIds());
-        foreach (var connection in connections) connection.Dispose();
         await Task.WhenAll(first.StopAbruptlyAsync(), second.StopAbruptlyAsync());
     }
 
@@ -617,6 +623,8 @@ public sealed class TacticalLinkServerIntegrationTests(ITestOutputHelper output)
                 try { await _runTask; } catch (OperationCanceledException) { }
             }
         }
+        public Task Ended => _runTask ?? Task.CompletedTask;
+
         public async Task StopAbruptlyAsync()
         {
             _cts.Cancel();

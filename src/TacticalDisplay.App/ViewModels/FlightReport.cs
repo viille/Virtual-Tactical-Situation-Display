@@ -57,7 +57,7 @@ public static partial class FlightReport
 
     public static FlightReportHeader Header(FlightRecord flight, bool inUtc)
     {
-        static string OrDash(string text) => text.Length > 0 ? text : "––––";
+        static string OrDash(string text) => text.Length > 0 ? text : "?";
         string Clock(DateTimeOffset? time) => time is { } known ? Zone(known, inUtc).ToString("HH:mm", CultureInfo.InvariantCulture) : "--:--";
         var landed = Measured(flight.Plan?.Destination, flight.LandingAirport, "landed at");
         var notes = new[]
