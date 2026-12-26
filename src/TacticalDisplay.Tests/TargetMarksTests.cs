@@ -27,4 +27,12 @@ public sealed class TargetMarksTests
     [InlineData(TargetCategory.Package, ManualAffiliation.Enemy, TargetCategory.Enemy)]
     public void Mark_WinsOverTheAutomaticSymbolOnlyWhenTheUserMadeOne(TargetCategory automatic, ManualAffiliation mark, TargetCategory expected) =>
         Assert.Equal(expected, TargetMarks.Apply(automatic, mark));
+
+    [Fact]
+    public void ForgetMsfsTargets_KeepsTargetsWhoseIdStaysTheSame()
+    {
+        var targets = new Dictionary<string, ManualTargetMetadata> { ["1234"] = new(), ["tactical:hawk"] = new(), ["46A1F2"] = new() };
+        TargetMarks.ForgetMsfsTargets(targets);
+        Assert.Equal(["46A1F2", "tactical:hawk"], targets.Keys.Order(StringComparer.Ordinal));
+    }
 }

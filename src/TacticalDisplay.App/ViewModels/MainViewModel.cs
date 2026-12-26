@@ -136,6 +136,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _manualTargetMetadata = _configStore.LoadManualTargetMetadata();
         if (_configStore.LoadWarning is { } loadWarning) DataSourceDebugLog.Important("Config", loadWarning);
         Settings.DataSourceMode = DataSourceModes.Normalize(Settings.DataSourceMode);
+        // After a crash the same flight goes on, and its targets keep their numbers. The watchdog sets the variable.
+        if (DataSourceModes.IsMsfs(Settings.DataSourceMode) && Environment.GetEnvironmentVariable("TACTICALDISPLAY_RESTARTED_AFTER_CRASH") != "1") TargetMarks.ForgetMsfsTargets(_manualTargetMetadata);
         _auth = CloudBootstrapper.Provider.GetRequiredService<AuthService>();
         _auth.StateChanged += OnCloudAuthStateChanged;
         _tacticalLink = new TacticalLinkClient(CloudBootstrapper.Provider.GetRequiredService<VtsdCloudClient>());
@@ -2065,6 +2067,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         await _feed.StopAsync();
         await _feed.DisposeAsync();
 
+        if (DataSourceModes.IsMsfs(source) && !DataSourceModes.IsMsfs(Settings.DataSourceMode)) TargetMarks.ForgetMsfsTargets(_manualTargetMetadata);
         Settings.DataSourceMode = source;
         _repository = new TrafficRepository();
         _latestOwnship = null;

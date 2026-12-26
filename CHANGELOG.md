@@ -20,6 +20,7 @@ All changes since 0.16.2, the previous final version. The release candidate sect
 
 ## 0.16.4-rc.9 - 2026-12-26
 - Mark a target as package or support by clicking it, or choose its symbol in the right-click window (`TargetMarks`). These two could be set only in `package.json` and `support.json`. New marks have new numbers in `manual-targets.json`; older versions show them as unknown.
+- Forget the marks, names, and label positions of MSFS targets at every start (`TargetMarks.ForgetMsfsTargets`), because MSFS gives the same numbers to other aircraft on the next flight. A restart after a crash keeps them.
 - Moving the label of a target listed in `friends.json` no longer turns it into unknown.
 
 ## 0.16.4-rc.8 - 2026-12-26
