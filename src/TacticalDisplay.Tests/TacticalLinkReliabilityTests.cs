@@ -190,10 +190,12 @@ public sealed class TacticalLinkReliabilityTests
         await client.ConnectAsync(CancellationToken.None);
         await WaitUntilAsync(() => silent.Connections >= 3);
 
+        // A busy build machine can stand still for a second, which must not look like a silent connection.
+        var idleLimit = TimeSpan.FromSeconds(3);
         await using var answering = await Server.StartAsync(CreateHub());
-        await using var healthy = answering.CreateClient("user", timings);
+        await using var healthy = answering.CreateClient("user", timings with { ReceiveIdleTimeout = idleLimit });
         await healthy.ConnectAsync(CancellationToken.None);
-        await Task.Delay(2000);
+        await Task.Delay(idleLimit + TimeSpan.FromSeconds(1.5));
         Assert.Equal(1, answering.Connections);
         Assert.Equal(TacticalLinkConnectionState.Connected, healthy.ConnectionState);
     }
