@@ -43,9 +43,9 @@ A receiver with a probe gets a hose, and one with a receptacle gets the boom. On
 - When the tanker or a neighbour breaks away, everyone behind the tanker gets the light and the call.
 
 ## Map, tablet, and sound
-- The map marks each receiver with its station: `L`, `R`, or `B`.
+- The map marks each receiver with its station: `L`, `R`, `B`, or `C` for the center hose. Only the tanker sees the marks.
 - The tablet has the same tiles. On a phone they are one row.
-- The tanker hears the station first: "Left, contact". That needs new clips.
+- The tanker hears the station first: "Left, contact". A breakaway has no station, so that it is heard at once.
 - The flight report and the recording already keep fuel for each operation.
 
 ## Order of work

@@ -13,6 +13,7 @@ public sealed class RefuelingSoundTests : IDisposable
     private readonly AarClient _client;
     private readonly AarSoundTracker _tracker = new();
     private readonly List<AlertSound> _sounds = [];
+    private readonly List<string?> _stations = [];
     private int _sequence;
     private int _revision;
     private bool _isReceiver;
@@ -22,7 +23,7 @@ public sealed class RefuelingSoundTests : IDisposable
         _client = new AarClient(_link, CancellationToken.None);
         _client.EventReceived += (_, message) =>
         {
-            if (_tracker.Update(_client.State, message, "tanker") is { } sound) _sounds.Add(sound);
+            if (_tracker.Update(_client.State, message, "tanker") is { } call) { _sounds.Add(call.Sound); _stations.Add(call.Station); }
         };
     }
 
@@ -183,8 +184,42 @@ public sealed class RefuelingSoundTests : IDisposable
     }
 
     private readonly AlertSoundQueue _queue = new();
-    private AlertSound? NextAt(double second) => _queue.Next(DateTimeOffset.UnixEpoch.AddSeconds(second), _ => TimeSpan.FromSeconds(3));
+    private AlertSound? NextAt(double second) => _queue.Next(DateTimeOffset.UnixEpoch.AddSeconds(second), _ => TimeSpan.FromSeconds(3))?.Sound;
     private void OfferAt(double second, AlertSound sound) => _queue.Offer(sound, DateTimeOffset.UnixEpoch.AddSeconds(second));
+
+    [Fact]
+    public void CallsForAnotherReceiverAreKept()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        AlertCall? Next(double second) => _queue.Next(now.AddSeconds(second), _ => TimeSpan.FromSeconds(3));
+        _queue.Offer(TurnAway, now);
+        Next(0);
+        _queue.Offer(new(Contact, "Left"), now);
+        _queue.Offer(new(Contact, "Right"), now);
+        _queue.Offer(new(Disconnect, "Right"), now);
+        Assert.Equal(new(Contact, "Left"), Next(3));
+        Assert.Equal(new(Disconnect, "Right"), Next(6));
+        Assert.Null(Next(7.9));
+    }
+
+    [Theory]
+    [InlineData(true, false, "Left")]
+    [InlineData(false, false, null)]
+    [InlineData(true, true, null)]
+    public void OnlyATankerWithSeveralReceiversHearsTheHose(bool several, bool isReceiver, string? expected)
+    {
+        void Report(string state) => Receive("AAR_STATE", new { queue = new { severalReceivers = several }, operations = new[] { new
+        {
+            operationId = "op", tankerParticipantId = isReceiver ? null : "tanker", state, slot = "Active", station = "Left", operationRevision = ++_revision
+        } } });
+        Report("Contact");
+        Report("Refueling");
+        Report("Suspended");
+        Report("Accepted");
+        Report("Breakaway");
+        Assert.Equal([FuelFlow, RefuelingStopped, RefuelingContinues, Breakaway], _sounds);
+        Assert.Equal([expected, expected, expected, null], _stations);
+    }
 
     [Fact]
     public void BreakawayInterruptsAndTheOthersWait()

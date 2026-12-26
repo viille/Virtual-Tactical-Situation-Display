@@ -2279,6 +2279,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       drawIntercept(center, radius);
       drawOwnship(center, radius);
       for (const target of targets) drawTarget(target, center, radius);
+      drawStationMarks(center, radius);
       if (snapshot.demoBanner) drawCenteredText(snapshot.demoBanner, center.x, h - 22, '#f0c060', 15, '700');
       if (snapshot.outdated) drawCenteredText(snapshot.outdated, center.x, center.y + 44, '#ff7878', 15, '700');
     }
@@ -2933,6 +2934,27 @@ public sealed class WebDisplayServer : IAsyncDisposable
         ctx.fillRect(label.x - labelWidth / 2, label.y - 17, labelWidth, 34);
         drawCenteredText(track.title, label.x, label.y - 8, '#7dbeff', 12, '700');
         drawCenteredText(track.detail, label.x, label.y + 8, '#7dbeff', 12, '700');
+      }
+    }
+
+    // The same as DrawStationMarks on the desktop.
+    function drawStationMarks(center, radius) {
+      if (!snapshot?.ownship) return;
+      for (const mark of snapshot.aar?.marks || []) {
+        const at = projectGeo(mark.at.latitudeDeg, mark.at.longitudeDeg, center, radius, false);
+        if (!(Math.hypot(at.x - center.x, at.y - center.y) <= radius)) continue;
+        const direction = (mark.directionDeg - (snapshot.orientation === 'HeadingUp' ? snapshot.ownship.headingDeg : 0)) * Math.PI / 180;
+        const x = at.x + Math.sin(direction) * 24;
+        const y = at.y - Math.cos(direction) * 24;
+        ctx.save();
+        ctx.fillStyle = 'rgba(5,16,20,0.82)';
+        ctx.strokeStyle = '#7dbeff';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([]);
+        ctx.fillRect(x - 8, y - 8, 16, 16);
+        ctx.strokeRect(x - 8, y - 8, 16, 16);
+        ctx.restore();
+        drawCenteredText(mark.letter, x, y, '#7dbeff', 12, '700');
       }
     }
 

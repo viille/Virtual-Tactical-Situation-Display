@@ -599,6 +599,7 @@
                                                            AtcSectors="{Binding AtcSectors}"
                                                            InterceptTargetId="{Binding InterceptTargetId}"
                                                            TankerTracks="{Binding AarTracks}"
+                                                           StationMarks="{Binding AarMarks}"
                                                            InterceptSelectionArmed="{Binding InterceptSelectionArmed}"
                                                            TargetLabelBackgroundOpacity="{Binding Settings.MapLabelBackgroundOpacity}"
                                                            ManualTargetMetadata="{Binding ManualTargetMetadata}" />

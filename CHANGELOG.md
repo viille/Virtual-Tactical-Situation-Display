@@ -53,12 +53,13 @@
 - AAR: leave out the tiny engine supply tanks of the FlyByWire A380X, so that its fuel tanks can be refueled.
 - AAR: measure the tanks after a lost bridge answer instead of reporting zero or trying another write method. A result that cannot be measured is `Unknown` and is not acknowledged.
 - AAR: the TacticalLink server evens out partial writes with the next portion and continues by itself after a fuel interruption (`RecoverFromFuelInterruption`). The server must be updated for this.
-- TacticalLink server: several receivers for one tanker (`AarStations`), two on the wing hoses or one on the boom or the center hose, with a contact area for each and one common fuel account. A tanker app has to ask for it with `severalReceivers` in `JOIN_AS_TANKER`; no app does so yet. See `docs/aar-multi-receiver-plan.md`.
+- TacticalLink server: several receivers for one tanker (`AarStations`), two on the wing hoses or one on the boom or the center hose, with a contact area for each and one common fuel account. A tanker app has to ask for it with `severalReceivers` in `JOIN_AS_TANKER`. See `docs/aar-multi-receiver-plan.md`.
 - TacticalLink server: the queue of a tanker has no limit of eight requests anymore.
 - Refueling calls for both crews when the fuel starts to flow, when the refueling stops because of a fault or a lost connection, also the own one (`NoteConnectionLost`), and when it continues.
 - Without a warning, the `ack` hotkey presses the large button of the open refueling panel when that is a step forward (`AckContinuesRefueling`, on by default). It does nothing for three seconds after a warning, and it never stops the fuel or disconnects.
 - Fixed in the app and in the server, and either one is enough: a tanker did not see a new request until it connected again.
-- Refueling panel for several receivers (`SeveralReceivers`, off by default): a tile for each boom and hose, buttons that name the receiver, `CALL TO LEFT` for the next one, and `BREAK AWAY - ALL`. A waiting receiver sees its place in the queue and who is at the tanker. The tablet has the same as a list.
+- Refueling panel for several receivers (`SeveralReceivers`, off by default): a tile for each boom and hose, buttons that name the receiver, `CALL TO LEFT` for the next one, and `BREAK AWAY - ALL`. A waiting receiver sees its place in the queue and who is at the tanker. The tablet has the same as a list. The map of the tanker marks each receiver with its boom or hose (`AarStationMark`), and the voice says it before the call (`AlertCall`).
+- Receivers can choose a tanker that is busy, and wait in its queue. The server already allowed it.
 - TacticalLink server: a refueling and a request wait 60 seconds instead of 12 for a crew that has lost the connection, and the refueling continues by itself when both are back (`ContinueWhenBothAreBack`). The tanker gives the clearances again. `RECONCILE` is now called `CONTINUE REFUELING` in VTSD and is rarely needed.
 
 ## 0.16.4 - 2026-12-25

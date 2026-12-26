@@ -1,8 +1,13 @@
 using System.Globalization;
 using TacticalDisplay.App.Commands;
 using TacticalDisplay.App.TacticalLink;
+using TacticalDisplay.Core.Math;
 
 namespace TacticalDisplay.App.ViewModels;
+
+/// <summary>The letter of the boom or hose beside its receiver on the map of the tanker.</summary>
+/// <param name="DirectionDeg">The side of the symbol for the letter, since receivers in contact are at the same place on the map.</param>
+public sealed record AarStationMark(AarMapPoint At, string Letter, double DirectionDeg);
 
 /// <summary>A tanker with more than one receiver: two on the wing hoses, or one on the boom.</summary>
 public sealed partial class AarViewModel
@@ -32,6 +37,8 @@ public sealed partial class AarViewModel
     public bool CanMoveStation => MoveStationText.Length > 0;
     private string ReceiverSuffix => HasSeveralReceivers && _shownOperation is not null ? $" {PartnerTitle}" : string.Empty;
 
+    public IReadOnlyList<AarStationMark> Marks { get; private set; } = [];
+
     private AarOperationState[] OpenOperations => [.. _client.State.Operations.Values.Where(operation => !AarState.IsTerminal(operation.Phase))];
 
     private void CreateStationCommands()
@@ -42,6 +49,21 @@ public sealed partial class AarViewModel
 
     private string CallsignOf(string? participantId, string unknown = "RECEIVER") =>
         _link.NearbyPeers.FirstOrDefault(peer => peer.ParticipantId == participantId)?.Callsign ?? unknown;
+
+    private void UpdateMarks(DateTimeOffset now)
+    {
+        if (!HasSeveralReceivers || _ownship() is not { } own) { Marks = []; return; }
+        var marks = new List<AarStationMark>();
+        foreach (var operation in OpenOperations)
+        {
+            if (operation.Station is not { Length: > 0 } station ||
+                _link.NearbyPeers.FirstOrDefault(peer => peer.ParticipantId == operation.ReceiverParticipantId)?.LatestTelemetry is not { } telemetry ||
+                AarMover.From(telemetry).MoveTo(now) is not { } at) continue;
+            var side = station switch { "Left" => -90, "Right" => 90, _ => 180 };
+            marks.Add(new(new(at.Latitude, at.Longitude), station[..1], GeoMath.NormalizeDegrees(own.HeadingDeg + side)));
+        }
+        Marks = marks;
+    }
 
     /// <summary>The receiver in the panel changes only when the tanker chooses another one, or some time after it has left.</summary>
     private AarOperationState? FindSelectedOperation()

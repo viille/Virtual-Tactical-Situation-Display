@@ -142,6 +142,7 @@ public sealed partial class AarViewModel
         foreach (var option in _availableTankers) option.RangeText = GetRangeText(option.ParticipantId, now);
         UpdateRendezvous(operation, now);
         UpdateTracks(operation, now);
+        UpdateMarks(now);
 
         foreach (var name in PanelProperties) Raise(name);
         PanelStepCommand.RaiseCanExecuteChanged();
@@ -241,6 +242,7 @@ public sealed partial class AarViewModel
         nameof(HasOwnTrack),
         nameof(TrackText),
         nameof(TrackCourseLabel),
-        nameof(Tracks)
+        nameof(Tracks),
+        nameof(Marks)
     ];
 }

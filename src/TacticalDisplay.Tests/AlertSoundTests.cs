@@ -105,6 +105,19 @@ public sealed class AlertSoundTests
     }
 
     [Theory]
+    [InlineData("Left", true)]
+    [InlineData("Right", true)]
+    [InlineData("Boom", true)]
+    [InlineData("Center", true)]
+    [InlineData("Unknown", false)]
+    public void TheHoseIsSaidBeforeTheCall(string station, bool isSaid)
+    {
+        static int Length(AlertCall call, AlertSoundMode mode) => AlertSoundPlayer.CreateSound(call, mode, 1).Sound.Length;
+        Assert.Equal(isSaid, Length(new(AlertSound.Contact, station), AlertSoundMode.ToneAndVoice) > Length(AlertSound.Contact, AlertSoundMode.ToneAndVoice));
+        Assert.Equal(Length(AlertSound.Contact, AlertSoundMode.ToneOnly), Length(new(AlertSound.Contact, station), AlertSoundMode.ToneOnly));
+    }
+
+    [Theory]
     [MemberData(nameof(Sounds))]
     public void EveryAlertHasItsClips(AlertSound alert)
     {

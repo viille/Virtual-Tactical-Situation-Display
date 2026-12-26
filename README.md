@@ -29,7 +29,7 @@ You can open the guide again in the settings under `Simulator`, or choose the si
 | X-Plane 12 | `XPlane 12` | The local Web API of X-Plane |
 | Older X-Plane | `Xplane Legacy (XPUIPC)` | The XPUIPC plugin |
 
-Press `?` in VTSD at any time to open the built-in guide.
+Press `?` in VTSD at any time to open the built-in guide. The [pilot guide](docs/pilot-guide.md) explains the new functions of 0.17.
 
 ## Features
 
@@ -85,7 +85,7 @@ The warnings also sound on the computer, not on the tablet. Press `ACK` in the w
 
 **Replay a flight:** press `REPLAY A FLIGHT` in the settings under `Logbook`, or `REPLAY` in a flight report. VTSD shows the recorded flight on the scope and the tablet, always marked `REPLAY - NOT LIVE`. You can pause, jump along the time line, go from event to event, and play up to 16 times faster. ADIZ and border warnings are worked out again and sound only at normal speed. Bookings and open ATC are not in the recording, so they are not shown. Nothing of a replay goes to TacticalLink. `EXIT` brings the live picture back. A replay cannot start while you are flying or refueling.
 
-**Several receivers (new, not flown yet):** turn on `Several receivers at the same time` in the settings under `Functions`, then join as tanker. Two receivers can take fuel on the wing hoses, or one on the boom, and any number can wait in the queue. Click a tile to choose the receiver that the panel shows; each button names it. Click a free hose to call the next one there. `BREAK AWAY - ALL` ends the refueling of everyone behind the tanker.
+**Several receivers (new, not flown yet):** turn on `Several receivers at the same time` in the settings under `Functions`, then join as tanker. Two receivers can take fuel on the wing hoses, or one on the boom, and any number can wait in the queue. Click a tile to choose the receiver that the panel shows; each button names it. Click a free hose to call the next one there. The map marks each receiver with `L`, `R`, `B` for the boom, or `C` for the center hose, and the voice says the hose first. `BREAK AWAY - ALL` ends the refueling of everyone behind the tanker.
 
 **Choose your functions:** the settings have a `Functions` tab, where you can turn off the ADIZ and border warnings, the TSA and TRA calls, bingo fuel, push numbers, and air refueling with its voice calls, TACAN, tanker tracks, and several receivers. Everything is on at first except several receivers. The flight report and the Tacview recording have their switches under `Logbook`; the recording is off at first.
 
@@ -232,14 +232,15 @@ In planned order:
 - [x] open a briefing PDF in the kneepad, on the desktop and the tablet
 - [x] smooth fuel flow in MSFS that continues by itself after a short interruption, for more aircraft, with MSFS AAR Bridge 1.2.0
 - [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway; until then it is marked as experimental
-- [ ] smoother refueling for both crews: `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling
+- [ ] `FULL` fills the tanks to the end
+- [x] receivers can join the queue of a tanker that is already refueling
 - [x] refueling panel beside the radar for the tanker: the receiver's distance and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAK AWAY` always in the same place
 - [x] refueling panel for the receiver: signal lights, received fuel, rate, and space left, and a request form with fuel or dry-hookup; both panels show the radio call for each phase
 - [x] the same refueling panels on the tablet, which open and close separately from the computer
 - [x] rendezvous help for both: an air-to-air TACAN to the selected tanker, with a needle and bar for its track, and the altitude difference for the receiver, and the distance and arrival time of each receiver for the tanker
 - [x] tanker track on the map, shared with the receivers, with altitude, speed, and time to the next turn
 - [x] sounds for a new request, contact, fuel flow, disconnect, breakaway, completed transfer, and when a refueling stops or continues
-- [ ] several receivers at the same time, two on the hoses or one on the boom: the server and the panels are ready and off at first; still missing are marks on the map, the station in the voice calls, and a flight with three aircraft
+- [ ] several receivers at the same time, two on the hoses or one on the boom: built, and off at first until it has been flown with three aircraft
 - [ ] separate contact areas for boom and drogue refueling, by aircraft type
 - [x] bingo fuel: when to leave for the selected airport or tanker
 - [x] settings in their own window, so that the scope keeps its size

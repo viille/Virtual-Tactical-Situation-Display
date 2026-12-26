@@ -492,6 +492,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     /// <summary>The own track always, the others only with the panel open.</summary>
     public IReadOnlyList<AarTrackLine> AarTracks => _aarViewModel is not { } aar || IsReplay ? [] : ShowAarPanel ? aar.Tracks : [.. aar.Tracks.Where(track => track.IsOwn)];
+    public IReadOnlyList<AarStationMark> AarMarks => _aarViewModel is not { } aar || IsReplay ? [] : aar.Marks;
 
     public void SetAarPanelOpen(bool isOpen)
     {
@@ -518,6 +519,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(CanSwitchAirRefueling));
         Raise(nameof(ShowBreakawayButton));
         Raise(nameof(AarTracks));
+        Raise(nameof(AarMarks));
         if (ShowAarPanel == _wasAarPanelShown) return;
         _wasAarPanelShown = ShowAarPanel;
         // The frequency list needs the same space, so it folds until the panel closes.
@@ -1779,7 +1781,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (NeedsAck) _ackNeededAt = Stopwatch.GetTimestamp();
     }
 
-    private void PlayAlert(AlertSound alert)
+    private void PlayAlert(AlertCall alert)
     {
         var now = DateTimeOffset.UtcNow;
         _alertSoundQueue.Offer(alert, now);
@@ -1799,7 +1801,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _ = Application.Current?.Dispatcher.BeginInvoke(() => PlayRefuelingSound(sound));
     }
 
-    private void PlayRefuelingSound(AlertSound sound)
+    private void PlayRefuelingSound(AlertCall sound)
     {
         if (Settings.RefuelingSounds) PlayAlert(sound);
     }

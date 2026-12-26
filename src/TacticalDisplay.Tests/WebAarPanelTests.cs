@@ -155,6 +155,25 @@ public sealed class WebAarPanelTests : IDisposable
     private static OwnshipState Own(double altitudeFt, double speedKt) =>
         new("own", 65, 26, altitudeFt, 10, speedKt, DateTimeOffset.UtcNow, MagneticVariationDeg: 12, GroundTrackDeg: 0);
 
+    [Theory]
+    [InlineData("Available", true)]
+    [InlineData("Busy", true)]
+    [InlineData("Unavailable", false)]
+    public void ReceiverCanQueueAtABusyTanker(string availability, bool isListed)
+    {
+        _link.HandleMessage(JsonSerializer.Serialize(new
+        {
+            protocolVersion = 1, type = "PEER_ENTER", participantId = "mmf52", callsign = "MMF52", aircraftType = "A332",
+            capabilities = new[] { "aar.tanker" }, operationalStates = new Dictionary<string, string> { ["tankerAvailability"] = availability }
+        }));
+        var aar = new AarViewModel(_client, _fuel, _link, new TacticalDisplaySettings(), () => null,
+            () => [.. _link.NearbyPeers.Select(peer => new TacticalLinkPeerDisplay(peer.ParticipantId, peer.Callsign, peer.AircraftType ?? "", "", ""))],
+            () => null, () => false, () => true, () => true, () => { }, CancellationToken.None);
+        aar.NotifyContextChanged();
+        Assert.Equal(isListed, WebAarPanel.Create(aar).Tankers.Count == 1);
+        aar.Dispose();
+    }
+
     [Fact]
     public void ReceiverHasATacanToItsTanker()
     {

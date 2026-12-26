@@ -82,6 +82,7 @@ public sealed record WebAarPanel
     public string TrackSpeed { get; init; } = "";
     public string TrackSideText { get; init; } = "";
     public IReadOnlyList<AarTrackLine> Tracks { get; init; } = [];
+    public IReadOnlyList<AarStationMark> Marks { get; init; } = [];
     public string Arrival { get; init; } = "";
     public IReadOnlyList<Item> Queue { get; init; } = [];
     public IReadOnlyList<Item> Tankers { get; init; } = [];
@@ -164,6 +165,7 @@ public sealed record WebAarPanel
         TrackSpeed = aar.TrackSpeedText,
         TrackSideText = aar.TrackSideText,
         Tracks = aar.Tracks,
+        Marks = aar.Marks,
         Arrival = aar.ArrivalText,
         Queue = [.. aar.AarPendingRequests.Select(request => new Item(request.RequestId, request.DisplayText, "", request.RangeText, request == aar.SelectedAarRequest))],
         Tankers = Peers(aar.AvailableAarTankers, aar.SelectedAarTanker),

@@ -44,6 +44,21 @@ public sealed class AarSeveralReceiversTests
         Assert.Equal(WebAarPanel.Changed, WebAarPanel.Execute(view.Aar, "step:STOP FUEL HORNET1"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheMapMarksEachReceiverWithItsHose(bool severalReceivers)
+    {
+        var fleet = await Fleet.CreateAsync(severalReceivers: severalReceivers);
+        await fleet.AcceptAsync("hornet1", 600);
+        if (severalReceivers) await fleet.AcceptAsync("hornet2", 600);
+        using var view = new PanelView(fleet, "tanker", own: new OwnshipState("own", 60, 25, 20000, 300, 280, DateTimeOffset.UtcNow));
+        Assert.Equal(severalReceivers ? ["L 210", "R 30"] : [], view.Panel.Marks.Select(mark => $"{mark.Letter} {mark.DirectionDeg:0}"));
+        Assert.All(view.Panel.Marks, mark => Assert.InRange(mark.At.LatitudeDeg, 59.9, 60.1));
+        using var receiver = new PanelView(fleet, "hornet1", own: new OwnshipState("own", 60, 25, 20000, 300, 280, DateTimeOffset.UtcNow));
+        Assert.Empty(receiver.Panel.Marks);
+    }
+
     [Fact]
     public async Task TheTankerCallsTheNextOneToAFreeHose()
     {
@@ -109,7 +124,7 @@ public sealed class AarSeveralReceiversTests
         private readonly AarClient _client;
         private readonly AarFuelTransferCoordinator _fuel;
 
-        public PanelView(Fleet fleet, string id, bool refresh = false)
+        public PanelView(Fleet fleet, string id, bool refresh = false, OwnshipState? own = null)
         {
             if (refresh) fleet.SendAsync(id, "GET_STATE", new { }).GetAwaiter().GetResult();
             const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -118,11 +133,12 @@ public sealed class AarSeveralReceiversTests
             _client = new AarClient(_link, CancellationToken.None);
             _fuel = new AarFuelTransferCoordinator(_client, () => null, () => 0, CancellationToken.None);
             foreach (var other in fleet.Position.Keys.Where(other => other != id))
-                _link.HandleMessage(JsonSerializer.Serialize(new { protocolVersion = 1, type = "PEER_ENTER", participantId = other, callsign = other.ToUpperInvariant(), aircraftType = "F18", capabilities = new[] { "aar.receiver" }, operationalStates = new Dictionary<string, string>() }));
+                _link.HandleMessage(JsonSerializer.Serialize(new { protocolVersion = 1, type = "PEER_ENTER", participantId = other, callsign = other.ToUpperInvariant(), aircraftType = "F18", capabilities = new[] { "aar.receiver" }, operationalStates = new Dictionary<string, string>(),
+                    telemetry = new { sequence = 1, sampleTimestampUtc = DateTimeOffset.UtcNow, latitudeDeg = 60, longitudeDeg = 25, altitudeFt = 19900, headingDeg = 300, groundTrackDeg = 300, speedKt = 280 } }));
             var sequence = 0;
             foreach (var (kind, operationId, revision, payload) in fleet.EventsFor(id))
                 _link.HandleMessage(JsonSerializer.Serialize(new { protocolVersion = 1, type = "MODULE_EVENT", module = "aar", moduleProtocolVersion = 1, transportSequence = ++sequence, kind, operationId, operationRevision = revision, payload }));
-            Aar = new AarViewModel(_client, _fuel, _link, new TacticalDisplaySettings(), () => null, () => [], () => null, () => id == "tanker", () => id != "tanker", () => true, () => { }, CancellationToken.None);
+            Aar = new AarViewModel(_client, _fuel, _link, new TacticalDisplaySettings(), () => null, () => [], () => own, () => id == "tanker", () => id != "tanker", () => true, () => { }, CancellationToken.None);
             Aar.NotifyContextChanged();
         }
 

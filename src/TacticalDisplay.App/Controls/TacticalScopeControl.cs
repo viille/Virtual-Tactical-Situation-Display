@@ -129,6 +129,18 @@ public sealed class TacticalScopeControl : FrameworkElement
         set => SetValue(TankerTracksProperty, value);
     }
 
+    public static readonly DependencyProperty StationMarksProperty = DependencyProperty.Register(
+        nameof(StationMarks),
+        typeof(IReadOnlyList<AarStationMark>),
+        typeof(TacticalScopeControl),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public IReadOnlyList<AarStationMark>? StationMarks
+    {
+        get => (IReadOnlyList<AarStationMark>?)GetValue(StationMarksProperty);
+        set => SetValue(StationMarksProperty, value);
+    }
+
     public static readonly DependencyProperty InterceptSelectionArmedProperty = DependencyProperty.Register(
         nameof(InterceptSelectionArmed),
         typeof(bool),
@@ -237,6 +249,7 @@ public sealed class TacticalScopeControl : FrameworkElement
             ownshipHeadingDeg, VisualTreeHelper.GetDpi(this).PixelsPerDip));
         DrawOptionalOverlay(() => DrawIntercept(dc, center, radius, ownshipHeadingDeg));
         DrawOwnship(dc, center, ownshipHeadingDeg);
+        DrawOptionalOverlay(() => DrawStationMarks(dc, center, radius, ownshipHeadingDeg));
         if (Picture.OutdatedText is { } outdated)
             DrawCenteredText(dc, outdated, center.X, center.Y + 44, Color.FromRgb(255, 120, 120), 15, FontWeights.Bold);
     }
@@ -1002,6 +1015,20 @@ public sealed class TacticalScopeControl : FrameworkElement
             dc.DrawRectangle(TrackLabelBack, null, new Rect(label.X - labelWidth / 2, label.Y - 17, labelWidth, 34));
             DrawCenteredText(dc, track.Title, label.X, label.Y - 8, TrackColor, 12, FontWeights.Bold);
             DrawCenteredText(dc, track.Detail, label.X, label.Y + 8, TrackColor, 12, FontWeights.Bold);
+        }
+    }
+
+    private void DrawStationMarks(DrawingContext dc, Point center, double radius, double ownshipHeadingDeg)
+    {
+        if (Settings is null || StationMarks is not { Count: > 0 } marks) return;
+        foreach (var mark in marks)
+        {
+            var at = ProjectGeographicPoint(mark.At.LatitudeDeg, mark.At.LongitudeDeg, center, radius, ownshipHeadingDeg, clampToRange: false);
+            if (!((at - center).Length <= radius)) continue;
+            var direction = (mark.DirectionDeg - (Settings.OrientationMode == ScopeOrientationMode.HeadingUp ? ownshipHeadingDeg : 0)) * Math.PI / 180;
+            at += new Vector(Math.Sin(direction), -Math.Cos(direction)) * 24;
+            dc.DrawRectangle(TrackLabelBack, TrackPen, new Rect(at.X - 8, at.Y - 8, 16, 16));
+            DrawCenteredText(dc, mark.Letter, at.X, at.Y, TrackColor, 12, FontWeights.Bold);
         }
     }
 

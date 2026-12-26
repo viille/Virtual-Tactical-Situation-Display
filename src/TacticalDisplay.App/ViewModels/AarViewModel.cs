@@ -463,7 +463,7 @@ public sealed partial class AarViewModel : ViewModelBase
             .Where(peer => _link.NearbyPeers.FirstOrDefault(candidate => candidate.ParticipantId == peer.ParticipantId) is { } actual && include(actual))
             .Select(peer => new AarPeerOption(peer.ParticipantId, peer.Callsign, peer.AircraftType)).ToArray();
         var tankers = Options(peer => peer.Capabilities.Contains("aar.tanker") &&
-            peer.OperationalStates.TryGetValue("tankerAvailability", out var state) && state == "Available");
+            peer.OperationalStates.TryGetValue("tankerAvailability", out var state) && (state is "Available" or "Busy")); // a busy one has a queue
         var receivers = Options(peer => peer.Capabilities.Contains("aar.receiver"));
         // A list control may clear its selection when it gets new items, so the selection is put back by identity.
         if (!tankers.SequenceEqual(_availableTankers))

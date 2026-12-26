@@ -8,7 +8,7 @@ namespace TacticalDisplay.App.Services;
 /// <summary>Plays the built-in alert clips. A computer without a working sound device only goes without the sound.</summary>
 public sealed class AlertSoundPlayer : IDisposable
 {
-    private static readonly ConcurrentDictionary<(AlertSound Alert, AlertSoundMode Mode), TimeSpan> Lengths = new();
+    private static readonly ConcurrentDictionary<(AlertCall Alert, AlertSoundMode Mode), TimeSpan> Lengths = new();
 
     private readonly object _lock = new();
     private WaveOutEvent? _output;
@@ -28,7 +28,7 @@ public sealed class AlertSoundPlayer : IDisposable
         }
     }
 
-    public void Play(AlertSound alert, AlertSoundMode mode, double volume, string device)
+    public void Play(AlertCall alert, AlertSoundMode mode, double volume, string device)
     {
         if (mode == AlertSoundMode.Off || volume <= 0) return;
         var request = Interlocked.Increment(ref _request);
@@ -55,7 +55,7 @@ public sealed class AlertSoundPlayer : IDisposable
             }
             catch (Exception ex)
             {
-                DataSourceDebugLog.Warn("Sound", $"Alert cannot be played | alert={alert} device={device} {ex.Message}");
+                DataSourceDebugLog.Warn("Sound", $"Alert cannot be played | alert={alert.Sound} device={device} {ex.Message}");
             }
         });
     }
@@ -79,15 +79,15 @@ public sealed class AlertSoundPlayer : IDisposable
 
     public void Dispose() => Stop();
 
-    public static TimeSpan GetLength(AlertSound alert, AlertSoundMode mode) => Lengths.GetOrAdd((alert, mode), static key =>
+    public static TimeSpan GetLength(AlertCall alert, AlertSoundMode mode) => Lengths.GetOrAdd((alert, mode), static key =>
     {
         var (sound, format) = CreateSound(key.Alert, key.Mode, 1);
         return TimeSpan.FromSeconds((double)sound.Length / format.AverageBytesPerSecond);
     });
 
-    internal static (byte[] Sound, WaveFormat Format) CreateSound(AlertSound alert, AlertSoundMode mode, double volume)
+    internal static (byte[] Sound, WaveFormat Format) CreateSound(AlertCall alert, AlertSoundMode mode, double volume)
     {
-        var (tone, voice) = alert switch
+        var (tone, voice) = alert.Sound switch
         {
             AlertSound.AdizAhead => ("tone-1", "adiz-ahead"),
             AlertSound.AdizTurnAway => ("tone-2", "adiz-turn-away"),
@@ -112,7 +112,10 @@ public sealed class AlertSoundPlayer : IDisposable
         };
         using var sound = new MemoryStream();
         WaveFormat? format = null;
-        foreach (var clip in mode == AlertSoundMode.ToneAndVoice ? new[] { tone, voice } : [tone])
+        string[] clips = mode != AlertSoundMode.ToneAndVoice ? [tone]
+            : alert.Station is "Left" or "Right" or "Boom" or "Center" ? [tone, alert.Station.ToLowerInvariant(), voice]
+            : [tone, voice];
+        foreach (var clip in clips)
         {
             using var stream = typeof(AlertSoundPlayer).Assembly.GetManifestResourceStream($"TacticalDisplay.App.Sounds.{clip}.wav")
                 ?? throw new InvalidOperationException($"The clip {clip} is missing");
