@@ -1,0 +1,181 @@
+using TacticalDisplay.App.Commands;
+using TacticalDisplay.App.ViewModels;
+
+namespace TacticalDisplay.App.Services;
+
+/// <summary>The refueling panel of the tablet: the same texts and actions as the desktop panel.</summary>
+public sealed record WebAarPanel
+{
+    public const string CommandPrefix = "aar:";
+
+    public bool IsTanker { get; init; }
+    public bool IsReceiver { get; init; }
+    public bool HasOperation { get; init; }
+    public string PartnerTitle { get; init; } = "";
+    public string PartnerDetail { get; init; } = "";
+    public string GiveLeft { get; init; } = "";
+    public string Light { get; init; } = "";
+    public bool IsFlashing { get; init; }
+    public string Title { get; init; } = "";
+    public string Detail { get; init; } = "";
+    public bool IsDry { get; init; }
+    public string Call { get; init; } = "";
+    public bool ShowStep { get; init; }
+    public string StepText { get; init; } = "";
+    public bool CanStep { get; init; }
+    public bool ShowFuel { get; init; }
+    public bool ShowPlan { get; init; }
+    public string MovedLabel { get; init; } = "";
+    public string Moved { get; init; } = "";
+    public string Rate { get; init; } = "";
+    public string ThirdLabel { get; init; } = "";
+    public string Third { get; init; } = "";
+    public double Progress { get; init; }
+    public string Unit { get; init; } = "KG";
+    public bool CanHold { get; init; }
+    public bool CanDisconnect { get; init; }
+    public bool CanBreakaway { get; init; }
+    public bool CanReconcile { get; init; }
+    public bool CanChangeMode { get; init; }
+    public string ModeText { get; init; } = "";
+    public bool HasNext { get; init; }
+    public bool ShowRequestForm { get; init; }
+    public bool ShowJoin { get; init; }
+    public string JoinText { get; init; } = "";
+    public string AvailabilityText { get; init; } = "";
+    public bool UseDry { get; init; }
+    public string RequestText { get; init; } = "";
+    public string RequestedAmount { get; init; } = "";
+    public string PlannedAmount { get; init; } = "";
+    public string Reserve { get; init; } = "";
+    public string Status { get; init; } = "";
+    public IReadOnlyList<Item> Queue { get; init; } = [];
+    public IReadOnlyList<Item> Tankers { get; init; } = [];
+    public IReadOnlyList<Item> Receivers { get; init; } = [];
+
+    public sealed record Item(string Id, string Name, string Detail, string Range, bool IsSelected);
+
+    public static WebAarPanel Create(AarViewModel aar) => new()
+    {
+        IsTanker = aar.ShowTankerSide,
+        IsReceiver = aar.IsAarReceiverCapable,
+        HasOperation = aar.HasShownOperation,
+        PartnerTitle = aar.PartnerTitle,
+        PartnerDetail = aar.PartnerDetail,
+        GiveLeft = aar.GiveLeftText,
+        Light = aar.SignalLight.ToString().ToLowerInvariant(),
+        IsFlashing = aar.IsSignalFlashing,
+        Title = aar.SignalTitle,
+        Detail = aar.SignalDetail,
+        IsDry = aar.IsDryOperation,
+        Call = aar.CallText,
+        ShowStep = aar.ShowPanelStep,
+        StepText = aar.PanelStepText,
+        CanStep = aar.PanelStepCommand.CanExecute(null),
+        ShowFuel = aar.ShowFuelFigures,
+        ShowPlan = aar.ShowTankerFuelPlan,
+        MovedLabel = aar.FuelMovedLabel,
+        Moved = aar.FuelMovedText,
+        Rate = aar.FuelRateText,
+        ThirdLabel = aar.FuelThirdLabel,
+        Third = aar.FuelThirdText,
+        Progress = aar.FuelProgress,
+        Unit = aar.AarFuelUnit,
+        CanHold = aar.HoldAarOperationCommand.CanExecute(null),
+        CanDisconnect = aar.DisconnectAarOperationCommand.CanExecute(null),
+        CanBreakaway = aar.BreakawayAarOperationCommand.CanExecute(null),
+        CanReconcile = aar.ReconcileAarOperationCommand.CanExecute(null),
+        CanChangeMode = aar.CanChangeOperationMode,
+        ModeText = aar.OperationModeButtonText,
+        HasNext = aar.HasAarCommittedNext,
+        ShowRequestForm = aar.ShowRequestForm,
+        ShowJoin = aar.CanToggleTankerMode && !aar.ShowTankerSide,
+        JoinText = aar.TankerButtonText,
+        AvailabilityText = aar.AarAvailabilityButtonText,
+        UseDry = aar.UseDryHookup,
+        RequestText = aar.RequestButtonText,
+        RequestedAmount = aar.AarRequestedAmountText,
+        PlannedAmount = aar.AarPlannedAmountText,
+        Reserve = aar.AarProtectedReserveKgText,
+        Status = aar.AarStatusText,
+        Queue = [.. aar.AarPendingRequests.Select(request => new Item(request.RequestId, request.DisplayText, "", "", request == aar.SelectedAarRequest))],
+        Tankers = Peers(aar.AvailableAarTankers, aar.SelectedAarTanker),
+        Receivers = Peers(aar.AvailableAarReceivers, aar.SelectedAarReceiver)
+    };
+
+    private static Item[] Peers(IReadOnlyList<AarPeerOption> options, AarPeerOption? selected) =>
+        [.. options.Select(option => new Item(option.ParticipantId, option.Callsign, option.AircraftType, option.RangeText, option.ParticipantId == selected?.ParticipantId))];
+
+    /// <summary>
+    /// Runs "action:value" and returns an error text, or null. The tablet is up to half a second behind, so the value is what the
+    /// button said or the request it was for: a tap on something that has changed since then must not do something else.
+    /// </summary>
+    public static string? Execute(AarViewModel aar, string command)
+    {
+        var separator = command.IndexOf(':');
+        var action = separator < 0 ? command : command[..separator];
+        var value = separator < 0 ? string.Empty : command[(separator + 1)..].Trim();
+        switch (action)
+        {
+            case "breakaway": return Run(aar.BreakawayAarOperationCommand);
+            case "hold": return Run(aar.HoldAarOperationCommand);
+            case "disconnect": return Run(aar.DisconnectAarOperationCommand);
+            case "reconcile": return Run(aar.ReconcileAarOperationCommand);
+            case "step": return RunIfSame(aar.PanelStepText, value, aar.PanelStepCommand);
+            case "operation-mode": return aar.CanChangeOperationMode ? RunIfSame(aar.OperationModeButtonText, value, aar.ToggleAarTransferModeCommand) : NotPossible;
+            case "join": return RunIfSame(aar.TankerButtonText, value, aar.ToggleTankerAvailabilityCommand);
+            case "availability": return RunIfSame(aar.AarAvailabilityButtonText, value, aar.ToggleAarAvailabilityCommand);
+            case "request": return RunIfSame(aar.RequestButtonText, value, aar.RequestAarCommand);
+            case "request-full": return aar.UseDryHookup ? Changed : Run(aar.RequestFullAarCommand);
+            case "return-next": return Run(aar.ReturnAarCommittedToPendingCommand);
+            case "set-plan": return Run(aar.SetAarPlannedOnloadCommand);
+            case "set-reserve": return Run(aar.SetAarProtectedReserveCommand);
+            case "mode": aar.UseDryHookup = value == "dry"; return null;
+            case "unit": aar.AarFuelUnit = value; return null;
+            case "requested": aar.AarRequestedAmountText = Amount(value); return null;
+            case "planned": aar.AarPlannedAmountText = Amount(value); return null;
+            case "reserve": aar.AarProtectedReserveKgText = Amount(value); return null;
+            case "select-tanker": return Select(aar.AvailableAarTankers, value, option => aar.SelectedAarTanker = option);
+            case "select-receiver": return Select(aar.AvailableAarReceivers, value, option => aar.SelectedAarReceiver = option);
+            case "add-receiver": return Select(aar.AvailableAarReceivers, value, option => aar.SelectedAarReceiver = option) ?? Run(aar.AddAarReceiverCommand);
+            case "select-request": return ForRequest(aar, value, null);
+            case "accept": return ForRequest(aar, value, aar.AcceptAarRequestCommand);
+            case "reject": return ForRequest(aar, value, aar.RejectAarRequestCommand);
+            case "remove": return ForRequest(aar, value, aar.RemoveAarQueueEntryCommand);
+            case "up": return ForRequest(aar, value, aar.MoveAarQueueEntryUpCommand);
+            case "down": return ForRequest(aar, value, aar.MoveAarQueueEntryDownCommand);
+            case "top": return ForRequest(aar, value, aar.MoveAarQueueEntryTopCommand);
+            case "bottom": return ForRequest(aar, value, aar.MoveAarQueueEntryBottomCommand);
+            default: return "Unknown refueling command";
+        }
+    }
+
+    internal const string Changed = "The refueling changed. Check the panel and try again.";
+    internal const string NotPossible = "Not possible now";
+
+    // A tablet with Finnish settings types a decimal comma.
+    private static string Amount(string value) => (value.Length > 12 ? value[..12] : value).Replace(',', '.');
+
+    internal static string? RunIfSame(string shown, string tapped, RelayCommand command) => shown == tapped ? Run(command) : Changed;
+
+    private static string? Run(RelayCommand command)
+    {
+        if (!command.CanExecute(null)) return NotPossible;
+        command.Execute(null);
+        return null;
+    }
+
+    private static string? Select(IReadOnlyList<AarPeerOption> options, string id, Action<AarPeerOption> select)
+    {
+        if (options.FirstOrDefault(option => option.ParticipantId == id) is not { } option) return "Choose an aircraft from the list first";
+        select(option);
+        return null;
+    }
+
+    private static string? ForRequest(AarViewModel aar, string id, RelayCommand? command)
+    {
+        if (aar.AarPendingRequests.FirstOrDefault(request => request.RequestId == id) is not { } request) return "The request is no longer in the queue";
+        aar.SelectedAarRequest = request;
+        return command is null ? null : Run(command);
+    }
+}

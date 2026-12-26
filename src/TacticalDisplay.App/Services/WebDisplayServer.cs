@@ -477,6 +477,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
     }
 
     /// <summary>One or two pixels on a tablet.</summary>
+    private WebAarPanel? BuildAarPanel() => _viewModel.CanShowAarPanel ? WebAarPanel.Create(_viewModel.Aar) : null;
+
     private const double TrailStepInRanges = 1.0 / 300;
 
     private (WebSnapshot Snapshot, AirspaceRequest Airspaces, string? ImagePath) BuildSnapshot()
@@ -522,7 +524,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 kneepad,
                 null,
                 null,
-                []), airspaceRequest, imagePath);
+                [])
+            {
+                Aar = BuildAarPanel()
+            }, airspaceRequest, imagePath);
         }
 
         var ownship = picture.Ownship;
@@ -594,6 +599,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                     GeoMath.InitialBearingDeg(ownship.LatitudeDeg, ownship.LongitudeDeg, bullLat, bullLon))
                 : null)
         {
+            Aar = BuildAarPanel(),
             DemoBanner = _viewModel.IsDemo ? _viewModel.DemoBannerText : "",
             HasAdizClearance = _viewModel.HasAdizClearance,
             AlertText = _viewModel.AlertText,
@@ -840,6 +846,13 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 _viewModel.SetKneepadUrlPageCommand.Execute(null);
                 break;
             default:
+                if (normalized.StartsWith(WebAarPanel.CommandPrefix, StringComparison.Ordinal))
+                {
+                    // Ids and button texts keep their case.
+                    var error = WebAarPanel.Execute(_viewModel.Aar, command.Trim()[WebAarPanel.CommandPrefix.Length..]);
+                    return new CommandResult(error is null, error);
+                }
+
                 if (normalized.StartsWith("bullseye-set:", StringComparison.Ordinal))
                 {
                     var parts = command["bullseye-set:".Length..].Split(',', 2, StringSplitOptions.TrimEntries);
@@ -944,6 +957,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         WebBullseye? Bullseye = null,
         string AirspacesVersion = "")
     {
+        public WebAarPanel? Aar { get; init; }
         public string DemoBanner { get; init; } = "";
         public bool HasAdizClearance { get; init; }
         public string AlertText { get; init; } = "";
@@ -1200,12 +1214,18 @@ public sealed class WebDisplayServer : IAsyncDisposable
       touch-action: none;
       background: transparent;
     }
-    .atc-panel {
+    .side-panels {
       grid-column: 4;
-      grid-row: 2;
-      align-self: start;
+      grid-row: 2 / -1;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-height: 0;
+    }
+    .atc-panel {
+      flex: 0 1 auto;
       margin-left: 8px;
-      max-height: 100%;
+      min-height: 34px;
       overflow-y: auto;
       border: 1px solid #4c7da8;
       background: #071015;
@@ -1222,6 +1242,58 @@ public sealed class WebDisplayServer : IAsyncDisposable
       cursor: pointer;
     }
     #atcList { width: 190px; padding: 4px 8px 8px; }
+    .has-aar #atcList { width: auto; }
+    .has-aar .atc-panel { max-height: 45%; }
+    .aar-panel {
+      flex: 1 1 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 268px;
+      min-height: 0;
+      margin-left: 8px;
+      padding: 8px;
+      border: 1px solid #355a56;
+      background: #071015;
+      font-size: 13px;
+    }
+    .aar-panel [hidden], .aar-panel[hidden] { display: none !important; }
+    .aar-panel button { width: auto; min-width: 0; height: 40px; min-height: 40px; margin: 0; padding: 0 10px; font-size: 13px; }
+    .aar-panel button:disabled { border-color: #2c3b44; background: #121d23; color: #6f828b; }
+    .aar-panel .muted { font-size: 11px; }
+    .aar-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .aar-row > button { flex: 1 1 auto; }
+    .aar-between { display: flex; justify-content: space-between; gap: 8px; }
+    .aar-title { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+    .aar-signal { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid #3d5360; background: #0b171d; }
+    .aar-lamp { width: 20px; height: 20px; margin: 4px 0; border-radius: 50%; opacity: 0.18; }
+    .aar-lamp.on { opacity: 1; }
+    .aar-lamp.on.flash { animation: aar-flash 0.8s steps(1) infinite; }
+    @keyframes aar-flash { 50% { opacity: 0.18; } }
+    .aar-dry { color: #f0c060; font-weight: 700; }
+    .aar-call { color: #83f2d0; }
+    .aar-panel .aar-main { flex: none; height: 50px; border-color: #83f2d0; background: #2f6b62; font-size: 17px; font-weight: 700; }
+    .aar-panel .aar-breakaway { flex: none; height: 58px; font-size: 21px; font-weight: 700; }
+    .aar-breakaway:not(:disabled) { border-color: #ff8a8a; background: #c42b2b; color: #fff; }
+    .aar-scroll { flex: 1 1 0; display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; }
+    .aar-scroll > * { flex: none; }
+    .aar-scroll > div:not(.aar-row):not(.aar-figures):not(.aar-bar):not(.aar-list), .aar-scroll details > div, .aar-group { display: flex; flex-direction: column; gap: 6px; }
+    .aar-figures { display: grid; grid-template-columns: repeat(3, 1fr); }
+    .aar-figures b { display: block; font-size: 20px; }
+    .aar-bar { height: 8px; background: #283843; }
+    .aar-bar div { height: 100%; background: #3ccb7f; }
+    .aar-list { border: 1px solid #3d5360; background: #0b171d; min-height: 26px; }
+    .aar-panel .aar-list button { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; border-color: transparent; background: none; text-align: left; font-weight: 400; }
+    .aar-panel .aar-list button.active { border-color: #83f2d0; background: #283843; color: inherit; }
+    .aar-choice { display: flex; }
+    .aar-choice button { flex: 1; }
+    .aar-panel .aar-choice button.active { border-color: #83f2d0; background: #2f6b62; color: #fff; }
+    .aar-amount { display: flex; gap: 6px; }
+    .aar-amount input { flex: 1 1 0; width: 0; min-width: 0; height: 40px; padding: 0 8px; border: 1px solid #617480; border-radius: 0; background: #0b171d; color: #d9f2ec; font: 16px Consolas, monospace; }
+    .aar-panel details summary { padding: 10px 0; color: #83f2d0; cursor: pointer; }
+    .aar-lost { padding: 6px; background: #a01414; color: #fff; font-weight: 700; text-align: center; }
+    #aarBreakBtn { border-color: #ff8a8a; background: #c42b2b; color: #fff; }
+    #aarBreakBtn[hidden], #aarBtn[hidden], #aarBtn[hidden] + .side-tick, #aarBreakBtn[hidden] + .side-tick { display: none; }
     .atc-unicom, .atc-row span:last-child { color: #d9f2ec; font-weight: 600; }
     .atc-note { color: #8ea5ad; }
     .atc-title { margin-top: 6px; color: #78beff; font-weight: 700; }
@@ -1423,8 +1495,17 @@ public sealed class WebDisplayServer : IAsyncDisposable
         grid-template-rows: 48px minmax(0, 1fr) 72px auto;
         padding: 8px;
       }
-      .atc-panel { grid-column: 1 / -1; grid-row: 4; margin: 4px 0 0; max-height: 26vh; }
+      .side-panels { grid-column: 1 / -1; grid-row: 4; max-height: 26vh; }
+      .side-panels.has-aar { height: 50vh; max-height: none; }
+      .aar-open .left-controls > button, .aar-open .right-controls > button, .aar-open .rocker { height: 30px; min-height: 30px; margin: 1px 2px; }
+      .aar-open .rocker span { top: 1px; }
+      .aar-open .rocker::after { height: 10px; bottom: 3px; }
+      .aar-open .rocker button { padding-top: 10px; }
+      .aar-open .side-tick { margin: 1px auto; }
+      .aar-lamps { display: flex; gap: 6px; }
+      .atc-panel { margin: 4px 0 0; }
       #atcList { width: auto; }
+      .aar-panel { width: auto; margin: 4px 0 0; }
       button {
         min-width: 42px;
         height: 38px;
@@ -1494,8 +1575,94 @@ public sealed class WebDisplayServer : IAsyncDisposable
       <div class="side-tick"></div>
       <button type="button" data-command="bullseye" id="bullseyeBtn">BE</button>
       <div class="side-tick"></div>
+      <button type="button" id="aarBtn" hidden>AAR</button>
+      <div class="side-tick"></div>
+      <button type="button" id="aarBreakBtn" data-aar="breakaway" hidden>BREAK<br>AWAY</button>
+      <div class="side-tick"></div>
     </div>
-    <details id="atcPanel" class="atc-panel" open hidden><summary>ATC</summary><div id="atcList"></div></details>
+    <div id="sidePanels" class="side-panels">
+      <details id="atcPanel" class="atc-panel" open hidden><summary>ATC</summary><div id="atcList"></div></details>
+      <section id="aarPanel" class="aar-panel" aria-label="Refueling" hidden>
+        <div class="aar-lost" id="aarLost" role="alert" hidden>NO CONNECTION TO VTSD<br>Use the computer</div>
+        <div class="aar-between" data-show="isTanker"><span class="muted">GIVE LEFT</span><b data-text="giveLeft"></b></div>
+        <div data-show="partnerTitle"><div class="aar-title" data-text="partnerTitle"></div><div class="muted" data-text="partnerDetail"></div></div>
+        <div class="aar-signal">
+          <div class="aar-lamps">
+            <div class="aar-lamp" data-light="red" style="background:#ff4a4a"></div>
+            <div class="aar-lamp" data-light="amber" style="background:#f5a623"></div>
+            <div class="aar-lamp" data-light="green" style="background:#3ccb7f"></div>
+          </div>
+          <div aria-live="polite">
+            <div class="aar-title" data-text="title"></div>
+            <div class="muted" data-text="detail"></div>
+            <div class="aar-dry" data-show="isDry">DRY-HOOKUP - NO FUEL</div>
+          </div>
+        </div>
+        <div data-show="call"><span class="muted">SAY</span> <span class="aar-call" data-text="call"></span></div>
+        <button type="button" class="aar-main" data-aar="step" data-show="showStep" data-enable="canStep" data-text="stepText"></button>
+        <div class="aar-scroll">
+          <div class="aar-figures" data-show="showFuel">
+            <div><span class="muted" data-text="movedLabel"></span><b data-text="moved"></b><span class="muted" data-text="unit"></span></div>
+            <div><span class="muted">RATE</span><b data-text="rate"></b><span class="muted" data-text="unit"></span><span class="muted">/MIN</span></div>
+            <div><span class="muted" data-text="thirdLabel"></span><b data-text="third"></b><span class="muted" data-text="unit"></span></div>
+          </div>
+          <div class="aar-bar" data-show="showPlan"><div id="aarProgress"></div></div>
+          <div data-show="isTanker">
+            <div class="aar-row" data-show="hasOperation">
+              <button type="button" data-aar="hold" data-enable="canHold">HOLD</button>
+              <button type="button" data-aar="disconnect" data-enable="canDisconnect">DISCONNECT</button>
+              <button type="button" data-aar="operation-mode" data-show="canChangeMode" data-text="modeText"></button>
+            </div>
+            <span class="muted">QUEUE</span>
+            <div class="aar-list" data-list="queue" data-aar-select="select-request"></div>
+            <div class="aar-row">
+              <button type="button" data-aar="accept" data-item="queue">ACCEPT</button>
+              <button type="button" data-aar="reject" data-item="queue">REJECT</button>
+              <button type="button" data-aar="return-next" data-show="hasNext">NEXT BACK TO QUEUE</button>
+            </div>
+            <details>
+              <summary>MORE</summary>
+              <div>
+                <button type="button" data-aar="availability" data-text="availabilityText"></button>
+                <span class="muted">Accept and add with</span>
+                <div class="aar-choice"><button type="button" data-aar="mode:fuel">FUEL</button><button type="button" data-aar="mode:dry">DRY-HOOKUP</button></div>
+                <span class="muted">Receivers nearby</span>
+                <div class="aar-list" data-list="receivers" data-aar-select="select-receiver"></div>
+                <button type="button" data-aar="add-receiver" data-item="receivers">ADD TO QUEUE</button>
+                <span class="muted">Planned fuel; leave blank for the safe maximum</span>
+                <div class="aar-amount"><input data-amount="planned" data-value="plannedAmount" inputmode="decimal" autocomplete="off" aria-label="Planned fuel"><button type="button" data-aar="unit:KG">KG</button><button type="button" data-aar="unit:LB">LB</button></div>
+                <button type="button" data-aar="set-plan" data-show="showPlan">SET PLAN</button>
+                <span class="muted">Protected reserve</span>
+                <div class="aar-amount"><input data-amount="reserve" data-value="reserve" inputmode="decimal" autocomplete="off" aria-label="Protected reserve"><button type="button" data-aar="set-reserve">SET</button></div>
+                <span class="muted">Selected request in the queue</span>
+                <div class="aar-row">
+                  <button type="button" data-aar="up" data-item="queue">UP</button>
+                  <button type="button" data-aar="down" data-item="queue">DOWN</button>
+                  <button type="button" data-aar="top" data-item="queue">TOP</button>
+                  <button type="button" data-aar="bottom" data-item="queue">BOTTOM</button>
+                  <button type="button" data-aar="remove" data-item="queue">REMOVE</button>
+                </div>
+                <button type="button" data-aar="join" data-text="joinText"></button>
+              </div>
+            </details>
+          </div>
+          <button type="button" data-aar="reconcile" data-show="canReconcile">RECONCILE</button>
+          <div data-show="showRequestForm">
+            <div class="aar-group" data-show="isReceiver">
+              <span class="muted">AVAILABLE TANKERS</span>
+              <div class="aar-list" data-list="tankers" data-aar-select="select-tanker"></div>
+              <div class="aar-choice"><button type="button" data-aar="mode:fuel">FUEL</button><button type="button" data-aar="mode:dry">DRY-HOOKUP</button></div>
+              <div class="aar-amount" data-hide="useDry"><input data-amount="requested" data-value="requestedAmount" inputmode="decimal" autocomplete="off" aria-label="Amount"><button type="button" data-aar="unit:KG">KG</button><button type="button" data-aar="unit:LB">LB</button></div>
+              <button type="button" class="aar-main" data-aar="request" data-text="requestText"></button>
+              <button type="button" data-aar="request-full" data-hide="useDry">FILL THE TANKS (FULL)</button>
+            </div>
+          </div>
+          <button type="button" data-aar="join" data-show="showJoin" data-text="joinText"></button>
+        </div>
+        <div class="muted" id="aarStatus"></div>
+        <button type="button" class="aar-breakaway" data-aar="breakaway" data-enable="canBreakaway">BREAKAWAY</button>
+      </section>
+    </div>
     <div class="display-surface">
       <div id="map"></div>
       <canvas id="scope"></canvas>
@@ -1705,6 +1872,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       fields.adizWarning.classList.toggle('urgent', !!snapshot.isAlertUrgent);
       setToggle(fields.atcBtn, snapshot.showAtcSectors, 'ATC');
       updateAtcList();
+      updateAar();
       setToggle(fields.kneepadBtn, snapshot.kneepad?.show, 'KNEE');
       updateKneepad();
       updateMap();
@@ -1953,7 +2121,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       fullscreenBtn.setAttribute('aria-label', fullscreenBtn.title);
     }
 
-    async function sendCommand(command) {
+    async function sendCommand(command, showError = showNotice) {
       try {
         const response = await fetch('/api/command', {
           method: 'POST',
@@ -1963,17 +2131,19 @@ public sealed class WebDisplayServer : IAsyncDisposable
         if (response.status === 401 || response.status === 403) {
           // VTSD has a new code or token since this page was loaded.
           location.reload();
-          return;
+          return false;
         }
         if (!response.ok) {
           const body = await response.json().catch(() => null);
-          showNotice(body?.error || 'Command failed');
-          return;
+          showError(body?.error || 'Command failed');
+          return false;
         }
         notice.until = 0;
         await poll();
+        return true;
       } catch (error) {
-        showNotice('Command failed');
+        showError('Command failed');
+        return false;
       }
     }
 
@@ -2318,6 +2488,152 @@ public sealed class WebDisplayServer : IAsyncDisposable
       for (const group of snapshot.atcList || []) {
         row('atc-title', group.title);
         for (const position of group.positions) row('atc-row', position.callsign, position.frequency);
+      }
+    }
+
+    // The refueling panel. The tablet opens and closes its own, so that it can be a second screen for the computer.
+    const aarPanel = document.getElementById('aarPanel');
+    const aarBtn = document.getElementById('aarBtn');
+    const aarBreakBtn = document.getElementById('aarBreakBtn');
+    const aarInputs = [...aarPanel.querySelectorAll('[data-amount]')];
+    let aarOpen = false;
+    let aarWasTanker = false;
+    let aarWasRefueling = false;
+    let aarAtcWasOpen = null;
+    let aarQueue = Promise.resolve();
+    let aarStepBusy = false;
+    // A tapped row counts at once, so that ACCEPT right after it is for that row and not for the one before.
+    const aarPicks = {};
+    let aarNotice = { text: '', until: 0 };
+
+    function updateAar() {
+      const aar = snapshot?.aar;
+      const isTanker = !!aar?.isTanker;
+      const isRefueling = !!aar?.hasOperation;
+      if ((isTanker && !aarWasTanker) || (isRefueling && !aarWasRefueling)) aarOpen = true;
+      else if (!isTanker && aarWasTanker && !isRefueling) aarOpen = false;
+      aarWasTanker = isTanker;
+      aarWasRefueling = isRefueling;
+      showAar();
+      if (!aar) return;
+
+      const has = value => Array.isArray(value) ? value.length > 0 : !!value;
+      for (const element of aarPanel.querySelectorAll('[data-text]')) {
+        const text = aar[element.dataset.text] || '';
+        if (element.textContent !== text) element.textContent = text;
+      }
+      for (const element of aarPanel.querySelectorAll('[data-show]')) element.hidden = !has(aar[element.dataset.show]);
+      for (const element of aarPanel.querySelectorAll('[data-hide]')) element.hidden = has(aar[element.dataset.hide]);
+      for (const button of aarPanel.querySelectorAll('[data-enable]')) button.disabled = !aar[button.dataset.enable];
+      for (const lamp of aarPanel.querySelectorAll('[data-light]')) {
+        lamp.classList.toggle('on', lamp.dataset.light === aar.light);
+        lamp.classList.toggle('flash', !!aar.isFlashing);
+      }
+      for (const button of aarPanel.querySelectorAll('.aar-choice button')) button.classList.toggle('active', (button.dataset.aar === 'mode:dry') === !!aar.useDry);
+      for (const button of aarPanel.querySelectorAll('[data-aar^="unit:"]')) button.classList.toggle('active', button.dataset.aar === `unit:${aar.unit}`);
+      for (const list of aarPanel.querySelectorAll('[data-list]')) updateAarList(list, aar[list.dataset.list] || []);
+      for (const button of aarPanel.querySelectorAll('[data-item]')) button.disabled = !selectedAarItem(button.dataset.item);
+      // What is being typed stays until it has been sent.
+      for (const input of aarInputs) if (!input.dataset.typed && input.value !== (aar[input.dataset.value] || '')) input.value = aar[input.dataset.value] || '';
+      document.getElementById('aarProgress').style.width = `${Math.round((aar.progress || 0) * 100)}%`;
+      document.getElementById('aarStatus').textContent = Date.now() < aarNotice.until ? aarNotice.text : aar.status || '';
+    }
+
+    function showAar() {
+      const aar = snapshot?.aar;
+      const isShown = aarOpen && !!aar;
+      const atcPanel = document.getElementById('atcPanel');
+      if (isShown && aarAtcWasOpen === null) {
+        // The frequency list needs the same space, so it folds until the panel closes.
+        aarAtcWasOpen = atcPanel.open;
+        atcPanel.open = false;
+      } else if (!isShown && aarAtcWasOpen !== null) {
+        atcPanel.open = aarAtcWasOpen;
+        aarAtcWasOpen = null;
+      }
+      aarPanel.hidden = !isShown;
+      document.getElementById('sidePanels').classList.toggle('has-aar', isShown);
+      document.body.classList.toggle('aar-open', isShown);
+      aarBtn.hidden = !aar;
+      aarBtn.classList.toggle('active', isShown);
+      aarBreakBtn.hidden = isShown || !aar?.canBreakaway;
+      updateAarConnection();
+    }
+
+    // An old picture of a refueling must not look like the present one.
+    function updateAarConnection() {
+      document.getElementById('aarLost').hidden = !snapshot?.outdated && Date.now() - lastOkAt <= 2500;
+    }
+
+    function selectedAarItem(name) {
+      const items = snapshot?.aar?.[name] || [];
+      const selected = items.find(item => item.isSelected)?.id;
+      const pick = aarPicks[name];
+      if (!pick) return selected;
+      if (pick.id !== selected && Date.now() < pick.until && items.some(item => item.id === pick.id)) return pick.id;
+      delete aarPicks[name];
+      return selected;
+    }
+
+    // The rows are kept while they show the same aircraft, so that a tap is never lost to a refresh.
+    function updateAarList(list, items) {
+      const selected = selectedAarItem(list.dataset.list);
+      while (list.children.length > items.length) list.lastChild.remove();
+      items.forEach((item, index) => {
+        let row = list.children[index];
+        if (!row) {
+          row = list.appendChild(document.createElement('button'));
+          row.type = 'button';
+          row.append(document.createElement('span'), document.createElement('span'));
+          row.addEventListener('click', () => {
+            aarPicks[list.dataset.list] = { id: row.dataset.id, until: Date.now() + 3000 };
+            updateAar();
+            sendAar(`${list.dataset.aarSelect}:${row.dataset.id}`);
+          });
+        }
+        row.dataset.id = item.id;
+        row.classList.toggle('active', item.id === selected);
+        const name = item.detail ? `${item.name} ${item.detail}` : item.name;
+        if (row.firstChild.textContent !== name) row.firstChild.textContent = name;
+        if (row.lastChild.textContent !== item.range) row.lastChild.textContent = item.range;
+      });
+    }
+
+    function sendAar(command) {
+      const send = async () => {
+        // An amount that was typed goes first. If it does not arrive, the command must not use the old one.
+        for (const input of aarInputs.filter(input => input.dataset.typed)) {
+          const text = input.value;
+          if (!await sendCommand(`aar:${input.dataset.amount}:${text}`, showAarNotice)) return;
+          if (input.value === text) delete input.dataset.typed;
+        }
+        await sendCommand(`aar:${command}`, showAarNotice);
+      };
+      aarQueue = aarQueue.then(send, send);
+      return aarQueue;
+    }
+
+    function showAarNotice(text) {
+      aarNotice = { text, until: Date.now() + 5000 };
+      document.getElementById('aarStatus').textContent = text;
+    }
+
+    async function tapAar(button) {
+      const action = button.dataset.aar;
+      if (action === 'breakaway') {
+        // Never waits for anything else.
+        sendCommand('aar:breakaway', showAarNotice);
+        return;
+      }
+      if (button.dataset.item) return sendAar(`${action}:${selectedAarItem(button.dataset.item) || ''}`);
+      if (action !== 'step') return sendAar(button.dataset.text ? `${action}:${button.textContent}` : action);
+      // A double tap must not give the next clearance too.
+      if (aarStepBusy) return;
+      aarStepBusy = true;
+      try {
+        await sendAar(`step:${button.textContent}`);
+      } finally {
+        aarStepBusy = false;
       }
     }
 
@@ -2910,9 +3226,16 @@ public sealed class WebDisplayServer : IAsyncDisposable
     for (const button of document.querySelectorAll('[data-command]')) {
       button.addEventListener('click', () => handleButtonCommand(button.dataset.command));
     }
+    for (const button of document.querySelectorAll('[data-aar]')) button.addEventListener('click', () => tapAar(button));
+    for (const input of aarInputs) {
+      input.addEventListener('input', () => input.dataset.typed = '1');
+      input.addEventListener('keydown', event => { if (event.key === 'Enter') input.blur(); });
+    }
+    aarBtn.addEventListener('click', () => { aarOpen = aarPanel.hidden; showAar(); });
     setInterval(poll, 500);
     setInterval(() => {
       if (lastOkAt && Date.now() - lastOkAt > 2500) fields.message.textContent = 'Connection stale';
+      updateAarConnection();
     }, 1000);
     initMap();
     updateFullscreenButton();

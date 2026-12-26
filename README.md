@@ -164,7 +164,7 @@ In planned order:
 - [ ] smoother refueling for both crews: `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling
 - [x] refueling panel beside the radar for the tanker: the receiver's distance and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAKAWAY` always in the same place
 - [x] refueling panel for the receiver: signal lights, received fuel, rate, and space left, and a request form with fuel or dry-hookup; both panels show the radio call for each phase
-- [ ] the same refueling panels on the tablet
+- [x] the same refueling panels on the tablet, which open and close separately from the computer
 - [ ] receiver guidance on the scope and tablet: lateral and vertical offset from the contact position
 - [ ] rendezvous help for both, with an air-to-air TACAN: heading and time to the selected tanker, and for the tanker the distance and arrival time of each receiver
 - [ ] tanker track on the map, shared with the receivers, with altitude, speed, and time to the next turn

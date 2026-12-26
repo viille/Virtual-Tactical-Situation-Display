@@ -22,6 +22,7 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - The map and compass rose turn smoothly together in slow and fast turns. The memory of the WebView2 processes stays level during a long flight.
 - A briefing PDF opens in the kneepad on the desktop and the tablet: sharp when enlarged, turned with the buttons and the hotkeys, and open at the same page after a restart. A missing file and one with a password give a clear message.
 - The map and a kneepad web page return after their WebView2 browser processes are ended.
+- The refueling panel on the tablet shows the same as the computer for the tanker and the receiver. A clearance, an accepted request, and `BREAKAWAY` from the tablet reach the other crew, and a double tap gives only one clearance. Without Wi-Fi it says `NO CONNECTION TO VTSD`.
 - A tablet pairs with the code and keeps working after VTSD restarts.
 - `ATC` colors open sectors and airports. Its list is beside the map, never on it, and scrolls and folds; the map gets narrower and wider with it.
 - The ADIZ is red at full strength at once after the start, also without a network, with `LARA` off, with any `MAP` choice, and with the lowest area opacity.
