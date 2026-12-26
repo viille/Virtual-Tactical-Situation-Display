@@ -397,6 +397,8 @@ public sealed class TacticalLinkHub
                         if (name != "tankerAvailability" || !AllowedTankerStates.Contains(value)) return;
                         peer.SetTankerAvailability(value);
                         peer.PublishedTankerAvailability = value;
+                        // The tanker itself is not among its nearby aircraft, so it learns its new state only from this.
+                        peer.TrySend(new { type = "CAPABILITY_UPDATED", capabilities = peer.Capabilities, operationalStates = peer.OperationalStates });
                         ScheduleInterestRefresh();
                     },
                     ToAarSnapshot(peer),
