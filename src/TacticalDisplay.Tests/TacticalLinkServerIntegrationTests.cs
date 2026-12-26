@@ -343,7 +343,7 @@ public sealed class TacticalLinkServerIntegrationTests(ITestOutputHelper output)
             return (message.RootElement.GetProperty("participantId").GetString(), message.RootElement.GetProperty("connectionGeneration").GetInt64());
         }
 
-        var greetings = (await Task.WhenAll(ReadGreetingAsync(first), ReadGreetingAsync(second))).OfType<(string? Id, long Generation)>().OrderBy(greeting => greeting.Generation).ToArray();
+        var greetings = (await Task.WhenAll(ReadGreetingAsync(first), ReadGreetingAsync(second))).Where(greeting => greeting is not null).Select(greeting => greeting!.Value).OrderBy(greeting => greeting.Generation).ToArray();
         Assert.Equal(2, greetings[^1].Generation);
         if (greetings.Length == 2) Assert.Equal((greetings[1].Id, 1), greetings[0]);
         Assert.Single(hub.GetConnectedParticipantIds());
