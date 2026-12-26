@@ -207,6 +207,7 @@ In planned order:
 - [x] a sound and a voice for the ADIZ and border warnings, with an acknowledge (ACK) hotkey and a Sound tab in the settings
 - [x] calls for active TSA and TRA areas: before you fly into one, before you leave it at the side or the altitude limit, and before its reservation ends
 - [x] open a briefing PDF in the kneepad, on the desktop and the tablet
+- [x] smooth fuel flow in MSFS that continues by itself after a short interruption, for more aircraft, with MSFS AAR Bridge 1.2.0
 - [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway; until then it is marked as experimental
 - [ ] smoother refueling for both crews: `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling
 - [x] refueling panel beside the radar for the tanker: the receiver's distance and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAKAWAY` always in the same place

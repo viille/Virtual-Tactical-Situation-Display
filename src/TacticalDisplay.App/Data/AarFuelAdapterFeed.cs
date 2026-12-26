@@ -9,6 +9,7 @@ public sealed class AarFuelAdapterFeed : ITrafficDataFeed, IAarPoseSource, IAarF
     private readonly IAarFuelAdapter _adapter;
     private CancellationTokenSource _bridgeMonitorCts = new();
     private Task? _bridgeMonitorTask;
+    private volatile bool _aircraftChanged;
 
     public AarFuelAdapterFeed(ITrafficDataFeed inner, IAarFuelAdapter adapter)
     {
@@ -19,6 +20,7 @@ public sealed class AarFuelAdapterFeed : ITrafficDataFeed, IAarPoseSource, IAarF
         _adapter.FuelSampled += OnFuelSampled;
         if (_adapter is MsfsAarFuelAdapter msfsAdapter) msfsAdapter.RuntimeStateChanged += OnBridgeRuntimeStateChanged;
         if (_inner is IAarPoseSource poseSource) poseSource.AarPoseSampled += OnAarPoseSampled;
+        if (_inner is SimConnectTrafficFeed simConnectFeed) simConnectFeed.AircraftLoaded += OnAircraftLoaded;
     }
 
     public event EventHandler<TrafficSnapshot>? SnapshotReceived;
@@ -81,6 +83,8 @@ public sealed class AarFuelAdapterFeed : ITrafficDataFeed, IAarPoseSource, IAarF
     private void OnFuelSampled(object? sender, AarFuelReading sample) => FuelSampled?.Invoke(this, sample);
     private void OnBridgeRuntimeStateChanged(object? sender, AarBridgeRuntimeState state) => BridgeRuntimeStateChanged?.Invoke(this, state);
 
+    private void OnAircraftLoaded(object? sender, EventArgs e) => _aircraftChanged = true;
+
     private async Task MonitorBridgeAsync(MsfsAarFuelAdapter adapter, CancellationToken cancellationToken)
     {
         var wasConnected = false;
@@ -98,6 +102,13 @@ public sealed class AarFuelAdapterFeed : ITrafficDataFeed, IAarPoseSource, IAarF
                 continue;
             }
             wasConnected = true;
+            if (_aircraftChanged)
+            {
+                // What the previous aircraft could do says nothing about this one.
+                _aircraftChanged = false;
+                await adapter.ConnectAsync(cancellationToken).ConfigureAwait(false);
+                continue;
+            }
             if (adapter.RuntimeState is AarBridgeRuntimeState.Error or AarBridgeRuntimeState.InstalledNotRunning or AarBridgeRuntimeState.NotInstalled)
             {
                 var now = DateTimeOffset.UtcNow;
@@ -134,6 +145,7 @@ public sealed class AarFuelAdapterFeed : ITrafficDataFeed, IAarPoseSource, IAarF
         _inner.ConnectionChanged -= OnConnectionChanged;
         _adapter.FuelSampled -= OnFuelSampled;
         if (_inner is IAarPoseSource poseSource) poseSource.AarPoseSampled -= OnAarPoseSampled;
+        if (_inner is SimConnectTrafficFeed simConnectFeed) simConnectFeed.AircraftLoaded -= OnAircraftLoaded;
         if (_adapter is MsfsAarFuelAdapter msfsAdapter) msfsAdapter.RuntimeStateChanged -= OnBridgeRuntimeStateChanged;
         _bridgeMonitorCts.Cancel();
         if (_adapter is MsfsAarFuelAdapter bridgeAdapter) bridgeAdapter.MarkSimulatorDisconnected();

@@ -222,6 +222,118 @@ public sealed class AarModuleHandlerTests
     }
 
     [Fact]
+    public async Task PartialWriteIsMadeUpByTheNextProposalAndOnlyForTheAircraftThatMissedIt()
+    {
+        var fixture = await CreatePendingTransferAsync(SlowPoses);
+        var tankerKg = fixture.TargetKg;
+        var receiverKg = fixture.TargetKg * 0.4;
+        await AcknowledgeAsync(fixture, fixture.Proposal, "tanker", tankerKg, tankerKg);
+        Assert.Equal("TRANSFER_ACK_ACCEPTED", (await AcknowledgeAsync(fixture, fixture.Proposal, "receiver", receiverKg, receiverKg)).LastKind);
+
+        Assert.Equal("Refueling", fixture.Rig.OperationState(fixture.OperationId));
+        Assert.Equal(receiverKg, fixture.Rig.OperationForTests(fixture.OperationId)!.Value.TransferredKg, 3);
+
+        await AdvanceAsync(fixture, TimeSpan.FromSeconds(1.1));
+        var next = fixture.Rig.HandlerEvents.Where(item => item.Kind == "TRANSFER_PROPOSAL").TakeLast(2)
+            .ToDictionary(item => item.ParticipantId, item => JsonSerializer.SerializeToElement(item.Payload));
+        var target = next["receiver"].GetProperty("targetCumulativeKg").GetDouble();
+        Assert.Equal(target - tankerKg, next["tanker"].GetProperty("deltaKg").GetDouble(), 3);
+        Assert.Equal(target - receiverKg, next["receiver"].GetProperty("deltaKg").GetDouble(), 3);
+    }
+
+    [Fact]
+    public async Task AircraftThatNeverTakesFuelEndsTheFlowInsteadOfRepeatingIt()
+    {
+        var fixture = await CreatePendingTransferAsync(SlowPoses);
+        for (var attempt = 0; attempt < 5 && fixture.Rig.OperationState(fixture.OperationId) == "Refueling"; attempt++)
+        {
+            var proposals = fixture.Rig.HandlerEvents.Where(item => item.Kind == "TRANSFER_PROPOSAL").ToArray();
+            var proposal = proposals.Last(item => item.ParticipantId == "receiver");
+            if (proposals.Any(item => item.ParticipantId == "tanker" && ProposalId(item) == ProposalId(proposal)))
+                await AcknowledgeAsync(fixture, proposal, "tanker", fixture.TargetKg, fixture.TargetKg);
+            await AcknowledgeAsync(fixture, proposal, "receiver", 0, 0);
+            await AdvanceAsync(fixture, TimeSpan.FromSeconds(1.1));
+        }
+
+        Assert.Equal("Contact", fixture.Rig.OperationState(fixture.OperationId));
+        Assert.Contains(fixture.Rig.HandlerEvents, item => item.Kind == "TRANSFER_STOPPED" &&
+            JsonSerializer.SerializeToElement(item.Payload).GetProperty("reason").GetString() == "NO_FUEL_PROGRESS");
+    }
+
+    [Theory]
+    [InlineData(null, "Refueling", true)]
+    [InlineData("STOP_TRANSFER", "Contact", false)]
+    [InlineData("HOLD", "Astern", false)]
+    public async Task TransferContinuesOnceTheFuelReadingsAreStableAgainUnlessTheTankerStoppedIt(string? command, string expectedState, bool fuelOn)
+    {
+        var fixture = await CreatePendingTransferAsync();
+        await AcknowledgeAsync(fixture, fixture.Proposal, "tanker", fixture.TargetKg, fixture.TargetKg);
+        await fixture.Rig.Send("receiver", "FUEL_STATUS", new { currentFuelKg = 100, capacityKg = 500, adapterReady = false });
+        Assert.Equal("Suspended", fixture.Rig.OperationState(fixture.OperationId));
+        if (command is not null)
+            Assert.NotEqual("MODULE_ERROR", (await fixture.Rig.Send("tanker", command, new { }, operationId: fixture.OperationId)).LastKind);
+
+        for (var second = 0; second < 4; second++) await AdvanceAsync(fixture, TimeSpan.FromSeconds(1));
+        // The receiver has not said yet how much of the last portion it received.
+        Assert.Equal("Suspended", fixture.Rig.OperationState(fixture.OperationId));
+
+        Assert.Equal("TRANSFER_SETTLEMENT_ACCEPTED", (await AcknowledgeAsync(fixture, fixture.Proposal, "receiver", fixture.TargetKg, fixture.DeltaKg)).LastKind);
+        fixture.Rig.Handler.ProcessLifecycleTick();
+
+        Assert.Equal(expectedState, fixture.Rig.OperationState(fixture.OperationId));
+        Assert.Equal(fuelOn, fixture.Rig.OperationForTests(fixture.OperationId)!.Value.FuelOnAuthorized);
+        Assert.Equal(fixture.TargetKg, fixture.Rig.OperationForTests(fixture.OperationId)!.Value.TransferredKg, 3);
+    }
+
+    [Fact]
+    public async Task InterruptedTransferFailsWhenTheFuelNeverReturns()
+    {
+        var fixture = await CreatePendingTransferAsync();
+        await fixture.Rig.Send("receiver", "FUEL_STATUS", new { currentFuelKg = 100, capacityKg = 500, adapterReady = false });
+        fixture.Clock.Advance(TimeSpan.FromSeconds(29));
+        fixture.Rig.Handler.ProcessLifecycleTick();
+        Assert.Equal("Suspended", fixture.Rig.OperationState(fixture.OperationId));
+        fixture.Clock.Advance(TimeSpan.FromSeconds(2));
+        fixture.Rig.Handler.ProcessLifecycleTick();
+        Assert.NotEqual("Refueling", fixture.Rig.OperationState(fixture.OperationId));
+        Assert.False(fixture.Rig.OperationForTests(fixture.OperationId)!.Value.FuelOnAuthorized);
+    }
+
+    [Fact]
+    public async Task AcknowledgementGivenBeforeAStopStillCountsInTheSettlement()
+    {
+        var fixture = await CreatePendingTransferAsync();
+        await AcknowledgeAsync(fixture, fixture.Proposal, "tanker", fixture.TargetKg, fixture.DeltaKg);
+        await fixture.Rig.Send("tanker", "STOP_TRANSFER", new { }, operationId: fixture.OperationId);
+
+        Assert.Equal("TRANSFER_SETTLEMENT_ACCEPTED", (await AcknowledgeAsync(fixture, fixture.Proposal, "receiver", fixture.TargetKg, fixture.DeltaKg)).LastKind);
+        Assert.Equal("Contact", fixture.Rig.OperationState(fixture.OperationId));
+        Assert.Equal(fixture.TargetKg, fixture.Rig.OperationForTests(fixture.OperationId)!.Value.TransferredKg, 3);
+    }
+
+    private static readonly AarContactConfiguration SlowPoses = new(CaptureDebounce: TimeSpan.Zero, ReleaseDebounce: TimeSpan.Zero,
+        MaximumPoseAge: TimeSpan.FromSeconds(2), MaximumAlignmentGap: TimeSpan.FromSeconds(2));
+
+    private static string ProposalId(AarServerEvent proposal) => JsonSerializer.SerializeToElement(proposal.Payload).GetProperty("proposalId").GetString()!;
+
+    private static Task<SendResult> AcknowledgeAsync(PendingTransferFixture fixture, AarServerEvent proposal, string participant, double cumulativeKg, double appliedKg) =>
+        fixture.Rig.Send(participant, "TRANSFER_ACK", new
+        {
+            proposalId = ProposalId(proposal),
+            operationRevision = proposal.OperationRevision,
+            targetCumulativeKg = JsonSerializer.SerializeToElement(proposal.Payload).GetProperty("targetCumulativeKg").GetDouble(),
+            appliedCumulativeKg = cumulativeKg,
+            appliedKg
+        }, operationId: fixture.OperationId);
+
+    private static async Task AdvanceAsync(PendingTransferFixture fixture, TimeSpan time)
+    {
+        fixture.Clock.Advance(time);
+        await fixture.Rig.RefreshLongRunningTransferInputsAsync(20_000, 100);
+        fixture.Rig.Handler.ProcessLifecycleTick();
+    }
+
+    [Fact]
     public async Task ExpiredOldProposalAckCannotAffectCurrentPendingProposal()
     {
         var fixture = await CreateLongRunningTransferAsync();
@@ -1070,10 +1182,10 @@ public sealed class AarModuleHandlerTests
         Assert.DoesNotContain(fixture.Rig.HandlerEvents, item => item.Kind == "OPERATION_SUSPENDED" && item.OperationId == fixture.OperationId);
     }
 
-    private static async Task<PendingTransferFixture> CreatePendingTransferAsync()
+    private static async Task<PendingTransferFixture> CreatePendingTransferAsync(AarContactConfiguration? contact = null)
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
-        var rig = new Rig(clock);
+        var rig = contact is null ? new Rig(clock) : new Rig(clock, contact);
         await rig.PrepareTankerAndReceiver();
         var request = await rig.Request("receiver", "tanker", 100);
         var accepted = await rig.Send("tanker", "ACCEPT_REQUEST", new { requestId = rig.RequestIdFrom(request) });

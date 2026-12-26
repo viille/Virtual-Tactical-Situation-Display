@@ -24,6 +24,8 @@ internal sealed class AarSoundTracker
             if (localParticipantId is not null && operation.TankerParticipantId == localParticipantId) _asTanker.Add(operation.OperationId);
             // Some events have no phase.
             if (operation.Phase == AarOperationPhase.Unknown) continue;
+            // The aircraft are still in contact during a gap in the fuel data.
+            if (operation.PausedFrom is not null) continue;
             var isKnown = _phases.TryGetValue(operation.OperationId, out var previous);
             _phases[operation.OperationId] = operation.Phase;
             if (isKnown && previous != operation.Phase) sound = ForChange(previous, operation.Phase, _asTanker.Contains(operation.OperationId)) ?? sound;

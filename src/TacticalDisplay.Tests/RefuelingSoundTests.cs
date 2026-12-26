@@ -82,6 +82,37 @@ public sealed class RefuelingSoundTests : IDisposable
         Assert.Equal([Contact, Disconnect], _sounds);
     }
 
+    [Theory]
+    [InlineData("OPERATION_STATE", "Refueling", false)]
+    [InlineData("OPERATION_STATE", "Contact", false)]
+    [InlineData("OPERATION_STATE", "Astern", true)]
+    [InlineData("OPERATION_FAILED", "Failed", true)]
+    public void GapInTheFuelDataIsNotADisconnect(string kind, string state, bool isDisconnected)
+    {
+        Change("CONTACT_CAPTURED", "ClearedContact");
+        Change("CONTACT_CAPTURED", "Contact");
+        Change("REFUELING_STARTED", "Refueling");
+        Receive("OPERATION_SUSPENDED", new { operation = new { operationId = "op", tankerParticipantId = "tanker", state = "Suspended", slot = "Active" }, reason = "FUEL_STATUS_TIMEOUT" }, "op");
+        Receive("AAR_STATE", new { operations = new[] { new { operationId = "op", tankerParticipantId = "tanker", state = "Suspended", slot = "Active", operationRevision = _revision } } });
+        var paused = _client.State.Operations["op"];
+        Assert.Equal(AarOperationPhase.Refueling, paused.PausedFrom);
+        Assert.Equal("Hold your position. It continues by itself.", AarPanelText.GetSignal(paused, false, true, "VIPER1").Detail);
+        Assert.Equal("STOP_TRANSFER", AarPanelText.GetTankerStep(paused).Command);
+        Assert.Equal([Contact], _sounds);
+        Change(kind, state);
+        Assert.Equal(isDisconnected ? [Contact, Disconnect] : [Contact], _sounds);
+        Assert.Null(_client.State.Operations["op"].PausedFrom);
+    }
+
+    [Fact]
+    public void LostConnectionIsNotAFuelPause()
+    {
+        Change("CONTACT_CAPTURED", "Contact");
+        Receive("OPERATION_SUSPENDED", new { operation = new { operationId = "op", tankerParticipantId = "tanker", state = "Suspended", slot = "Active" }, reason = "NETWORK_LOSS" }, "op");
+        Assert.Equal("STOPPED", AarPanelText.GetSignal(_client.State.Operations["op"], false, true, "VIPER1").Title);
+        Assert.Equal([Disconnect], _sounds);
+    }
+
     [Fact]
     public void BreakawayCallsOnceFromAnyPhase()
     {

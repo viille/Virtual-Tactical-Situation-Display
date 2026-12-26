@@ -36,6 +36,7 @@ internal static class AarPanelText
             AarOperationPhase.Contact when hasFuelFlowed => new(AarLight.Green, true, "CONTACT", "The fuel has stopped"),
             AarOperationPhase.Contact => new(AarLight.Green, true, "CONTACT", "No fuel yet", isTanker ? "CONTACT, PASSING FUEL ON MY MARK, 3-2-1-MARK" : null),
             AarOperationPhase.Refueling => new(AarLight.Green, false, "FUEL FLOW", isTanker ? "Fuel is passing" : "Hold your position", isTanker ? "REPORT FUEL FLOW" : $"POSITIVE FUEL FLOW, {receiver}"),
+            AarOperationPhase.Suspended when operation.PausedFrom is not null => new(AarLight.Amber, true, "FUEL DATA PAUSED", "Hold your position. It continues by itself."),
             AarOperationPhase.Suspended => new(AarLight.Red, true, "STOPPED", "Connection or data lost. Move clear."),
             AarOperationPhase.Disconnecting => new(AarLight.Red, false, "DISCONNECTING", "The last fuel is being counted", isTanker ? null : $"DISCONNECTING, {receiver}"),
             AarOperationPhase.Complete => isTanker
@@ -54,6 +55,8 @@ internal static class AarPanelText
         AarOperationPhase.Contact when operation.TransferMode == AarTransferMode.DryHookup || IsPlanReached(operation) => new("DISCONNECT", "DISCONNECT"),
         AarOperationPhase.Contact => new("PASS FUEL", "START_TRANSFER"),
         AarOperationPhase.Refueling => new("STOP FUEL", "STOP_TRANSFER"),
+        AarOperationPhase.Suspended when operation.PausedFrom is AarOperationPhase.Refueling => new("STOP FUEL", "STOP_TRANSFER"),
+        AarOperationPhase.Suspended when operation.PausedFrom is not null => new("PLEASE WAIT", null),
         AarOperationPhase.Suspended => new("RECONCILE", "RECONCILE"),
         _ => new("PLEASE WAIT", null)
     };

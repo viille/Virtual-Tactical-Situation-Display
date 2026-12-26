@@ -23,6 +23,12 @@
 - Show a briefing PDF on a kneepad page, on the desktop and the tablet, with page turning, zoom by wheel, buttons, or pinching, and dragging. The page that was open is remembered. The kneepad hotkeys turn the pages of the PDF before they go to the next kneepad page. The file is drawn by Windows and stays on the computer.
 - Warn about active TSA, TRA, and Local TRA areas and free-form bookings (`AreaMonitor`): 60 seconds before entering, 30 seconds before leaving at the side or the altitude limit, and 15 and 5 minutes before the reservation ends. Areas side by side count as one. Flight levels are compared with the pressure altitude of MSFS and X-Plane 12. Each call sounds once.
 - Show the Russian side of the border as a forbidden area (`AdizAirspace.CreateForbiddenArea`). It is made from the border in the outline of EFD400. Its other sides, in the Gulf of Finland and inland, are approximate and are drawn without a line.
+- AAR: MSFS AAR Bridge 1.2.0 with protocol 2 spreads each portion over one to three seconds (`module_post_sim_systems_update`) and never writes a repeated operation twice. It finds tanks after index gaps, tries both fuel systems, and offers only confirmed write methods. Protocol 1 is removed: VTSD asks for the update when an older bridge is installed.
+- AAR: MSFS AAR Bridge 1.2.0 ends every operation before VTSD stops waiting for it (`expiresAtUnixMs`), tolerates short read failures, accepts aircraft with unusable fuel, retries giving back the A32NX refuel rate, and parses requests without recursion.
+- AAR: fill and empty the tanks in the aircraft's own order. `MsfsTankPriorityReader` reads `Priority` from `flight_model.cfg`. The A32NX family is refueled in steps instead of all at once, and the `aliases` write method is removed.
+- AAR: leave out the tiny engine supply tanks of the FlyByWire A380X, so that its fuel tanks can be refueled.
+- AAR: measure the tanks after a lost bridge answer instead of reporting zero or trying another write method. A result that cannot be measured is `Unknown` and is not acknowledged.
+- AAR: the TacticalLink server evens out partial writes with the next portion and continues by itself after a fuel interruption (`RecoverFromFuelInterruption`). The server must be updated for this.
 
 ## 0.16.4 - 2026-12-25
 All changes since 0.16.2, the previous final version. The release candidate sections below have the details.

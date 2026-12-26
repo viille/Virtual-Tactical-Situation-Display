@@ -16,16 +16,31 @@ The script builds `vtsd_aar_bridge.wasm`, prepares a versioned package with a ge
 
 ## Build and SDK verification status
 
-The package is built with the locally installed Microsoft Flight Simulator 2024 SDK at `F:\MSFS2024SDK` using its bundled WASM toolchain and `MSFS_WasmVersions.a`. The fallback `clang-cl` build disables stack-protector instrumentation and exports the indirect function table plus `malloc` and `free`, which MSFS's WASM-to-DLL loader looks up. It also forces and exports `GetSimConnectVersion`; otherwise the archive member is discarded by the standalone linker and MSFS falls back to the last MSFS 2020 SimConnect version. The current package statically exports `__indirect_function_table`, `malloc`, `free`, and `GetSimConnectVersion`. Install it and reload the module to confirm MSFS no longer reports the MSFS 2020 fallback. No runtime fuel setter result, aircraft fuel-system behavior, or simulator read-back has been accepted. The bridge detects `NEW FUEL SYSTEM` and selects either indexed `FUELSYSTEM TANK QUANTITY` / `FUELSYSTEM TANK USABLE CAPACITY` values or named legacy `FUEL TANK ... QUANTITY` / `FUEL TANK ... CAPACITY` values. Legacy discovery must match `FUEL TOTAL QUANTITY` and `FUEL TOTAL CAPACITY` before it is accepted. Do not infer runtime support from compilation or desktop fake-bridge tests.
+The package is built with the locally installed Microsoft Flight Simulator 2024 SDK at `F:\MSFS2024SDK` using its bundled WASM toolchain and `MSFS_WasmVersions.a`. The fallback `clang-cl` build disables stack-protector instrumentation and exports the indirect function table plus `malloc` and `free`, which MSFS's WASM-to-DLL loader looks up. It also forces and exports `GetSimConnectVersion`; otherwise the archive member is discarded by the standalone linker and MSFS falls back to the last MSFS 2020 SimConnect version. The current package statically exports `__indirect_function_table`, `malloc`, `free`, `GetSimConnectVersion`, and `module_post_sim_systems_update`, which MSFS calls once per frame. Install it and reload the module to confirm MSFS no longer reports the MSFS 2020 fallback. No runtime fuel setter result, aircraft fuel-system behavior, or simulator read-back has been accepted. The bridge detects `NEW FUEL SYSTEM` and selects either indexed `FUELSYSTEM TANK QUANTITY` / `FUELSYSTEM TANK USABLE CAPACITY` values or named legacy `FUEL TANK ... QUANTITY` / `FUEL TANK ... CAPACITY` values. If the flag names a system without readable tanks, the bridge tries the other one. Legacy discovery must match `FUEL TOTAL QUANTITY` and `FUEL TOTAL CAPACITY` before it is accepted. Do not infer runtime support from compilation or desktop fake-bridge tests.
 
 ## Runtime safeguards
 
 - The bridge uses the MSFS 2024 CommBus for `VTSD_AAR_REQUEST` and `VTSD_AAR_RESPONSE`.
-- The bridge supports both modern `[FUEL_SYSTEM]` and legacy `[FUEL]` aircraft. It selects the path from `NEW FUEL SYSTEM`.
-- Modern tank quantity and usable capacity are read per index. Legacy named tank quantities/capacities are enumerated and checked against aggregate fuel SimVars. The bridge refuses writable capability if discovery is incomplete, aggregates disagree, or any discovered tank cannot pass a same-value setter/read-back probe.
-- Fuel deltas are distributed proportionally to tank headroom for additions and current quantity for removals. Every tank write is read back; a final aggregate read-back determines the actual applied mass. Partial or failed writes must stop the current transfer.
-- Duplicate fuel-mutation request IDs return the cached original result. Conflicting payload reuse is rejected. The in-memory cache is limited to 256 entries with a 24-hour TTL; a simulator/module restart clears it, and active operations are not recoverable across that restart.
+- The bridge supports both modern `[FUEL_SYSTEM]` and legacy `[FUEL]` aircraft. It tries the system that `NEW FUEL SYSTEM` names first, because some aircraft report the wrong one.
+- Modern tank quantity and usable capacity are read per index, also after gaps in the numbering. Tank selections that stand for several tanks are left out when the sum would exceed the larger of `FUEL TOTAL QUANTITY` and `FUEL TOTAL QUANTITY EX1`, which includes unusable fuel. Legacy named tank quantities/capacities are enumerated and checked against aggregate fuel SimVars. The bridge refuses writable capability if discovery is incomplete, aggregates disagree, or any discovered tank cannot pass a same-value setter/read-back probe.
+- `UNLIMITED FUEL` withholds every write method. A failed write probe is repeated at most every ten seconds, because the aircraft may still have been loading.
+- The FlyByWire A380X is written directly. Its fuel protection restores the previous quantities only above 661 US gallons per second, and below that it takes over the quantities it finds. Its five one-gallon engine supply tanks are left out.
+- Tanks with the same priority share the fuel by free space when filling and by content when emptying. Every tank write is read back; a final aggregate read-back determines the actual applied mass. TacticalLink gives each aircraft its missing amount with the next portion, and ends the flow after three portions without progress.
+- VTSD names each operation and gives it a duration of one to three seconds. The bridge writes it in steps from `module_post_sim_systems_update`. The SDK documentation does not say whether this callback stops while the simulator is paused, so a portion of at most three seconds may still finish then.
+- Every operation has an expiry time, 35 seconds after VTSD first sent it. The bridge refuses a request that arrives later and ends an operation that is still running then. It also checks this when a request arrives, because a loading simulator may run no frames. VTSD measures the tanks at the latest after 40 seconds, so it sees everything that was written.
+- Up to four failed readings in a row neither end an operation nor change the detected fuel system.
+- VTSD and the bridge speak protocol 2 only. With bridge 1.1.10 or older, VTSD reports a protocol mismatch and asks for the update; Dry Hookup stays available.
+- The A32NX family (FlyByWire A32NX, Headwind A339X) needs its own method, `a32nx-native`. Its engine control puts the previous fuel quantities back after any other change ([EngineControlA32NX.cpp](https://github.com/flybywiresim/aircraft/blob/master/fbw-a32nx/src/wasm/fadec_a32nx/src/Fadec/EngineControlA32NX.cpp)). The bridge borrows the crew's refuel rate for this and retries if giving it back fails. The FlyByWire A380X has the same protection but another tank layout, and is not supported.
+- For the A32NX family the bridge moves the refuel targets about four times a second and starts the aircraft's own refueling for each step. The installed Headwind A339X 0.8.1 uses the same refuel script as FlyByWire.
+- Tanks are filled and emptied in the order of `Priority` (`fuel_tank_priority` in a legacy aircraft): the highest value is filled first and emptied last. MSFS has no variable for it. VTSD reads it from the `flight_model.cfg` of the loaded aircraft and sends it with each portion, if the tanks and capacities in the file match the running aircraft. Streamed and encrypted aircraft have no readable file. Then the A32NX family and named legacy tanks use a built-in order, with the wings before the fuselage, and other tanks share the fuel.
+- If an answer is lost, VTSD never tries another write method. It repeats the operation ID, and measures the tanks if the bridge no longer knows it. A result that cannot be measured within 40 seconds is not acknowledged, and TacticalLink ends the operation.
+- After an interruption TacticalLink continues by itself when both aircraft have reported stable fuel for two seconds, the last portion is counted, and the contact still holds. It fails after 30 seconds. A stop or hold by the tanker during the interruption is kept.
+- A repeated operation ID returns the original operation and writes nothing. Reuse for another amount is rejected. The bridge remembers 256 operations; a simulator or module restart clears them.
 - The bridge does not use aircraft add-on names as an allow-list. If simulator metadata or writes cannot be verified, `fuel.write` is withheld.
+
+## Bridge tests without the simulator
+
+`src/MSFS.AarBridge/Tests/bridge_tests.cpp` runs the bridge source against simulated aircraft with a small mock of the documented SDK calls. The file header has the command. It does not replace the checks below.
 
 ## Manual MSFS 2024 acceptance matrix
 
@@ -41,7 +56,7 @@ When built with the MSFS 2024 SDK installed, VTSD bundles that SDK's native SimC
 
 An MSFS SimConnect internal exception while an AAR CommBus request is pending now fails that bridge request without closing the telemetry session. Inspect the MSFS DevMode **Debug > WASM Debug** window for the `vtsd-aar-bridge` module status and error details if it is not running.
 
-For the first smoke test, inspect the `[MSFS-AAR]` entries and confirm that SimConnect opens, the CommBus response subscription succeeds, `HELLO` returns a matching protocol, `GET_CAPABILITIES` and `GET_FUEL_STATE` succeed, discovered tanks and capacity look plausible, and the same-value write probe either succeeds or records a concrete read-only reason. Then perform a controlled `+10 kg` mutation (or another small amount appropriate to the aircraft), confirm the returned `AppliedKg`, and compare the read-back with the simulator fuel state. Keep the log if any step fails, along with the aircraft used, MSFS build/version, VTSD version and build SHA, and bridge version. Do not rely on screenshots when the log contains the failure details.
+For the first smoke test, inspect the `[MSFS-AAR]` entries and confirm that SimConnect opens, the CommBus response subscription succeeds, `HELLO` returns a matching protocol, `GET_CAPABILITIES` and `GET_FUEL_STATE` succeed, discovered tanks and capacity look plausible, and the same-value write probe either succeeds or records a concrete read-only reason. Then perform a controlled `+10 kg` mutation (or another small amount appropriate to the aircraft), confirm the `appliedKg` in the log, and compare the read-back with the simulator fuel state. Keep the log if any step fails, along with the aircraft used, MSFS build/version, VTSD version and build SHA, and bridge version. Do not rely on screenshots when the log contains the failure details.
 
 | Check | Expected result | Status |
 | --- | --- | --- |
@@ -49,7 +64,7 @@ For the first smoke test, inspect the `[MSFS-AAR]` entries and confirm that SimC
 | Single-file release package | Bridge ZIP is embedded in the VTSD executable and can be extracted and installed without files beside the executable | SDK package build, embedded-archive install test, and Release single-file publish pass; simulator runtime pending |
 | Install using manually selected folder | Invalid folders are rejected; chosen path persists | Pending |
 | Restart MSFS after first install | Package is installed on disk, runtime remains not connected until MSFS loads it | Pending |
-| CommBus `HELLO` and protocol match | Bridge version and protocol 1 are reported | Pending |
+| CommBus `HELLO` and protocol match | Bridge version and protocol 2 are reported in the debug log | Pending |
 | Protocol mismatch | Runtime reports mismatch; no write capability | Pending |
 | Read fuel state | Per-tank quantity/capacity and total kg are fresh and finite | Pending |
 | Legacy `[FUEL]` aircraft | Named tank discovery matches aggregate capacity and quantity; unsupported writes stay read-only | Pending |
@@ -58,7 +73,13 @@ For the first smoke test, inspect the `[MSFS-AAR]` entries and confirm that SimC
 | Capacity/empty boundary | Applied mass is partial or zero and never exceeds available headroom/fuel | Pending |
 | Repeated approximately 10 kg increments | Each successful increment matches simulator read-back; duplicate request ID does not apply twice | Pending |
 | Unsupported aircraft fuel setter | Bridge remains read-only and Dry Hookup remains available | Pending |
-| Bridge disconnect during AAR | Fuel stops; the operation does not resume automatically | Pending |
+| Smooth flow | Tanks change gradually over each portion, without visible one-second steps | Pending |
+| Tank order | The debug log shows `Tank order` with priorities for an add-on aircraft; the wing tanks fill before the centre tank | Pending |
+| A380X | All 11 tanks are offered, the method is `modern`, and the fuel is kept after the portion | Pending |
+| A339X/A32NX smooth flow | Fuel rises in small steps, is kept after the portion, and the EFB refuel rate is unchanged | Pending |
+| Pause during AAR | Fuel stops with the simulator and continues afterwards; both aircraft count the same amount | Pending |
+| Aircraft change during AAR | The running portion stops and the new aircraft is probed again | Pending |
+| Short bridge disconnect during AAR | Fuel stops, and continues by itself within 30 seconds once both readings are stable | Pending |
 | Exit MSFS during AAR | Active operation fails and cannot be reconstructed from quantity alone | Pending |
 | Update an installed bridge | Previous package remains intact if staging or validation fails; restart is required to load new module | Pending |
 | Uninstall bridge | Only `Community2024/vtsd-aar-bridge` is removed | Pending |

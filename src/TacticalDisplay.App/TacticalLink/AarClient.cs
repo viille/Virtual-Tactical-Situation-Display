@@ -208,6 +208,15 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
                 operations[operation.OperationId] = operation;
         }
 
+        foreach (var operation in operations.Values.Where(item => item.Phase == AarOperationPhase.Suspended).ToArray())
+            if (state.Operations.GetValueOrDefault(operation.OperationId) is { } before)
+                operations[operation.OperationId] = operation with
+                {
+                    PausedFrom = before.Phase == AarOperationPhase.Suspended ? before.PausedFrom
+                        : message.Kind == "OPERATION_SUSPENDED" && StringValue(payload, "reason", out var cause) && FuelPauses.Contains(cause!) ? before.Phase
+                        : null
+                };
+
         if (message.Kind == "REQUEST_QUEUED" && TryReadQueueEntry(payload) is { } queued && queued.ReceiverParticipantId == _transport.LocalParticipantId)
             (ownPending, ownTanker) = (queued.RequestId, queued.TankerParticipantId);
         if (message.Kind is "TANKER_ADDED_RECEIVER" or "REQUEST_PENDING" && TryReadQueueEntry(payload) is { } added && added.ReceiverParticipantId == _transport.LocalParticipantId)
@@ -263,6 +272,10 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
             LastReason = StringValue(payload, "reason", out var reason) ? reason : null
         };
     }
+
+    /// <summary>The server continues by itself after these; see FuelRecoveryTime there.</summary>
+    private static readonly HashSet<string> FuelPauses = new(StringComparer.Ordinal)
+        { "FUEL_ADAPTER_UNAVAILABLE", "TRANSFER_ACK_TIMEOUT", "FUEL_STATE_UNAVAILABLE", "FUEL_STATUS_TIMEOUT" };
 
     private string CurrentAvailability => _transport.LocalOperationalStates.TryGetValue("tankerAvailability", out var value) ? value : "Off";
 

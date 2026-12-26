@@ -399,10 +399,10 @@ public sealed partial class AarViewModel : ViewModelBase
         {
             "CLEAR_ASTERN" => tanker && phase == AarOperationPhase.Accepted,
             "CLEAR_CONTACT" => tanker && phase == AarOperationPhase.Astern,
-            "HOLD" => tanker && phase is AarOperationPhase.Astern or AarOperationPhase.ClearedContact or AarOperationPhase.Contact or AarOperationPhase.Refueling,
+            "HOLD" => tanker && phase is AarOperationPhase.Suspended or AarOperationPhase.Astern or AarOperationPhase.ClearedContact or AarOperationPhase.Contact or AarOperationPhase.Refueling,
             "START_TRANSFER" => tanker && phase == AarOperationPhase.Contact && operation.TransferMode == global::TacticalDisplay.App.TacticalLink.AarTransferMode.Fuel &&
                 _fuelAdapter() is { IsAvailable: true, CanReadFuel: true, CanWriteFuel: true },
-            "STOP_TRANSFER" => tanker && phase == AarOperationPhase.Refueling,
+            "STOP_TRANSFER" => tanker && phase is AarOperationPhase.Refueling or AarOperationPhase.Suspended,
             "DISCONNECT" => phase is AarOperationPhase.Accepted or AarOperationPhase.Astern or AarOperationPhase.ClearedContact or
                 AarOperationPhase.Contact or AarOperationPhase.Refueling or AarOperationPhase.Suspended,
             "BREAKAWAY" => !AarState.IsTerminal(phase) && phase != AarOperationPhase.Unknown,
@@ -518,10 +518,11 @@ public sealed partial class AarViewModel : ViewModelBase
             "MODULE_ERROR" => state.MaxAllowedKg is { } maximum
                 ? $"Plan exceeds the safe maximum of {FormatAmount(maximum)} {_unit}."
                 : state.LastError ?? "AAR command failed",
-            "OPERATION_SUSPENDED" => "AAR stopped; reconnect and reconcile before continuing",
+            "OPERATION_SUSPENDED" => "AAR interrupted; it continues once both aircraft report stable fuel",
             "OPERATION_FAILED" => "AAR operation failed",
             "TRANSFER_STOPPED" when state.LastReason == "TANKER_RESERVE_REACHED" => "Transfer ended: the tanker has no more fuel to give above its reserve",
             "TRANSFER_STOPPED" when state.LastReason == "RECEIVER_FULL" => "Transfer ended: the receiver is full",
+            "TRANSFER_STOPPED" when state.LastReason == "NO_FUEL_PROGRESS" => "Transfer ended: one aircraft did not take or give fuel",
             "OPERATION_STATE" when active?.Phase == AarOperationPhase.Disconnecting => "Disconnecting: the last fuel is being counted",
             "OPERATION_COMPLETE" => "Refueling complete",
             // The panel itself shows the phase.

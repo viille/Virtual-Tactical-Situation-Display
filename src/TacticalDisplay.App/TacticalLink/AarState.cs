@@ -38,7 +38,11 @@ internal sealed record AarOperationState(
     double RemainingKg,
     double? EffectiveFlowKgPerSecond,
     AarTransferMode TransferMode,
-    bool FuelOnAuthorized);
+    bool FuelOnAuthorized)
+{
+    /// <summary>The phase before a gap in the fuel data. The server continues from it by itself, so the crews stay where they are.</summary>
+    public AarOperationPhase? PausedFrom { get; init; }
+}
 
 internal sealed record AarQueueEntryState(
     string RequestId,
