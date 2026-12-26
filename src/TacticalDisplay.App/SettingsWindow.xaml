@@ -339,7 +339,7 @@
                             <GroupBox Header="Simulator" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal">
-                                        <ComboBox Width="190"
+                                        <ComboBox Width="190" VerticalContentAlignment="Center"
                                                   ItemsSource="{Binding AvailableDataSources}"
                                                   SelectedItem="{Binding SelectedDataSource}">
                                             <ComboBox.ItemTemplate><DataTemplate><TextBlock x:Name="Name" Text="{Binding}" /><DataTemplate.Triggers><DataTrigger Binding="{Binding}" Value="Demo"><Setter TargetName="Name" Property="Text" Value="Demo, without a simulator" /></DataTrigger><DataTrigger Binding="{Binding}" Value="XPlane 12"><Setter TargetName="Name" Property="Text" Value="X-Plane 12" /></DataTrigger><DataTrigger Binding="{Binding}" Value="Xplane Legacy (XPUIPC)"><Setter TargetName="Name" Property="Text" Value="X-Plane with XPUIPC" /></DataTrigger></DataTemplate.Triggers></DataTemplate></ComboBox.ItemTemplate>

@@ -3216,7 +3216,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         Settings.DataSourceMode = DataSourceModes.Normalize(sourceMode);
         SelectedDataSource = Settings.DataSourceMode;
-        SourceText = $"Source: {Settings.DataSourceMode}";
+        SourceText = $"In use: {Settings.DataSourceMode}";
         ConnectionText = ConnectionGuidance.DescribeStatus(Settings.DataSourceMode, connected: false);
         Raise(nameof(IsDemo));
         UpdateDemoAreas();

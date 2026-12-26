@@ -40,7 +40,7 @@
             <TextBlock Text="Callsign from VATSIM, nearest first"
                        Foreground="#9AFAD7"
                        Margin="0,0,0,8" />
-            <ListBox x:Name="CallsignList"
+            <ListBox x:Name="CallsignList" Background="#071015" Foreground="#D9F2EC" BorderBrush="#355A56"
                      Height="190"
                      DisplayMemberPath="Text"
                      FontFamily="Consolas"
@@ -53,7 +53,7 @@
         <TextBlock Text="Your own name for the target (optional)"
                    Foreground="#9AFAD7"
                    Margin="0,0,0,8" />
-        <TextBox x:Name="NameBox"
+        <TextBox x:Name="NameBox" Background="#071015" Foreground="#D9F2EC" BorderBrush="#617480" CaretBrush="#D9F2EC" Padding="4,3"
                  Margin="0,0,0,10"
                  ContextMenuOpening="OnInitialContextMenuOpening"
                  PreviewMouseRightButtonDown="OnInitialRightClick"
