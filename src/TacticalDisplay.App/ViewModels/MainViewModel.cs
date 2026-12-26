@@ -82,7 +82,9 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private readonly AlertSoundPolicy _alertSoundPolicy = new();
     private readonly AlertSoundPlayer _alertSoundPlayer = new();
     private readonly AlertSoundQueue _alertSoundQueue = new();
+    private static readonly TimeSpan AckGuard = TimeSpan.FromSeconds(3);
     private readonly AarSoundTracker _aarSoundTracker = new();
+    private long? _ackNeededAt;
     private bool _aarPanelOpen;
     private bool _wasAarPanelShown;
     private bool _wasTankerJoined;
@@ -218,7 +220,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         SwitchMapCommand = CreateUiCommand(nameof(SwitchMapCommand), SwitchMap);
         ToggleAirspaceCommand = CreateUiCommand(nameof(ToggleAirspaceCommand), ToggleAirspace);
         ToggleControlledAirspaceCommand = CreateUiCommand(nameof(ToggleControlledAirspaceCommand), ToggleControlledAirspace);
-        AcknowledgeAlertCommand = CreateUiCommand(nameof(AcknowledgeAlertCommand), AcknowledgeAlert);
+        AcknowledgeAlertCommand = CreateUiCommand(nameof(AcknowledgeAlertCommand), () => AcknowledgeAlert());
         TestAlertSoundCommand = CreateUiCommand(nameof(TestAlertSoundCommand), TestAlertSound);
         ToggleAdizClearanceCommand = CreateUiCommand(nameof(ToggleAdizClearanceCommand), ToggleAdizClearance);
         ToggleAarPanelCommand = CreateUiCommand(nameof(ToggleAarPanelCommand), () => SetAarPanelOpen(!ShowAarPanel));
@@ -372,6 +374,18 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     /// <summary>An alert can sound until it is acknowledged, but there is no key for that.</summary>
     public bool HasAckHotkeyNotice => Settings.AckHotkeyReminder && Settings.AlertSounds != AlertSoundMode.Off && (Settings.AdizWarnings || Settings.BingoFuel) &&
         !EnsureHotkeyBinding("ack").IsUsable();
+
+    public bool AckContinuesRefueling
+    {
+        get => Settings.AckContinuesRefueling;
+        set
+        {
+            if (Settings.AckContinuesRefueling == value) return;
+            Settings.AckContinuesRefueling = value;
+            SaveSettings();
+            Raise();
+        }
+    }
 
     public bool AckHotkeyReminder
     {
@@ -1467,7 +1481,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
                 ToggleAtcSectorsCommand.Execute(null);
                 return true;
             case "ack":
-                AcknowledgeAlertCommand.Execute(null);
+                AcknowledgeOrContinue();
                 return true;
             case "pin":
                 ToggleAlwaysOnTopCommand.Execute(null);
@@ -1763,6 +1777,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         var isBingo = warning is null && bingoText.Length > 0;
         NeedsAck = isBingo || hasSound && (_alertSoundPolicy.NeedsAcknowledgement || bingoText.Length > 0);
         ShowsAck = isBingo || hasSound;
+        if (NeedsAck) _ackNeededAt = Stopwatch.GetTimestamp();
     }
 
     private void PlayAlert(AlertSound alert)
@@ -1782,20 +1797,35 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private void OnAarEventReceived(object? sender, TacticalLinkModuleEvent message)
     {
         if (_aarSoundTracker.Update(_aarClient.State, message, _tacticalLink.LocalParticipantId) is not { } sound) return;
-        _ = Application.Current?.Dispatcher.BeginInvoke(() =>
-        {
-            if (Settings.RefuelingSounds) PlayAlert(sound);
-        });
+        _ = Application.Current?.Dispatcher.BeginInvoke(() => PlayRefuelingSound(sound));
     }
 
-    private void AcknowledgeAlert()
+    private void PlayRefuelingSound(AlertSound sound)
+    {
+        if (Settings.RefuelingSounds) PlayAlert(sound);
+    }
+
+    /// <summary>The ACK hotkey. Without an alert it presses the large button of the refueling panel, when that is a step forward.</summary>
+    private void AcknowledgeOrContinue()
+    {
+        if (NeedsAck) _ackNeededAt = Stopwatch.GetTimestamp();
+        // An alert can end just before the press, and the pilot meant that alert.
+        var isForAlert = _ackNeededAt is { } at && Stopwatch.GetElapsedTime(at) < AckGuard;
+        if (AcknowledgeAlert() || isForAlert || !Settings.AckContinuesRefueling || !ShowAarPanel || IsReplay || !Aar.IsPanelStepForward) return;
+        Aar.PanelStepCommand.Execute(null);
+    }
+
+    /// <returns>True when a sound was stopped.</returns>
+    private bool AcknowledgeAlert()
     {
         var now = DateTimeOffset.UtcNow;
         _alertSoundPolicy.Acknowledge(now);
         Bingo.Acknowledge();
         // The refueling calls that wait have not been heard yet.
-        if (_alertSoundQueue.Silence(sound => !AlertSoundQueue.IsRefueling(sound), now)) _alertSoundPlayer.Stop();
+        var isStopped = _alertSoundQueue.Silence(sound => !AlertSoundQueue.IsRefueling(sound), now);
+        if (isStopped) _alertSoundPlayer.Stop();
         UpdateAlerts();
+        return isStopped;
     }
 
     private void TestAlertSound() => _alertSoundPlayer.Play(AlertSound.AdizTurnAway,
@@ -2830,6 +2860,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             return;
         }
         if (_tacticalLink.DisconnectReason is { } disconnectReason) TacticalLinkMessage = disconnectReason;
+        if (!IsTacticalLinkConnected && _aarSoundTracker.NoteConnectionLost() is { } lost) PlayRefuelingSound(lost);
         UpdateAarSampling();
         Aar.NotifyContextChanged();
         Raise(nameof(TacticalLinkStatusText));

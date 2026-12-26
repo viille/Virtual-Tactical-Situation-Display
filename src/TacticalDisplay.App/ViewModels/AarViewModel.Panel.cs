@@ -69,6 +69,8 @@ public sealed partial class AarViewModel
     public string PanelStepText { get; private set; } = string.Empty;
     private string? _panelStep;
     private long _panelStepChangedAt;
+    /// <summary>The large button takes the refueling further. Stopping the fuel, disconnecting, and cancelling need the button itself.</summary>
+    public bool IsPanelStepForward => _panelStep is "ACCEPT" or "CLEAR_ASTERN" or "CLEAR_CONTACT" or "START_TRANSFER" or "RECONCILE" or "SET_AVAILABLE";
 
     private AarOperationState? FindShownOperation(AarState state) => state.ActiveOperation ??
         (_client.IsTankerJoined ? null : state.Operations.Values.FirstOrDefault(operation => operation.Slot == "CommittedNext" && !AarState.IsTerminal(operation.Phase)));

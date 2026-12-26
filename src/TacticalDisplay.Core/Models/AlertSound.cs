@@ -18,5 +18,8 @@ public enum AlertSound
     RefuelingComplete,
     Breakaway,
     BingoSoon,
-    Bingo
+    Bingo,
+    FuelFlow,
+    RefuelingStopped,
+    RefuelingContinues
 }

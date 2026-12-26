@@ -105,6 +105,9 @@ public sealed class AlertSoundPlayer : IDisposable
             AlertSound.Breakaway => ("tone-3", "breakaway"),
             AlertSound.BingoSoon => ("tone-1", "bingo-soon"),
             AlertSound.Bingo => ("tone-2", "bingo"),
+            AlertSound.FuelFlow => ("tone-1", "fuel-flow"),
+            AlertSound.RefuelingStopped => ("tone-2", "refuel-stopped"),
+            AlertSound.RefuelingContinues => ("tone-1", "refuel-continue"),
             _ => throw new ArgumentOutOfRangeException(nameof(alert))
         };
         using var sound = new MemoryStream();

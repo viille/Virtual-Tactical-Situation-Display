@@ -75,6 +75,7 @@ public sealed class TacticalDisplaySettings
     public AlertSoundMode AlertSounds { get; set; } = AlertSoundMode.ToneAndVoice;
     /// <summary>Tell the pilot when the ACK hotkey has no key or button.</summary>
     public bool AckHotkeyReminder { get; set; } = true;
+    public bool AckContinuesRefueling { get; set; } = true;
     public double AlertVolume { get; set; } = 0.8;
     /// <summary>Empty for the default device of Windows.</summary>
     public string AlertOutputDevice { get; set; } = string.Empty;

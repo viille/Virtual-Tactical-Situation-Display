@@ -60,11 +60,11 @@ public sealed class RefuelingSoundTests : IDisposable
         Change("PLANNED_AMOUNT_REACHED", "Contact");
         Change("OPERATION_COMPLETE", "Complete");
         Change("OPERATION_COMPLETE", "Complete");
-        Assert.Equal([RefuelingRequest, Contact, RefuelingComplete, Disconnect], _sounds);
+        Assert.Equal([RefuelingRequest, Contact, FuelFlow, RefuelingComplete, Disconnect], _sounds);
     }
 
     [Fact]
-    public void ReceiverHearsOnlyTheBreakaway()
+    public void ReceiverHearsTheFuelFlowAndTheBreakaway()
     {
         _isReceiver = true;
         Change("CLEARED_CONTACT", "ClearedContact");
@@ -73,28 +73,28 @@ public sealed class RefuelingSoundTests : IDisposable
         Change("PLANNED_AMOUNT_REACHED", "Contact");
         Change("CONTACT_RELEASED", "Astern");
         Change("BREAKAWAY", "Breakaway");
-        Assert.Equal([Breakaway], _sounds);
+        Assert.Equal([FuelFlow, Breakaway], _sounds);
     }
 
     [Theory]
-    [InlineData("CONTACT_RELEASED", "Astern")]
-    [InlineData("HOLD", "Astern")]
-    [InlineData("OPERATION_SUSPENDED", "Suspended")]
-    [InlineData("OPERATION_FAILED", "Failed")]
-    public void EveryLossOfContactCallsDisconnect(string kind, string state)
+    [InlineData("CONTACT_RELEASED", "Astern", Disconnect)]
+    [InlineData("HOLD", "Astern", Disconnect)]
+    [InlineData("OPERATION_SUSPENDED", "Suspended", RefuelingStopped)]
+    [InlineData("OPERATION_FAILED", "Failed", RefuelingStopped)]
+    public void EveryLossOfContactIsCalled(string kind, string state, AlertSound expected)
     {
         Change("CLEARED_CONTACT", "ClearedContact");
         Change("CONTACT_CAPTURED", "Contact");
         Change(kind, state);
-        Assert.Equal([Contact, Disconnect], _sounds);
+        Assert.Equal([Contact, expected], _sounds);
     }
 
     [Theory]
-    [InlineData("OPERATION_STATE", "Refueling", false)]
-    [InlineData("OPERATION_STATE", "Contact", false)]
-    [InlineData("OPERATION_STATE", "Astern", true)]
-    [InlineData("OPERATION_FAILED", "Failed", true)]
-    public void GapInTheFuelDataIsNotADisconnect(string kind, string state, bool isDisconnected)
+    [InlineData("OPERATION_STATE", "Refueling", null)]
+    [InlineData("OPERATION_STATE", "Contact", null)]
+    [InlineData("OPERATION_STATE", "Astern", Disconnect)]
+    [InlineData("OPERATION_FAILED", "Failed", RefuelingStopped)]
+    public void GapInTheFuelDataIsNotADisconnect(string kind, string state, AlertSound? expected)
     {
         Change("CONTACT_CAPTURED", "ClearedContact");
         Change("CONTACT_CAPTURED", "Contact");
@@ -105,9 +105,9 @@ public sealed class RefuelingSoundTests : IDisposable
         Assert.Equal(AarOperationPhase.Refueling, paused.PausedFrom);
         Assert.Equal("Hold your position. It continues by itself.", AarPanelText.GetSignal(paused, false, true, "VIPER1").Detail);
         Assert.Equal("STOP_TRANSFER", AarPanelText.GetTankerStep(paused).Command);
-        Assert.Equal([Contact], _sounds);
+        Assert.Equal([Contact, FuelFlow], _sounds);
         Change(kind, state);
-        Assert.Equal(isDisconnected ? [Contact, Disconnect] : [Contact], _sounds);
+        Assert.Equal(expected is { } sound ? [Contact, FuelFlow, sound] : [Contact, FuelFlow], _sounds);
         Assert.Null(_client.State.Operations["op"].PausedFrom);
     }
 
@@ -117,7 +117,46 @@ public sealed class RefuelingSoundTests : IDisposable
         Change("CONTACT_CAPTURED", "Contact");
         Receive("OPERATION_SUSPENDED", new { operation = new { operationId = "op", tankerParticipantId = "tanker", state = "Suspended", slot = "Active" }, reason = "NETWORK_LOSS" }, "op");
         Assert.Equal("STOPPED", AarPanelText.GetSignal(_client.State.Operations["op"], false, true, "VIPER1").Title);
-        Assert.Equal([Disconnect], _sounds);
+        Assert.Equal([RefuelingStopped], _sounds);
+        Change("OPERATION_RECONCILED", "Accepted");
+        Assert.Equal([RefuelingStopped, RefuelingContinues], _sounds);
+    }
+
+    [Fact]
+    public void OwnLostConnectionIsCalledOnceAndContinues()
+    {
+        _isReceiver = true;
+        Assert.Null(_tracker.NoteConnectionLost());
+        Change("REFUELING_STARTED", "Refueling");
+        Assert.Equal(RefuelingStopped, _tracker.NoteConnectionLost());
+        Assert.Null(_tracker.NoteConnectionLost());
+        Receive("AAR_STATE", new { operations = new[] { new { operationId = "op", state = "Suspended", slot = "Active", operationRevision = ++_revision } } });
+        Assert.Empty(_sounds);
+        Change("OPERATION_RECONCILED", "Accepted");
+        Assert.Equal([RefuelingContinues], _sounds);
+    }
+
+    [Theory]
+    [InlineData("NO_FUEL_PROGRESS", RefuelingStopped)]
+    [InlineData("TANKER_RESERVE_REACHED", RefuelingStopped)]
+    [InlineData("RECEIVER_FULL", RefuelingComplete)]
+    [InlineData(null, null)]
+    public void OnlyAStopThatNobodyOrderedIsCalled(string? reason, AlertSound? expected)
+    {
+        Change("REFUELING_STARTED", "Refueling");
+        Receive("TRANSFER_STOPPED", new { operation = new { operationId = "op", tankerParticipantId = "tanker", state = "Contact", slot = "Active" }, reason }, "op");
+        Assert.Equal(expected is { } sound ? [sound] : [], _sounds);
+    }
+
+    [Fact]
+    public void AStopForgetsTheFuelFlowThatWaits()
+    {
+        OfferAt(0, TurnAway);
+        NextAt(0);
+        OfferAt(1, FuelFlow);
+        OfferAt(2, RefuelingStopped);
+        Assert.Equal(RefuelingStopped, NextAt(3));
+        Assert.Null(NextAt(6));
     }
 
     [Fact]

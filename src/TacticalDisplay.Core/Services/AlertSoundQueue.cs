@@ -13,13 +13,19 @@ public sealed class AlertSoundQueue
     private DateTimeOffset _playsUntil = DateTimeOffset.MinValue;
 
     public static bool IsRefueling(AlertSound sound) => sound is AlertSound.RefuelingRequest or AlertSound.Contact or AlertSound.Disconnect or
-        AlertSound.RefuelingComplete or AlertSound.Breakaway;
+        AlertSound.RefuelingComplete or AlertSound.Breakaway or AlertSound.FuelFlow or AlertSound.RefuelingStopped or AlertSound.RefuelingContinues;
 
     public void Offer(AlertSound sound, DateTimeOffset now)
     {
-        // Contact and disconnect can follow each other quickly, and only the last one is true.
-        var opposite = sound switch { AlertSound.Contact => AlertSound.Disconnect, AlertSound.Disconnect => AlertSound.Contact, _ => sound };
-        _waiting.RemoveAll(waiting => waiting.Sound == sound || waiting.Sound == opposite);
+        // These can follow each other quickly, and only the last one is true.
+        _waiting.RemoveAll(waiting => waiting.Sound == sound || sound switch
+        {
+            AlertSound.Contact => waiting.Sound is AlertSound.Disconnect,
+            AlertSound.Disconnect => waiting.Sound is AlertSound.Contact or AlertSound.FuelFlow,
+            AlertSound.RefuelingStopped => waiting.Sound is AlertSound.Contact or AlertSound.FuelFlow or AlertSound.RefuelingContinues,
+            AlertSound.FuelFlow or AlertSound.RefuelingContinues => waiting.Sound is AlertSound.RefuelingStopped,
+            _ => false
+        });
         _waiting.Add((sound, now));
     }
 
@@ -51,7 +57,7 @@ public sealed class AlertSoundQueue
         AlertSound.Breakaway => 4,
         AlertSound.TurnAway or AlertSound.BorderTurnAway => 3,
         AlertSound.AdizTurnAway => 2,
-        AlertSound.AdizAhead or AlertSound.Bingo => 1,
+        AlertSound.AdizAhead or AlertSound.Bingo or AlertSound.RefuelingStopped => 1,
         _ => 0
     };
 }

@@ -143,7 +143,7 @@
                                     <CheckBox Content="Air refueling" IsChecked="{Binding AirRefueling, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" IsEnabled="{Binding CanSwitchAirRefueling}" />
                                     <TextBlock Text="The AAR panel and JOIN AS TANKER. While you are a tanker or refueling, it cannot be turned off." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
                                     <CheckBox Content="Voice calls" IsChecked="{Binding RefuelingSounds, Mode=TwoWay}" Foreground="#D9F2EC" Margin="22,10,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                    <TextBlock Text="The tanker hears each step. Both crews hear a breakaway." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="44,2,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <TextBlock Text="The tanker hears each step. Both crews hear the fuel flow, a breakaway, and when the refueling stops or continues." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="44,2,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                     <CheckBox Content="TACAN and way to the tanker" IsChecked="{Binding TankerGuidance, Mode=TwoWay}" Foreground="#D9F2EC" Margin="22,10,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                     <TextBlock Text="For the receiver, in the panel and on the map." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="44,2,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                     <CheckBox Content="Tracks of other tankers" IsChecked="{Binding TankerTracks, Mode=TwoWay}" Foreground="#D9F2EC" Margin="22,10,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
@@ -579,6 +579,8 @@
                                     <ComboBox ItemsSource="{Binding AlertSoundOptions}" SelectedIndex="{Binding AlertSoundIndex, Mode=TwoWay}"
                                               Width="160" HorizontalAlignment="Left" Margin="0,8,0,0" />
                                     <CheckBox Content="Remind me if the ACK hotkey is not set" IsChecked="{Binding AckHotkeyReminder, Mode=TwoWay}" Foreground="#9AFAD7" Margin="0,8,0,0" />
+                                    <CheckBox Content="Without a warning, the ACK hotkey presses the large refueling button" IsChecked="{Binding AckContinuesRefueling, Mode=TwoWay}" Foreground="#9AFAD7" Margin="0,8,0,0"
+                                              ToolTip="Only for the next step, such as ACCEPT, CLEAR CONTACT, PASS FUEL, or CONTINUE REFUELING, and only while the refueling panel is open. It never stops the fuel or disconnects." />
                                     <TextBlock Text="{Binding AlertVolumeText}" Foreground="#7CB9A9" Margin="0,8,0,0" />
                                     <Slider Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
                                             Value="{Binding AlertVolumePercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0" />

@@ -70,6 +70,18 @@ public sealed class WebAarPanelTests : IDisposable
         Assert.Null(WebAarPanel.Execute(aar, "step:CLEAR CONTACT"));
     }
 
+    [Theory]
+    [InlineData("Accepted", true)]
+    [InlineData("Astern", true)]
+    [InlineData("Suspended", true)]
+    [InlineData("ClearedContact", false)]
+    [InlineData("Refueling", false)]
+    public void TheAckHotkeyOnlyTakesTheRefuelingFurther(string state, bool isForward)
+    {
+        Operation(state);
+        Assert.Equal(isForward, CreateTanker().IsPanelStepForward);
+    }
+
     [Fact]
     public void ButtonsWorkOnlyWhenTheRefuelingAllowsThem()
     {
