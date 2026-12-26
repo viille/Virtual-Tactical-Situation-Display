@@ -204,6 +204,19 @@ In planned order:
 - [ ] show director view: the whole display without an own aircraft, built on the controller view
 - [ ] show debrief: timing, spacing, and crossed lines
 
+### 0.21: deeper simulator integration
+
+VTSD inside MSFS, without a second window or a tablet. It starts with a toolbar panel, because that works in any aircraft and leaves the aircraft's own GPS as it is.
+
+In planned order:
+
+- [ ] test in a live simulator that a panel in MSFS can open the VTSD page from the same computer; the rest depends on this
+- [ ] a simple scope page for the simulator's built-in browser: range rings, traffic, V-LARA reservations, and the ADIZ, with large text and few buttons, and without the map background
+- [ ] MSFS toolbar panel: the scope in a window inside the simulator that can be moved and resized, in any aircraft
+- [ ] test the panel in VR
+- [ ] install and remove the panel from the VTSD settings
+- [ ] optional: the scope on a cockpit screen, starting with the GPS of the Hawk T1, as a separate package
+
 ### Under the hood
 
 - [ ] record simulator data from real flights and replay it in automated tests
