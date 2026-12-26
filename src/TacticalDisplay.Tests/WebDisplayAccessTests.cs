@@ -17,6 +17,8 @@ public sealed class WebDisplayAccessTests
     {
         Assert.False(_access.IsAllowed(Tablet, Request(), out _));
         Assert.False(_access.IsAllowed(Tablet, Request("/?code=ABCD2346"), out _));
+        Assert.False(_access.IsAllowed(Tablet, Request("/api/snapshot?code=ABCD2345"), out var usedElsewhere));
+        Assert.False(usedElsewhere);
         Assert.True(_access.IsAllowed(Tablet, Request("/?code=abcd-2345"), out var usedCode));
         Assert.True(usedCode);
 

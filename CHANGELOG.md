@@ -61,6 +61,15 @@
 - Refueling panel for several receivers (`SeveralReceivers`, off by default): a tile for each boom and hose, buttons that name the receiver, `CALL TO LEFT` for the next one, and `BREAK AWAY - ALL`. A waiting receiver sees its place in the queue and who is at the tanker. The tablet has the same as a list. The map of the tanker marks each receiver with its boom or hose (`AarStationMark`), and the voice says it before the call (`AlertCall`).
 - Receivers can choose a tanker that is busy, and wait in its queue. The server already allowed it.
 - TacticalLink server: a refueling and a request wait 60 seconds instead of 12 for a crew that has lost the connection, and the refueling continues by itself when both are back (`ContinueWhenBothAreBack`). The tanker gives the clearances again. `RECONCILE` is now called `CONTINUE REFUELING` in VTSD and is rarely needed.
+- Ask the TacticalLink server for the refueling state when the connection opens and then every five seconds. Each answer led to the next question, which used up the message limit of the server.
+- TacticalLink: repeat only commands after a reconnect, not periodic messages, for two minutes instead of 24 hours, and at most ten a second.
+- X-Plane 12: a fuel write that was sent but cannot be measured is `Unknown`, as in MSFS, and no longer zero kilograms.
+- MSFS: ask the AAR Bridge again every ten seconds when it could not read the tanks at first (`RetryFuelReadAsync`).
+- TacticalLink server: a refueling that was already suspended ends when a crew leaves (`LimitSuspension`), a restarted program cancels its requests for the other crew too, and the oldest command results are forgotten instead of refusing new commands.
+- Updater: start the installed version again when an update cannot be installed.
+- Callsigns: keep the matches when the own pilot is missing from the VATSIM data.
+- `SIGN OUT` clears the browser data of the kneepad through WebView2 (`KneepadBrowserData`). It looked in the wrong folder and signed nobody out.
+- Tablet: accept the pairing code only on the page, where a wrong one costs a second.
 
 ## 0.16.4 - 2026-12-25
 All changes since 0.16.2, the previous final version. The release candidate sections below have the details.

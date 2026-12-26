@@ -123,6 +123,15 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
         }
     }
 
+    /// <summary>The bridge could not read the tanks when it was asked, for example because the aircraft was still loading.</summary>
+    internal bool HasNoFuelRead { get { lock (_gate) return !_canRead && _runtimeState == AarBridgeRuntimeState.ConnectedReadOnly; } }
+
+    internal async Task RetryFuelReadAsync(CancellationToken cancellationToken)
+    {
+        var response = await SendAsync("GET_CAPABILITIES", cancellationToken).ConfigureAwait(false);
+        if (response.Capabilities.Contains("fuel.read", StringComparer.Ordinal)) await ConnectAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task RefreshFuelStateAsync(CancellationToken cancellationToken)
     {
         if (!transport.IsConnected || !_canRead) return;

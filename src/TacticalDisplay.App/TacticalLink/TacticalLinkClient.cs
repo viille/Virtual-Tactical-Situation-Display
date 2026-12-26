@@ -20,6 +20,10 @@ public sealed class TacticalLinkClient : IAsyncDisposable
     private readonly object _telemetryLock = new();
     private readonly object _peerLock = new();
     private readonly Dictionary<string, TacticalPeer> _peers = new(StringComparer.Ordinal);
+    /// <summary>A command without an answer is repeated after a reconnect. An older one belongs to a situation that is over.</summary>
+    private static readonly TimeSpan CommandRetention = TimeSpan.FromMinutes(2);
+    /// <summary>The server accepts 15 messages a second after the first 20.</summary>
+    private static readonly TimeSpan ResendInterval = TimeSpan.FromMilliseconds(100);
     private readonly Dictionary<string, PendingModuleMessage> _pendingModuleMessages = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (long Revision, string Fingerprint, DateTimeOffset SeenAt)> _operationRevisions = new(StringComparer.Ordinal);
     private const string ReplacedCloseReason = "reconnected";
@@ -195,6 +199,12 @@ public sealed class TacticalLinkClient : IAsyncDisposable
                 operationId,
                 payload = payloadElement
             }, cancellationToken).ConfigureAwait(false);
+            return id;
+        }
+        // These are sent again at intervals anyway, and an old one would tell something that is no longer true.
+        if (kind is "FUEL_STATUS" or "GET_STATE" or "GET_PUSH_NUMBERS")
+        {
+            await SendModuleMessageAsync(new PendingModuleMessage(id, module, moduleProtocolVersion, kind, operationId, payloadElement, DateTimeOffset.UtcNow), cancellationToken).ConfigureAwait(false);
             return id;
         }
         var pendingKey = module + "\n" + id;
@@ -617,12 +627,13 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         lock (_pendingModuleMessages)
         {
             PrunePendingModuleMessages();
-            ids = _pendingModuleMessages.Keys.ToArray();
+            ids = _pendingModuleMessages.OrderBy(pair => pair.Value.CreatedAt).Select(pair => pair.Key).ToArray();
         }
         foreach (var id in ids)
         {
             if (cancellationToken.IsCancellationRequested) return;
             await SendPendingModuleMessageAsync(id, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(ResendInterval, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -650,21 +661,23 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         PendingModuleMessage? message;
         lock (_pendingModuleMessages) _pendingModuleMessages.TryGetValue(id, out message);
         if (message is null || ConnectionState != TacticalLinkConnectionState.Connected) return;
-        await SendAsync(new
-        {
-            type = "MODULE_MESSAGE",
-            module = message.Module,
-            moduleProtocolVersion = message.ProtocolVersion,
-            messageId = message.MessageId,
-            kind = message.Kind,
-            operationId = message.OperationId,
-            payload = message.Payload
-        }, cancellationToken).ConfigureAwait(false);
+        await SendModuleMessageAsync(message, cancellationToken).ConfigureAwait(false);
     }
+
+    private Task SendModuleMessageAsync(PendingModuleMessage message, CancellationToken cancellationToken) => SendAsync(new
+    {
+        type = "MODULE_MESSAGE",
+        module = message.Module,
+        moduleProtocolVersion = message.ProtocolVersion,
+        messageId = message.MessageId,
+        kind = message.Kind,
+        operationId = message.OperationId,
+        payload = message.Payload
+    }, cancellationToken);
 
     private void PrunePendingModuleMessages()
     {
-        var threshold = DateTimeOffset.UtcNow - TimeSpan.FromHours(24);
+        var threshold = DateTimeOffset.UtcNow - CommandRetention;
         foreach (var id in _pendingModuleMessages.Where(pair => pair.Value.CreatedAt < threshold).Select(pair => pair.Key).ToArray())
             _pendingModuleMessages.Remove(id);
     }

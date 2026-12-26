@@ -136,6 +136,25 @@ public sealed class MsfsAarFuelAdapterTests
     }
 
     /// <summary>An aircraft whose engines keep using fuel while the adapter writes and verifies.</summary>
+    [Fact]
+    public async Task FuelThatCouldNotBeReadAtFirstIsReadLater()
+    {
+        var transport = new FakeTransport { IsReadable = false };
+        var adapter = new MsfsAarFuelAdapter(transport);
+        await adapter.ConnectAsync(CancellationToken.None);
+        Assert.False(adapter.CanReadFuel);
+        Assert.True(adapter.HasNoFuelRead);
+        await adapter.RetryFuelReadAsync(CancellationToken.None);
+        Assert.True(adapter.HasNoFuelRead);
+
+        transport.IsReadable = true;
+        await adapter.RetryFuelReadAsync(CancellationToken.None);
+
+        Assert.False(adapter.HasNoFuelRead);
+        Assert.True(adapter.CanReadFuel);
+        Assert.True(adapter.CanWriteFuel);
+    }
+
     private sealed class BurningTransport(double burnKgPerSecond) : IAarBridgeTransport
     {
         private readonly System.Diagnostics.Stopwatch _elapsed = System.Diagnostics.Stopwatch.StartNew();
@@ -185,6 +204,7 @@ public sealed class MsfsAarFuelAdapterTests
         Func<double, double>? applyDelta = null) : IAarBridgeTransport
     {
         private double _fuelKg = initialFuelKg;
+        public bool IsReadable { get; set; } = true;
         public bool IsConnected => true;
         public void SimulateFuelBurn(int amountKg) => _fuelKg -= amountKg;
 
@@ -197,7 +217,7 @@ public sealed class MsfsAarFuelAdapterTests
             var response = request.Action switch
             {
                 "HELLO" => new AarBridgeResponse { RequestId = responseRequestId, Action = request.Action, ProtocolVersion = protocolVersion, Status = "Success" },
-                "GET_CAPABILITIES" => new AarBridgeResponse { RequestId = request.RequestId, Action = request.Action, ProtocolVersion = 2, Capabilities = writable ? ["fuel.read", "fuel.write"] : ["fuel.read"], Diagnostics = new() { WriteMethods = writable ? ["modern"] : [] }, Status = "Success" },
+                "GET_CAPABILITIES" => new AarBridgeResponse { RequestId = request.RequestId, Action = request.Action, ProtocolVersion = 2, Capabilities = !IsReadable ? [] : writable ? ["fuel.read", "fuel.write"] : ["fuel.read"], Diagnostics = new() { WriteMethods = writable ? ["modern"] : [] }, Status = "Success" },
                 "GET_FUEL_STATE" => new AarBridgeResponse { RequestId = request.RequestId, Action = request.Action, ProtocolVersion = 2, FuelState = State(_fuelKg), Status = "Success" },
                 "APPLY_FUEL_DELTA" => Apply(request),
                 _ => throw new InvalidOperationException("Unexpected bridge action: " + request.Action)

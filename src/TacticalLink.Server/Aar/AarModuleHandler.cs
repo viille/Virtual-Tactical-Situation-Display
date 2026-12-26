@@ -77,10 +77,13 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
                 state.TankerJoined = false;
                 state.Track = null;
                 state.Availability = peer.Capabilities.Contains("aar.tanker") ? "Unavailable" : "Off";
-                foreach (var request in _requests.Values.Where(item => item.Status == "Pending" && (item.TankerId == peer.ParticipantId || item.ReceiverId == peer.ParticipantId)))
+                foreach (var request in _requests.Values.Where(item => item.Status == "Pending" && (item.TankerId == peer.ParticipantId || item.ReceiverId == peer.ParticipantId)).ToArray())
                 {
                     request.Status = "Cancelled";
                     request.TerminalAt = _clock.GetUtcNow();
+                    // The program that was restarted knows nothing of the request, but the other crew does.
+                    Publish(request.TankerId == peer.ParticipantId ? request.ReceiverId : request.TankerId, "REQUEST_CANCELLED", null, null, RequestView(request));
+                    if (request.TankerId != peer.ParticipantId) Publish(request.TankerId, "QUEUE_UPDATED", null, null, QueueView(request.TankerId));
                 }
             }
             if (state.LastIdentity is { } previous && !SameIdentity(previous, peer)) FailOperations(peer.ParticipantId, "IDENTITY_CHANGED");
@@ -120,6 +123,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
                 if (operation.TankerId == participantId) operation.TankerReconnectRequired = true;
                 if (operation.ReceiverId == participantId) operation.ReceiverReconnectRequired = true;
                 Suspend(operation, "NETWORK_LOSS", explicitDisconnect ? TimeSpan.Zero : ReconnectTime);
+                // One that was already suspended had no time limit while both crews were there.
+                if (operation is { State: "Suspended", ReconnectDeadline: null }) LimitSuspension(operation, explicitDisconnect ? TimeSpan.Zero : ReconnectTime);
             }
             _ = userId;
         }
@@ -182,12 +187,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             }
 
             var safetyCommand = IsSafetyCommand(context.Kind);
-            if (RequiresIdempotencyCache(context.Kind) && !safetyCommand && context.Kind != "TRANSFER_ACK" &&
-                (GetParticipantEntryCount(context.ParticipantId) >= MaxResultsPerParticipant || GetGlobalEntryCount() >= MaxResultsGlobal))
-            {
-                context.Reply("MODULE_ERROR", context.OperationId, null, new { messageId = key, code = "IDEMPOTENCY_CAPACITY", message = "The bounded command result cache is full; retry after expired entries are removed." });
-                return Task.CompletedTask;
-            }
+            if (RequiresIdempotencyCache(context.Kind) && !safetyCommand && context.Kind != "TRANSFER_ACK") MakeRoomForResult(context.ParticipantId);
 
             var response = Execute(context, peer);
             if (context.Kind != "POSE_UPDATE" || response.Kind == "MODULE_ERROR")
@@ -1458,6 +1458,16 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             new { operation = ReceiverOperationView(operation), reason });
     }
 
+    private void LimitSuspension(AarOperation operation, TimeSpan time)
+    {
+        operation.ReconnectDeadline = _clock.GetUtcNow() + time;
+        operation.Revision++;
+        Publish(operation.TankerId, "OPERATION_SUSPENDED", operation.Id, operation.Revision,
+            new { operation = OperationView(operation), reason = "NETWORK_LOSS", reconnectDeadline = operation.ReconnectDeadline });
+        Publish(operation.ReceiverId, "OPERATION_SUSPENDED", operation.Id, operation.Revision,
+            new { operation = ReceiverOperationView(operation), reason = "NETWORK_LOSS" });
+    }
+
     private void PreserveCancelledTransfer(AarOperation operation, string safeState, TimeSpan? settlementTime = null)
     {
         if (operation.PendingTransfer is not { } pending) return;
@@ -1524,7 +1534,9 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         operation.PendingTransfer = null;
         operation.CaptureSince = null;
         operation.ReleaseSince = null;
-        operation.ReconnectDeadline = null;
+        // A crew that has already left must not hold the tanker forever.
+        operation.ReconnectDeadline = GetParticipant(operation.TankerId).IsConnected && GetParticipant(operation.ReceiverId).IsConnected
+            ? null : _clock.GetUtcNow() + ReconnectTime;
         operation.Revision++;
         Publish(operation.TankerId, "OPERATION_SUSPENDED", operation.Id, operation.Revision,
             new { operation = OperationView(operation), reason = "TRANSFER_SETTLEMENT_TIMEOUT" });
@@ -1940,6 +1952,20 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
                      !_operations.Values.Any(operation => operation.TankerId == pair.Key || operation.ReceiverId == pair.Key) &&
                      !_requests.Values.Any(request => request.TankerId == pair.Key || request.ReceiverId == pair.Key)).ToArray())
             _participants.Remove(participant.Key);
+    }
+
+    /// <summary>Forgets the oldest results, first those of what is over. A long evening must never end in refused commands.</summary>
+    private void MakeRoomForResult(string participantId)
+    {
+        while (true)
+        {
+            var isOwnFull = GetParticipantEntryCount(participantId) >= MaxResultsPerParticipant;
+            if (!isOwnFull && GetGlobalEntryCount() < MaxResultsGlobal) return;
+            var oldest = _results.Where(pair => !isOwnFull || pair.Key == participantId)
+                .SelectMany(pair => pair.Value.Select(entry => (ParticipantId: pair.Key, MessageId: entry.Key, Entry: entry.Value)))
+                .OrderBy(item => GetExpiry(item.Entry) == DateTimeOffset.MaxValue).ThenBy(item => item.Entry.CreatedAt).First();
+            _results[oldest.ParticipantId].Remove(oldest.MessageId);
+        }
     }
 
     private int GetParticipantEntryCount(string participantId) => _results.TryGetValue(participantId, out var entries) ? entries.Count : 0;

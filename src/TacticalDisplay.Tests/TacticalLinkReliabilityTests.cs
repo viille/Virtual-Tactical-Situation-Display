@@ -263,6 +263,60 @@ public sealed class TacticalLinkReliabilityTests
         finally { listener.Stop(); }
     }
 
+    [Fact]
+    public async Task AnswersFromTheRefuelingServerDoNotLeadToMoreQuestions()
+    {
+        var recorder = new RecordingModule();
+        await using var server = await Server.StartAsync(CreateHub(moduleRouter: new ModuleRouter([recorder])));
+        await using var client = server.CreateClient("user");
+        using var aar = new AarClient(client, CancellationToken.None);
+        await client.ConnectAsync(CancellationToken.None);
+        await WaitUntilAsync(() => recorder.Count("GET_STATE") > 0);
+        await Task.Delay(1500);
+        Assert.InRange(recorder.Count("GET_STATE"), 1, 3);
+        Assert.Equal(1, server.Connections);
+    }
+
+    [Fact]
+    public async Task OnlyUnansweredCommandsAreRepeatedAfterAReconnectAndNotAllAtOnce()
+    {
+        var recorder = new RecordingModule();
+        await using var server = await Server.StartAsync(CreateHub(moduleRouter: new ModuleRouter([recorder])));
+        await using var client = server.CreateClient("user");
+        await client.ConnectAsync(CancellationToken.None);
+        await WaitUntilAsync(() => client.LocalParticipantId is not null);
+        // The server refuses more than 20 at once.
+        for (var batch = 0; batch < 2; batch++)
+        {
+            for (var index = 0; index < 12; index++) await client.SendModuleMessageAsync("aar", 1, "HOLD", null, new { index }, CancellationToken.None);
+            await client.SendModuleMessageAsync("aar", 1, "FUEL_STATUS", null, new { }, CancellationToken.None);
+            await Task.Delay(1000);
+        }
+        Assert.Equal(24, recorder.Count("HOLD"));
+
+        server.AbortAll();
+        await WaitUntilAsync(() => recorder.Count("HOLD") == 48);
+
+        Assert.Equal(2, recorder.Count("FUEL_STATUS"));
+        Assert.Equal(2, server.Connections);
+    }
+
+    /// <summary>Answers only questions about the state.</summary>
+    private sealed class RecordingModule : IModuleMessageHandler
+    {
+        private readonly ConcurrentQueue<string> _kinds = new();
+        public string Module => "aar";
+        public int ProtocolVersion => 1;
+        public int Count(string kind) => _kinds.Count(item => item == kind);
+
+        public Task HandleAsync(ModuleCommandContext context, CancellationToken cancellationToken)
+        {
+            _kinds.Enqueue(context.Kind);
+            if (context.Kind == "GET_STATE") context.Reply("AAR_STATE", null, null, new { });
+            return Task.CompletedTask;
+        }
+    }
+
     private static readonly TacticalLinkClientTimings FastTimings = new()
     {
         ReconnectDelays = [TimeSpan.FromMilliseconds(20)]

@@ -125,6 +125,11 @@ public sealed class AarFuelAdapterFeed : ITrafficDataFeed, IAarPoseSource, IAarF
             {
                 try
                 {
+                    if (adapter.HasNoFuelRead && DateTimeOffset.UtcNow >= nextConnectionAttemptAt)
+                    {
+                        nextConnectionAttemptAt = DateTimeOffset.UtcNow.AddSeconds(10);
+                        await adapter.RetryFuelReadAsync(cancellationToken).ConfigureAwait(false);
+                    }
                     await adapter.RefreshFuelStateAsync(cancellationToken).ConfigureAwait(false);
                     failedRefreshes = 0;
                 }

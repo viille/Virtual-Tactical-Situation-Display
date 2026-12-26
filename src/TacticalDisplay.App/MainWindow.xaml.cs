@@ -74,6 +74,7 @@ public partial class MainWindow : Window
         ApplyWebDisplayServerState();
         RestoreWindowSize();
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        _viewModel.ClearKneepadBrowserData = ClearKneepadBrowserDataAsync;
         _viewModel.HotkeyBindingsChanged += OnHotkeyBindingsChanged;
         _viewModel.SettingsRequested += OnSettingsRequested;
         _viewModel.Replay.Started += OnReplayStarted;
@@ -816,6 +817,13 @@ public partial class MainWindow : Window
         }
 
         Process.Start(new ProcessStartInfo { FileName = _viewModel.CloudDashboardUri.AbsoluteUri, UseShellExecute = true });
+    }
+
+    private async Task ClearKneepadBrowserDataAsync()
+    {
+        await KneepadBrowserData.ClearAsync(AppDataPaths.WebViewUserDataDirectory, new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle());
+        // An open page shows the account until it is loaded again.
+        foreach (var webView in _kneepadWebViews.Values) webView.CoreWebView2?.Reload();
     }
 
     private async Task InitializeKneepadWebViewsAsync()

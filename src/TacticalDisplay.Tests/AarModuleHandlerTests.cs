@@ -1102,6 +1102,43 @@ public sealed class AarModuleHandlerTests
         Assert.Equal("Accepted", fixture.Rig.OperationState(fixture.OperationId));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CrewThatLeavesAStoppedRefuelingDoesNotHoldTheOtherForever(bool isExplicit)
+    {
+        var fixture = await CreatePendingTransferAsync();
+        await fixture.Rig.Send("tanker", "STOP_TRANSFER", new { }, operationId: fixture.OperationId);
+        fixture.Clock.Advance(TimeSpan.FromSeconds(37));
+        fixture.Rig.Handler.ProcessLifecycleTick();
+        Assert.Equal("Suspended", fixture.Rig.OperationState(fixture.OperationId));
+
+        fixture.Rig.Handler.OnParticipantDisconnected("user-r", "receiver", isExplicit);
+        fixture.Clock.Advance(isExplicit ? TimeSpan.FromSeconds(1) : TimeSpan.FromMinutes(5));
+        fixture.Rig.Handler.ProcessLifecycleTick();
+
+        Assert.Equal("Failed", fixture.Rig.OperationState(fixture.OperationId));
+    }
+
+    [Theory]
+    [InlineData("receiver", "tanker")]
+    [InlineData("tanker", "receiver")]
+    public async Task RestartOfOneProgramTellsTheOtherCrewThatTheRequestIsGone(string restarted, string other)
+    {
+        var rig = new Rig();
+        await rig.PrepareTankerAndReceiver();
+        var requestId = rig.RequestIdFrom(await rig.Request("receiver", "tanker", 100));
+
+        rig.Reconnect(restarted, 2, "new-process-instance");
+
+        var cancelled = Assert.Single(rig.HandlerEvents, item => item.Kind == "REQUEST_CANCELLED");
+        Assert.Equal(other, cancelled.ParticipantId);
+        Assert.Equal(requestId, JsonSerializer.SerializeToElement(cancelled.Payload).GetProperty("requestId").GetString());
+        if (other != "tanker") return;
+        var queue = JsonSerializer.SerializeToElement(rig.HandlerEvents.Last(item => item.Kind == "QUEUE_UPDATED" && item.ParticipantId == "tanker").Payload);
+        Assert.Equal(0, queue.GetProperty("pending").GetArrayLength());
+    }
+
     [Fact]
     public async Task ExactCancelledTransferSettlementBeforeDeadlineIsNotSuspendedLater()
     {
@@ -1316,16 +1353,12 @@ public sealed class AarModuleHandlerTests
 
     private static async Task FillOrdinaryCommandCacheAsync(LongRunningTransferFixture fixture)
     {
-        SendResult? result = null;
         for (var index = 0; index < 300; index++)
         {
-            result = await fixture.Rig.Send("tanker", "SET_PLANNED_ONLOAD", new { operationId = fixture.OperationId, plannedKg = 3500 },
+            var result = await fixture.Rig.Send("tanker", "SET_PLANNED_ONLOAD", new { operationId = fixture.OperationId, plannedKg = 3500 },
                 $"cache-pressure-{index}", operationId: fixture.OperationId);
-            if (result.LastKind == "MODULE_ERROR" && JsonSerializer.Serialize(result.LastPayload).Contains("IDEMPOTENCY_CAPACITY", StringComparison.Ordinal))
-                break;
+            Assert.DoesNotContain("IDEMPOTENCY_CAPACITY", JsonSerializer.Serialize(result.LastPayload));
         }
-        Assert.NotNull(result);
-        Assert.Contains("IDEMPOTENCY_CAPACITY", JsonSerializer.Serialize(result!.LastPayload));
     }
 
     private static Task<SendResult> AcknowledgeCancelledTransferAsync(PendingTransferFixture fixture, string participant) =>

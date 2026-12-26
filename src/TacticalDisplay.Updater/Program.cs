@@ -123,8 +123,10 @@ try
         return 7;
     }
 
-    statusWindow.SetStatus("Update failed.");
-    Thread.Sleep(2500);
+    statusWindow.SetStatus("Update failed. Keeping this version.");
+    PumpingWait(TimeSpan.FromMilliseconds(2500));
+    // The app was closed for the update, so it must come back.
+    if (File.Exists(targetExePath)) StartUpdatedApp(targetExePath);
     return 5;
 }
 catch

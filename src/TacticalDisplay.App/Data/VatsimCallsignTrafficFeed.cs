@@ -246,6 +246,11 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
             {
                 identity = identity! with { Callsign = ownPilot.Callsign };
             }
+            else if (ownPilot is null)
+            {
+                // Missing from the data, for example during an outage: the last known callsign still counts.
+                identity = GetPublicationIdentity();
+            }
             ResetIdentityStateIfChanged(identity);
             pilots = ExcludeOwnshipPilots(pilots, identity);
             _lastPilots = pilots;

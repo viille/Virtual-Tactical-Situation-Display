@@ -176,7 +176,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 return;
             }
 
-            var isPage = method == "GET" && path is "/" or "/index.html";
+            var isPage = request.IsPage;
             if (!_access.IsAllowed((client.Client.RemoteEndPoint as IPEndPoint)?.Address, request, out var usedCode))
             {
                 if (isPage)
