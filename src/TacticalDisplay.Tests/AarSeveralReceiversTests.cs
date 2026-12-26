@@ -133,8 +133,17 @@ public sealed class AarSeveralReceiversTests
             _client = new AarClient(_link, CancellationToken.None);
             _fuel = new AarFuelTransferCoordinator(_client, () => null, () => 0, CancellationToken.None);
             foreach (var other in fleet.Position.Keys.Where(other => other != id))
-                _link.HandleMessage(JsonSerializer.Serialize(new { protocolVersion = 1, type = "PEER_ENTER", participantId = other, callsign = other.ToUpperInvariant(), aircraftType = "F18", capabilities = new[] { "aar.receiver" }, operationalStates = new Dictionary<string, string>(),
-                    telemetry = new { sequence = 1, sampleTimestampUtc = DateTimeOffset.UtcNow, latitudeDeg = 60, longitudeDeg = 25, altitudeFt = 19900, headingDeg = 300, groundTrackDeg = 300, speedKt = 280 } }));
+                _link.HandleMessage(JsonSerializer.Serialize(new
+                {
+                    protocolVersion = 1,
+                    type = "PEER_ENTER",
+                    participantId = other,
+                    callsign = other.ToUpperInvariant(),
+                    aircraftType = "F18",
+                    capabilities = new[] { "aar.receiver" },
+                    operationalStates = new Dictionary<string, string>(),
+                    telemetry = new { sequence = 1, sampleTimestampUtc = DateTimeOffset.UtcNow, latitudeDeg = 60, longitudeDeg = 25, altitudeFt = 19900, headingDeg = 300, groundTrackDeg = 300, speedKt = 280 }
+                }));
             var sequence = 0;
             foreach (var (kind, operationId, revision, payload) in fleet.EventsFor(id))
                 _link.HandleMessage(JsonSerializer.Serialize(new { protocolVersion = 1, type = "MODULE_EVENT", module = "aar", moduleProtocolVersion = 1, transportSequence = ++sequence, kind, operationId, operationRevision = revision, payload }));

@@ -208,10 +208,14 @@ public sealed class RefuelingSoundTests : IDisposable
     [InlineData(true, true, null)]
     public void OnlyATankerWithSeveralReceiversHearsTheHose(bool several, bool isReceiver, string? expected)
     {
-        void Report(string state) => Receive("AAR_STATE", new { queue = new { severalReceivers = several }, operations = new[] { new
+        void Report(string state) => Receive("AAR_STATE", new
+        {
+            queue = new { severalReceivers = several },
+            operations = new[] { new
         {
             operationId = "op", tankerParticipantId = isReceiver ? null : "tanker", state, slot = "Active", station = "Left", operationRevision = ++_revision
-        } } });
+        } }
+        });
         Report("Contact");
         Report("Refueling");
         Report("Suspended");

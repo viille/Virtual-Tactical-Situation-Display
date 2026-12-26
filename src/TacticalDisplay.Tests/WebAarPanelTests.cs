@@ -163,8 +163,13 @@ public sealed class WebAarPanelTests : IDisposable
     {
         _link.HandleMessage(JsonSerializer.Serialize(new
         {
-            protocolVersion = 1, type = "PEER_ENTER", participantId = "mmf52", callsign = "MMF52", aircraftType = "A332",
-            capabilities = new[] { "aar.tanker" }, operationalStates = new Dictionary<string, string> { ["tankerAvailability"] = availability }
+            protocolVersion = 1,
+            type = "PEER_ENTER",
+            participantId = "mmf52",
+            callsign = "MMF52",
+            aircraftType = "A332",
+            capabilities = new[] { "aar.tanker" },
+            operationalStates = new Dictionary<string, string> { ["tankerAvailability"] = availability }
         }));
         var aar = new AarViewModel(_client, _fuel, _link, new TacticalDisplaySettings(), () => null,
             () => [.. _link.NearbyPeers.Select(peer => new TacticalLinkPeerDisplay(peer.ParticipantId, peer.Callsign, peer.AircraftType ?? "", "", ""))],
