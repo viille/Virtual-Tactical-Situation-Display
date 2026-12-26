@@ -32,10 +32,11 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
     private readonly object _stateLock = new();
     private readonly object _commBusLock = new();
     private readonly ConcurrentDictionary<string, PendingAarBridgeResponse> _pendingAarBridgeResponses = new(StringComparer.Ordinal);
-    private readonly StringBuilder _aarBridgeResponseBuffer = new();
+    private readonly CommBusMessageAssembler _aarBridgeResponse = new();
     private NativeSimConnectApi? _activeSimConnectApi;
     private IntPtr _activeSimConnectHandle;
-    private uint _aarBridgeResponseParts;
+    /// <summary>The user has loaded another aircraft.</summary>
+    public event EventHandler? AircraftLoaded;
     private CancellationTokenSource? _loopCts;
     private Task? _loopTask;
     private bool _isRunning;
@@ -252,8 +253,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             {
                 _activeSimConnectApi = api;
                 _activeSimConnectHandle = simHandle;
-                _aarBridgeResponseBuffer.Clear();
-                _aarBridgeResponseParts = 0;
+                _aarBridgeResponse.Clear();
             }
             var subscribeCommBus = api.SubscribeToCommBusEvent;
             if (subscribeCommBus is not null)
@@ -266,6 +266,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             else DataSourceDebugLog.Important(LogSource, "CommBus API unavailable | response event subscription function missing");
             api.SubscribeToSystemEvent(simHandle, (uint)SystemEventId.ObjectAdded, "ObjectAdded");
             api.SubscribeToSystemEvent(simHandle, (uint)SystemEventId.ObjectRemoved, "ObjectRemoved");
+            api.SubscribeToSystemEvent(simHandle, (uint)SystemEventId.AircraftLoaded, "AircraftLoaded");
             ConfigureDataDefinitions(api, simHandle);
             SetConnected(true);
 
@@ -422,6 +423,11 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                         LogSource,
                         $"SimConnect exception received; recycling session | exception={exception.dwException} sendId={exception.dwSendID} index={exception.dwIndex}");
                     return false;
+                case SimConnectRecvId.EventFilename:
+                    // AircraftLoaded is the only event with a file name that this feed subscribes to.
+                    DataSourceDebugLog.Info(LogSource, "Aircraft loaded");
+                    AircraftLoaded?.Invoke(this, EventArgs.Empty);
+                    break;
                 case SimConnectRecvId.EventObjectAddRemove:
                     HandleObjectAddRemove(pData);
                     break;
@@ -446,24 +452,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         var payloadLength = checked((int)byteCount - 32);
         var bytes = new byte[payloadLength];
         Marshal.Copy(IntPtr.Add(pData, 32), bytes, 0, payloadLength);
-        var chunk = Encoding.UTF8.GetString(bytes).TrimEnd('\0');
-        string? completeMessage = null;
-        lock (_commBusLock)
-        {
-            if (prefix.PartIndex == 0)
-            {
-                _aarBridgeResponseBuffer.Clear();
-                _aarBridgeResponseParts = prefix.Parts;
-            }
-            if (_aarBridgeResponseParts != prefix.Parts) return;
-            _aarBridgeResponseBuffer.Append(chunk);
-            if (prefix.PartIndex + 1 == prefix.Parts)
-            {
-                completeMessage = _aarBridgeResponseBuffer.ToString();
-                _aarBridgeResponseBuffer.Clear();
-                _aarBridgeResponseParts = 0;
-            }
-        }
+        string? completeMessage;
+        lock (_commBusLock) completeMessage = _aarBridgeResponse.Add(prefix.PartIndex, prefix.Parts, bytes);
         if (completeMessage is null) return;
 
         try
@@ -1213,7 +1203,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
     private enum SystemEventId : uint
     {
         ObjectAdded = 500,
-        ObjectRemoved = 501
+        ObjectRemoved = 501,
+        AircraftLoaded = 502
     }
 
     private enum SimConnectPeriod : uint

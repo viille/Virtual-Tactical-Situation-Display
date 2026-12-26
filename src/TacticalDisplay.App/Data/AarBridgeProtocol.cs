@@ -19,13 +19,18 @@ public sealed record AarBridgeRequest(
     [property: JsonPropertyName("protocolVersion")] int ProtocolVersion,
     [property: JsonPropertyName("clientVersion")] string ClientVersion,
     [property: JsonPropertyName("deltaKg")] double? DeltaKg = null,
-    [property: JsonPropertyName("writeMethod")] string? WriteMethod = null);
+    [property: JsonPropertyName("writeMethod")] string? WriteMethod = null,
+    [property: JsonPropertyName("operationId")] string? OperationId = null,
+    [property: JsonPropertyName("durationMs")] int? DurationMs = null);
 
 public sealed record AarBridgeResponse
 {
     [JsonPropertyName("requestId")] public string? RequestId { get; init; }
     [JsonPropertyName("action")] public string? Action { get; init; }
     [JsonPropertyName("protocolVersion")] public int? ProtocolVersion { get; init; }
+    /// <summary>Only in HELLO, and only from bridges that know more than protocol 1.</summary>
+    [JsonPropertyName("maxProtocolVersion")] public int? MaxProtocolVersion { get; init; }
+    [JsonPropertyName("operation")] public AarBridgeOperation? Operation { get; init; }
     [JsonPropertyName("bridgeVersion")] public string? BridgeVersion { get; init; }
     [JsonPropertyName("status")] public string? Status { get; init; }
     [JsonPropertyName("error")] public string? Error { get; init; }
@@ -34,6 +39,15 @@ public sealed record AarBridgeResponse
     [JsonPropertyName("requestedKg")] public double? RequestedKg { get; init; }
     [JsonPropertyName("appliedKg")] public double? AppliedKg { get; init; }
     [JsonPropertyName("diagnostics")] public AarBridgeDiagnostics? Diagnostics { get; init; }
+}
+
+/// <summary>State of a protocol 2 fuel operation: Running, Completed, Stopped, Failed, or Unknown when the bridge never received it.</summary>
+public sealed record AarBridgeOperation
+{
+    [JsonPropertyName("operationId")] public string? OperationId { get; init; }
+    [JsonPropertyName("state")] public string? State { get; init; }
+    [JsonPropertyName("writtenKg")] public double? WrittenKg { get; init; }
+    [JsonPropertyName("reason")] public string? Reason { get; init; }
 }
 
 public sealed record AarBridgeDiagnostics

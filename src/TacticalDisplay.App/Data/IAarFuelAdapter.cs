@@ -1,6 +1,7 @@
 namespace TacticalDisplay.App.Data;
 
-public enum AarFuelApplyStatus { Success, Partial, Failed }
+/// <summary>Unknown means that fuel may have moved but could not be measured, so no amount may be reported.</summary>
+public enum AarFuelApplyStatus { Success, Partial, Failed, Unknown }
 
 public sealed record AarFuelReading(double CurrentFuelKg, double CapacityKg, DateTimeOffset SampledAtUtc);
 

@@ -1,3 +1,5 @@
+using TacticalDisplay.App.Services;
+
 namespace TacticalDisplay.App.Data;
 
 public sealed record AarFuelProposalResult(
@@ -141,6 +143,14 @@ public sealed class AarFuelProposalProcessor
         catch (Exception ex)
         {
             application = new AarFuelApplyResult(deltaKg, 0, AarFuelApplyStatus.Failed, ex.Message);
+        }
+
+        if (application.Status == AarFuelApplyStatus.Unknown)
+        {
+            // Without a measured amount there is nothing true to acknowledge; TacticalLink then ends the operation safely.
+            lock (_gate) _inFlight.Remove(proposalId);
+            DataSourceDebugLog.Important("AAR", $"Fuel result unknown, not acknowledged | operationId={operationId} proposalId={proposalId} reason={application.Error}");
+            return null;
         }
 
         var appliedKg = double.IsFinite(application.AppliedKg) ? Math.Abs(application.AppliedKg) : 0;
