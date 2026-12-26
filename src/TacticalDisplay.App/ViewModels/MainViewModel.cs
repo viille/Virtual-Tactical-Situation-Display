@@ -2710,19 +2710,23 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     public void CycleTargetAffiliation(string targetId)
     {
+        var shown = Picture?.Targets.FirstOrDefault(target => string.Equals(target.Id, targetId, StringComparison.OrdinalIgnoreCase))?.Category ?? TargetCategory.Unknown;
+        SetTargetMark(targetId, TargetMarks.Next(TargetMarks.Apply(shown, GetTargetMark(targetId))));
+    }
+
+    /// <summary><see cref="ManualAffiliation.Neutral"/> when VTSD chooses the symbol itself.</summary>
+    public ManualAffiliation GetTargetMark(string targetId) =>
+        _manualTargetMetadata.TryGetValue(targetId, out var metadata) ? metadata.Affiliation : ManualAffiliation.Neutral;
+
+    public void SetTargetMark(string targetId, ManualAffiliation mark)
+    {
         if (!_manualTargetMetadata.TryGetValue(targetId, out var metadata))
         {
-            metadata = new ManualTargetMetadata { Id = targetId, Affiliation = ManualAffiliation.Neutral };
+            metadata = new ManualTargetMetadata { Id = targetId };
             _manualTargetMetadata[targetId] = metadata;
         }
 
-        metadata.Affiliation = metadata.Affiliation switch
-        {
-            ManualAffiliation.Neutral => ManualAffiliation.Friendly,
-            ManualAffiliation.Friendly => ManualAffiliation.Enemy,
-            _ => ManualAffiliation.Neutral
-        };
-
+        metadata.Affiliation = mark;
         SaveManualTargets();
         Raise(nameof(ManualTargetMetadata));
         RefreshPicture();
@@ -2861,14 +2865,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         var displayName = string.IsNullOrWhiteSpace(metadata.DisplayName) ? target.DisplayName : metadata.DisplayName!;
-        var category = metadata.Affiliation switch
-        {
-            ManualAffiliation.Friendly => TargetCategory.Friend,
-            ManualAffiliation.Enemy => TargetCategory.Enemy,
-            _ => target.Category is TargetCategory.Friend or TargetCategory.Enemy ? TargetCategory.Unknown : target.Category
-        };
-
-        return target with { DisplayName = displayName, Category = category };
+        return target with { DisplayName = displayName, Category = TargetMarks.Apply(target.Category, metadata.Affiliation) };
     }
 }
 
