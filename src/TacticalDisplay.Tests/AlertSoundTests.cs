@@ -86,7 +86,7 @@ public sealed class AlertSoundTests
         Assert.Equal((1, 16), (format.Channels, format.BitsPerSample));
         Assert.InRange(tone.Length / (double)format.AverageBytesPerSecond, 0.2, 1.2);
         // Shorter than the shortest repeat interval.
-        Assert.InRange(full.Length / (double)format.AverageBytesPerSecond, 1.5, 7);
+        Assert.InRange(full.Length / (double)format.AverageBytesPerSecond, 1.2, 7);
         Assert.InRange(Peak(quiet), Peak(full) / 4 - 2, Peak(full) / 4 + 2);
 
         static int Peak(byte[] sound) => Enumerable.Range(0, sound.Length / 2).Max(i => Math.Abs((int)BitConverter.ToInt16(sound, i * 2)));

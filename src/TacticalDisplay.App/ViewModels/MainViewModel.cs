@@ -80,6 +80,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private readonly AreaMonitor _areaMonitor = new();
     private readonly AlertSoundPolicy _alertSoundPolicy = new();
     private readonly AlertSoundPlayer _alertSoundPlayer = new();
+    private readonly AlertSoundQueue _alertSoundQueue = new();
+    private readonly AarSoundTracker _aarSoundTracker = new();
     private readonly PdfBriefing _pdfBriefing = new(WindowsPdf.OpenAsync);
     private (string Path, int Number)? _pdfRequest;
     private string? _pdfShownPath;
@@ -162,6 +164,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             () => _tacticalLink.LocalCapabilities.Contains("aar.receiver"), () => IsTacticalLinkConnected,
             UpdateAarSampling, _runCts.Token);
         _aarViewModel.PropertyChanged += OnAarViewModelPropertyChanged;
+        _aarClient.EventReceived += OnAarEventReceived;
         _feed.ConnectionChanged += OnConnectionChanged;
         _feed.SnapshotReceived += OnSnapshotReceived;
         if (_feed is IAarPoseSource initialPoseSource) initialPoseSource.AarPoseSampled += OnAarPoseSampled;
@@ -414,6 +417,18 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             if (Settings.AreaAlerts == value) return;
             Settings.AreaAlerts = value;
             _areaMonitor.Reset();
+            SaveSettings();
+            Raise();
+        }
+    }
+
+    public bool RefuelingSounds
+    {
+        get => Settings.RefuelingSounds;
+        set
+        {
+            if (Settings.RefuelingSounds == value) return;
+            Settings.RefuelingSounds = value;
             SaveSettings();
             Raise();
         }
@@ -1511,7 +1526,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _adizClearanceChangedAt = Stopwatch.GetTimestamp();
         HasAdizClearance = !HasAdizClearance;
         _adizMonitor.Reset();
-        _alertSoundPlayer.Stop();
+        if (_alertSoundQueue.Silence(sound => sound is AlertSound.AdizAhead or AlertSound.AdizTurnAway, DateTimeOffset.UtcNow)) _alertSoundPlayer.Stop();
         UpdateAlerts();
     }
 
@@ -1519,6 +1534,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private void UpdateAlerts()
     {
         var now = DateTimeOffset.UtcNow;
+        PlayNextSound(now);
         var ownship = _repository.Ownship;
         var warning = ownship is null ? null : _adizMonitor.Update(ownship, Airspaces, HasAdizClearance, now);
         AreaWarning? areaWarning = null;
@@ -1552,12 +1568,35 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
-    private void PlayAlert(AlertSound alert) =>
-        _alertSoundPlayer.Play(alert, Settings.AlertSounds, Settings.AlertVolume, Settings.AlertOutputDevice);
+    private void PlayAlert(AlertSound alert)
+    {
+        var now = DateTimeOffset.UtcNow;
+        _alertSoundQueue.Offer(alert, now);
+        PlayNextSound(now);
+    }
+
+    private void PlayNextSound(DateTimeOffset now)
+    {
+        if (_alertSoundQueue.Next(now, sound => AlertSoundPlayer.GetLength(sound, Settings.AlertSounds == AlertSoundMode.ToneOnly ? AlertSoundMode.ToneOnly : AlertSoundMode.ToneAndVoice)) is { } next)
+            _alertSoundPlayer.Play(next, Settings.AlertSounds, Settings.AlertVolume, Settings.AlertOutputDevice);
+    }
+
+    // Events come one at a time from the connection, in their order.
+    private void OnAarEventReceived(object? sender, TacticalLinkModuleEvent message)
+    {
+        if (_aarSoundTracker.Update(_aarClient.State, message, _tacticalLink.LocalParticipantId) is not { } sound) return;
+        _ = Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (Settings.RefuelingSounds) PlayAlert(sound);
+        });
+    }
 
     private void AcknowledgeAlert()
     {
-        _alertSoundPolicy.Acknowledge(DateTimeOffset.UtcNow);
+        var now = DateTimeOffset.UtcNow;
+        _alertSoundPolicy.Acknowledge(now);
+        // The refueling calls that wait have not been heard yet.
+        _alertSoundQueue.Silence(sound => !AlertSoundQueue.IsRefueling(sound), now);
         _alertSoundPlayer.Stop();
     }
 

@@ -11,5 +11,10 @@ public enum AlertSound
     AreaLimit,
     Altitude,
     AreaClosing15,
-    AreaClosing5
+    AreaClosing5,
+    RefuelingRequest,
+    Contact,
+    Disconnect,
+    RefuelingComplete,
+    Breakaway
 }

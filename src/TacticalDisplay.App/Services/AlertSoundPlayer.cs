@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using NAudio.Wave;
 using TacticalDisplay.Core.Models;
@@ -7,6 +8,8 @@ namespace TacticalDisplay.App.Services;
 /// <summary>Plays the built-in alert clips. A computer without a working sound device only goes without the sound.</summary>
 public sealed class AlertSoundPlayer : IDisposable
 {
+    private static readonly ConcurrentDictionary<(AlertSound Alert, AlertSoundMode Mode), TimeSpan> Lengths = new();
+
     private readonly object _lock = new();
     private WaveOutEvent? _output;
     private int _request;
@@ -76,6 +79,12 @@ public sealed class AlertSoundPlayer : IDisposable
 
     public void Dispose() => Stop();
 
+    public static TimeSpan GetLength(AlertSound alert, AlertSoundMode mode) => Lengths.GetOrAdd((alert, mode), static key =>
+    {
+        var (sound, format) = CreateSound(key.Alert, key.Mode, 1);
+        return TimeSpan.FromSeconds((double)sound.Length / format.AverageBytesPerSecond);
+    });
+
     internal static (byte[] Sound, WaveFormat Format) CreateSound(AlertSound alert, AlertSoundMode mode, double volume)
     {
         var (tone, voice) = alert switch
@@ -89,6 +98,11 @@ public sealed class AlertSoundPlayer : IDisposable
             AlertSound.Altitude => ("tone-1", "altitude"),
             AlertSound.AreaClosing15 => ("tone-1", "area-closing-15"),
             AlertSound.AreaClosing5 => ("tone-1", "area-closing-5"),
+            AlertSound.RefuelingRequest => ("tone-1", "refuel-request"),
+            AlertSound.Contact => ("tone-1", "contact"),
+            AlertSound.Disconnect => ("tone-1", "disconnect"),
+            AlertSound.RefuelingComplete => ("tone-1", "refuel-complete"),
+            AlertSound.Breakaway => ("tone-3", "breakaway"),
             _ => throw new ArgumentOutOfRangeException(nameof(alert))
         };
         using var sound = new MemoryStream();

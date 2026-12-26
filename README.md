@@ -69,7 +69,7 @@ The tablet has the same buttons in the same places, without `TAC`, `WEB`, settin
 
 A warning appears at the bottom before you reach the ADIZ and inside it. If you have a clearance, press `CLEARANCE` in the warning. `ADIZ CLEARED` then stays on the display; press it to turn the warnings on again. The Russian border always warns.
 
-The warnings also sound on the computer, not on the tablet. Click or tap the warning text to acknowledge it: the sound stops until the situation gets worse. You can also set an `Acknowledge alert (ACK)` hotkey. Active TSA and TRA areas give a single call before you fly into one, before you leave it, and before its reservation ends. The volume and the output device are in the settings under `Sound`.
+The warnings also sound on the computer, not on the tablet. Click or tap the warning text to acknowledge it: the sound stops until the situation gets worse. You can also set an `Acknowledge alert (ACK)` hotkey. Active TSA and TRA areas give a single call before you fly into one, before you leave it, and before its reservation ends. VTSD does not know which area is yours: active areas side by side count as one, so there is no call when you cross into an area that someone else has reserved beside yours. The volume and the output device are in the settings under `Sound`.
 
 **Top: how it looks**
 - `N/HDG`: north up or your heading up
@@ -165,7 +165,7 @@ In planned order:
 - [ ] receiver guidance on the scope and tablet: distance, lateral and vertical offset, closure rate, and contact state
 - [ ] rendezvous help for both: heading and time to the selected tanker, and for the tanker the distance and arrival time of each receiver
 - [ ] tanker track on the map, shared with the receivers, with altitude, speed, and time to the next turn
-- [ ] sounds for a new request, contact, disconnect, breakaway, and completed transfer
+- [x] sounds for a new request, contact, disconnect, breakaway, and completed transfer
 - [ ] separate contact areas for boom and drogue refueling, by aircraft type
 - [ ] bingo fuel: when to leave for the selected airport or tanker
 - [ ] your own colors for active reservations, upcoming reservations, and open ATC, with a button that brings the defaults back; red stays the same for everyone
@@ -183,7 +183,6 @@ In planned order:
   - `THREAT`: enemy and unknown targets from the nearest, with bearing, distance, altitude, aspect, and closure rate
   - `AREA`: active and upcoming V-LARA reservations nearby, with altitudes and time left
 - [ ] flight overview: fuel and state of every member in the `GROUP` list
-- [ ] training area monitor: pick your reserved V-LARA area to see the distance to its edge and the time left on the reservation all the time
 - [ ] grouping of close targets into one symbol with count and altitude
 - [ ] picture call: the situation as one line to read on the radio or hear as live speech (Kokoro, an optional download)
 

@@ -46,6 +46,7 @@ public sealed class TacticalDisplaySettings
     public bool ShowControlledAirspaceLayer { get; set; }
     public bool ShowAtcSectors { get; set; }
     public bool AreaAlerts { get; set; } = true;
+    public bool RefuelingSounds { get; set; } = true;
     public AlertSoundMode AlertSounds { get; set; } = AlertSoundMode.ToneAndVoice;
     public double AlertVolume { get; set; } = 0.8;
     /// <summary>Empty for the default device of Windows.</summary>
