@@ -29,7 +29,7 @@
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Back" Property="Background" Value="#121D23" />
                                 <Setter TargetName="Back" Property="BorderBrush" Value="#2C3B44" />
-                                <Setter Property="Foreground" Value="#6F828B" />
+                                <Setter TargetName="Back" Property="TextElement.Foreground" Value="#6F828B" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
