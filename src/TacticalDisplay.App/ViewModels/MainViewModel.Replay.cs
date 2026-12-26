@@ -59,7 +59,13 @@ public sealed partial class MainViewModel
     private IReadOnlyList<AirspaceArea> SelectAirspaces(IReadOnlyList<AirspaceArea> loaded) =>
         IsReplay ? loaded.Select(area => AdizAirspace.IsAdiz(area) || AdizAirspace.IsForbidden(area) ? area : area with
         {
-            IsActive = false, IsUpcoming = false, Reservations = null, ReservationStartUtc = null, ReservationEndUtc = null, ActiveLowerAltitudeFt = null, ActiveUpperAltitudeFt = null
+            IsActive = false,
+            IsUpcoming = false,
+            Reservations = null,
+            ReservationStartUtc = null,
+            ReservationEndUtc = null,
+            ActiveLowerAltitudeFt = null,
+            ActiveUpperAltitudeFt = null
         }).ToArray() :
         IsDemo ? DemoScenario.WithActiveTsa(loaded) : loaded;
 
