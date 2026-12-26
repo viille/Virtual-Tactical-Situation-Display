@@ -7,7 +7,7 @@ namespace TacticalDisplay.Tests;
 public sealed class MsfsAarFlowTests
 {
     [Fact]
-    public async Task FuelFlowsOverTimeWithABridgeThatSupportsIt()
+    public async Task FuelFlowsOverTimeAndTheRequestExpires()
     {
         var bridge = new FlowBridge();
         var adapter = await ConnectAsync(bridge);
@@ -18,19 +18,7 @@ public sealed class MsfsAarFlowTests
         Assert.Equal(20, result.AppliedKg, 2);
         var apply = Assert.Single(bridge.Requests, request => request.Action == "APPLY_FUEL_DELTA");
         Assert.Equal((2, 1000), (apply.ProtocolVersion, apply.DurationMs));
-        Assert.Equal(1, bridge.Requests.First(request => request.Action == "HELLO").ProtocolVersion);
-    }
-
-    [Fact]
-    public async Task OlderBridgeIsStillWrittenAtOnce()
-    {
-        var bridge = new FlowBridge { MaxProtocolVersion = null };
-        var adapter = await ConnectAsync(bridge);
-
-        Assert.Equal(AarFuelApplyStatus.Success, (await adapter.ApplyFuelDeltaKgAsync(20, CancellationToken.None)).Status);
-
-        Assert.All(bridge.Requests, request => Assert.Equal(1, request.ProtocolVersion));
-        Assert.DoesNotContain(bridge.Requests, request => request.Action == "GET_OPERATION" || request.OperationId is not null);
+        Assert.InRange(DateTimeOffset.FromUnixTimeMilliseconds(apply.ExpiresAtUnixMs!.Value) - DateTimeOffset.UtcNow, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(35));
     }
 
     [Fact]
@@ -44,7 +32,7 @@ public sealed class MsfsAarFlowTests
         Assert.Equal((AarFuelApplyStatus.Success, 120d), (result.Status, bridge.FuelKg));
         var applies = bridge.Requests.Where(request => request.Action == "APPLY_FUEL_DELTA").ToArray();
         Assert.Equal(2, applies.Length);
-        Assert.Equal(applies[0].OperationId, applies[1].OperationId);
+        Assert.Equal((applies[0].OperationId, applies[0].ExpiresAtUnixMs), (applies[1].OperationId, applies[1].ExpiresAtUnixMs));
     }
 
     [Fact]
@@ -59,20 +47,29 @@ public sealed class MsfsAarFlowTests
         Assert.Equal(120, bridge.FuelKg, 2);
     }
 
-    [Theory]
-    [InlineData(true, 20)]
-    [InlineData(false, 0)]
-    public async Task LostAnswerOfAnOlderBridgeIsMeasuredAndNeverTriesAnotherMethod(bool written, double expectedKg)
+    [Fact]
+    public async Task OtherWriteMethodIsTriedOnlyWhenTheBridgeRejectedTheFirst()
     {
-        var bridge = new FlowBridge { MaxProtocolVersion = null, IgnoresWrites = !written, LostAnswers = { ["APPLY_FUEL_DELTA"] = 1 } };
+        var bridge = new FlowBridge { RejectsMethod = "aliases" };
         var adapter = await ConnectAsync(bridge);
-        bridge.LostAnswers["GET_FUEL_STATE"] = -2; // The two readings before the write are answered.
 
         var result = await adapter.ApplyFuelDeltaKgAsync(20, CancellationToken.None);
 
-        Assert.Equal(expectedKg, result.AppliedKg, 2);
-        Assert.Equal(written ? AarFuelApplyStatus.Success : AarFuelApplyStatus.Failed, result.Status);
-        Assert.Single(bridge.Requests, request => request.Action == "APPLY_FUEL_DELTA");
+        Assert.Equal((AarFuelApplyStatus.Success, 120d), (result.Status, bridge.FuelKg));
+        Assert.Equal(["aliases", "modern"], bridge.Requests.Where(request => request.Action == "APPLY_FUEL_DELTA").Select(request => request.WriteMethod!));
+    }
+
+    [Fact]
+    public async Task ReasonOfAWithdrawnWriteMethodIsShown()
+    {
+        var bridge = new FlowBridge();
+        var adapter = await ConnectAsync(bridge);
+        bridge.ReadOnlyReason = "unlimited fuel is switched on";
+
+        await adapter.RefreshFuelStateAsync(CancellationToken.None);
+
+        Assert.Equal(AarBridgeRuntimeState.ConnectedReadOnly, adapter.RuntimeState);
+        Assert.StartsWith("unlimited fuel is switched on", adapter.Diagnostic);
     }
 
     [Fact]
@@ -131,13 +128,13 @@ public sealed class MsfsAarFlowTests
     {
         private readonly Dictionary<string, double> _operations = [];
         public bool IsConnected { get; private set; } = true;
-        public int? MaxProtocolVersion { get; init; } = 2;
+        public string? RejectsMethod { get; init; }
+        public string? ReadOnlyReason { get; set; }
         public bool ForgetsOperations { get; init; }
-        public bool IgnoresWrites { get; init; }
         public bool ClosesOnWrite { get; init; }
         public double FuelKg { get; private set; } = 100;
         public List<AarBridgeRequest> Requests { get; } = [];
-        /// <summary>Loses this many answers per action. A negative number first answers that many requests and then loses one.</summary>
+        /// <summary>Loses this many answers per action.</summary>
         public Dictionary<string, int> LostAnswers { get; } = [];
 
         public Task<AarBridgeResponse> SendAsync(AarBridgeRequest request, CancellationToken cancellationToken)
@@ -151,36 +148,36 @@ public sealed class MsfsAarFlowTests
                     IsConnected = false;
                     return Task.FromException<AarBridgeResponse>(new IOException("closed"));
                 }
-                if (request.OperationId is null || _operations.TryAdd(request.OperationId, request.DeltaKg!.Value))
-                    FuelKg += IgnoresWrites ? 0 : request.DeltaKg!.Value;
-                if (request.OperationId is not null) operation = new AarBridgeOperation { OperationId = request.OperationId, State = "Running" };
+                if (request.WriteMethod == RejectsMethod)
+                    return Task.FromResult(new AarBridgeResponse { RequestId = request.RequestId, Action = request.Action, ProtocolVersion = 2, Status = "Failed" });
+                if (_operations.TryAdd(request.OperationId!, request.DeltaKg!.Value)) FuelKg += request.DeltaKg.Value;
+                operation = new AarBridgeOperation { OperationId = request.OperationId, State = "Running" };
             }
             else if (request.Action == "GET_OPERATION")
                 operation = new AarBridgeOperation { OperationId = request.OperationId, State = !ForgetsOperations && _operations.ContainsKey(request.OperationId!) ? "Completed" : "Unknown" };
 
-            if (LostAnswers.TryGetValue(request.Action, out var lost) && lost != 0)
+            if (LostAnswers.TryGetValue(request.Action, out var lost) && lost > 0)
             {
-                LostAnswers[request.Action] = lost == -1 ? 1 : lost < 0 ? lost + 1 : lost - 1;
-                if (lost > 0) return Task.FromException<AarBridgeResponse>(new TimeoutException());
+                LostAnswers[request.Action] = lost - 1;
+                return Task.FromException<AarBridgeResponse>(new TimeoutException());
             }
             return Task.FromResult(new AarBridgeResponse
             {
                 RequestId = request.RequestId,
                 Action = request.Action,
                 ProtocolVersion = request.ProtocolVersion,
-                MaxProtocolVersion = request.Action == "HELLO" ? MaxProtocolVersion : null,
                 BridgeVersion = "1.2.0",
                 Status = "Success",
                 Operation = operation,
                 Capabilities = ["fuel.read", "fuel.write"],
-                Diagnostics = new AarBridgeDiagnostics { WriteMethods = ["aliases", "modern"] },
+                Diagnostics = new AarBridgeDiagnostics { WriteMethods = ReadOnlyReason is null ? ["aliases", "modern"] : [], FuelReadOnlyReason = ReadOnlyReason },
                 FuelState = new AarBridgeFuelState
                 {
                     SampledAtUtc = DateTimeOffset.UtcNow,
                     CurrentFuelKg = FuelKg,
                     CapacityKg = 1000,
                     FuelWeightPerGallonLb = 6.7,
-                    Tanks = [new AarBridgeFuelTank { TankId = "tank-1", CurrentKg = FuelKg, CapacityKg = 1000, Writable = true }]
+                    Tanks = [new AarBridgeFuelTank { TankId = "tank-1", CurrentKg = FuelKg, CapacityKg = 1000 }]
                 }
             });
         }

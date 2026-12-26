@@ -1,8 +1,8 @@
 # Local AAR fuel tester
 
-This standalone utility is kept out of the main solution and VTSD release. It connects to MSFS SimConnect, sends the same `VTSD_AAR_REQUEST` CommBus messages as VTSD, and displays the WASM bridge's fuel read-back.
+This standalone utility is kept out of the main solution and VTSD release. It connects to MSFS SimConnect, sends the same `VTSD_AAR_REQUEST` CommBus messages as VTSD (protocol 2, bridge 1.2.0 or later), and displays the WASM bridge's fuel read-back.
 
-It can inspect capabilities and apply a confirmed `+/-` fuel change from 0.1 to 5000 kg over 1 to 600 seconds to the user aircraft. The change is split into at most 30 sequential requests; every step must return a stable, directionally correct simulator read-back before the next step starts. It uses the first write method advertised by the bridge, including the aircraft-native refuel controller on Headwind A339X/FBW aircraft. A partial or failed step stops the transfer. STOP cancels between steps, after the current write has returned its read-back. It changes the running simulator aircraft's fuel. Use it only for local simulator testing.
+It can inspect capabilities and apply a confirmed `+/-` fuel change from 0.1 to 5000 kg over 1 to 600 seconds to the user aircraft. The change is split into at most 30 sequential requests; each one is a bridge operation of one second, and its read-back must match before the next step starts. It uses the first write method advertised by the bridge, including the aircraft-native refuel controller on Headwind A339X/FBW aircraft. A partial or failed step stops the transfer. STOP cancels between steps, after the current write has returned its read-back. It changes the running simulator aircraft's fuel. Use it only for local simulator testing.
 
 The utility tests the SimConnect CommBus, AAR WASM bridge, fuel setter and read-back. It does not simulate another Tactical Link participant or test the network AAR queue/operation protocol.
 
