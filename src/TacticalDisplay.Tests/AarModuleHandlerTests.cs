@@ -1077,7 +1077,14 @@ public sealed class AarModuleHandlerTests
 
         var tankerAck = await AcknowledgeCancelledTransferAsync(fixture, "tanker");
         Assert.Equal("TRANSFER_SETTLEMENT_RECORDED", tankerAck.LastKind);
-        fixture.Clock.Advance(TimeSpan.FromSeconds(9));
+        if (safeState == "Astern")
+        {
+            // The slowest aircraft may need 15 seconds for a portion.
+            fixture.Clock.Advance(TimeSpan.FromSeconds(16));
+            fixture.Rig.Handler.ProcessLifecycleTick();
+            Assert.Equal(safeState, fixture.Rig.OperationState(fixture.OperationId));
+        }
+        fixture.Clock.Advance(TimeSpan.FromSeconds(21));
         fixture.Rig.Handler.ProcessLifecycleTick();
 
         Assert.Equal("Suspended", fixture.Rig.OperationState(fixture.OperationId));
@@ -1104,7 +1111,7 @@ public sealed class AarModuleHandlerTests
         Assert.Equal("TRANSFER_SETTLEMENT_ACCEPTED", (await AcknowledgeCancelledTransferAsync(fixture, "receiver")).LastKind);
         Assert.Equal(fixture.TargetKg, fixture.Rig.OperationForTests(fixture.OperationId)!.Value.TransferredKg, 3);
 
-        fixture.Clock.Advance(TimeSpan.FromSeconds(9));
+        fixture.Clock.Advance(TimeSpan.FromSeconds(21));
         fixture.Rig.RefreshPeerTelemetriesAndClearPoses();
         await fixture.Rig.Send("tanker", "FUEL_STATUS", new { currentFuelKg = 1000, capacityKg = 2000, adapterReady = true });
         await fixture.Rig.Send("receiver", "FUEL_STATUS", new { currentFuelKg = 100, capacityKg = 500, adapterReady = true });
@@ -1182,6 +1189,7 @@ public sealed class AarModuleHandlerTests
 
     [Theory]
     [InlineData(205, 100, "TANKER_RESERVE_REACHED")]
+    [InlineData(210.005, 100, "TANKER_RESERVE_REACHED")]
     [InlineData(20_000, 9_995, "RECEIVER_FULL")]
     public async Task ReachingAFuelLimitEndsTheFlowButKeepsTheContact(double tankerFuelKg, double receiverFuelKg, string reason)
     {
@@ -1220,7 +1228,7 @@ public sealed class AarModuleHandlerTests
     {
         var fixture = await CreatePendingTransferAsync();
         Assert.Equal("BREAKAWAY", (await fixture.Rig.Send("tanker", "BREAKAWAY", new { }, operationId: fixture.OperationId)).LastKind);
-        fixture.Clock.Advance(TimeSpan.FromSeconds(9));
+        fixture.Clock.Advance(TimeSpan.FromSeconds(21));
         fixture.Rig.Handler.ProcessLifecycleTick();
 
         Assert.Equal("Breakaway", fixture.Rig.OperationState(fixture.OperationId));

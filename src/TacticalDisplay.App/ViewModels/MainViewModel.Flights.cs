@@ -14,6 +14,9 @@ public sealed partial class MainViewModel
     private readonly VatsimFlightPlanService _flightPlans = new();
     private readonly Dictionary<string, AarOperationPhase> _notedPhases = new(StringComparer.Ordinal);
 
+    /// <summary>Knows whether the aircraft flies, also when the flight report is off.</summary>
+    private readonly FlightTracker _flightState = new();
+
     public FlightLogViewModel Flights { get; }
 
     private FlightLogViewModel CreateFlightLog() => new(Settings, new FlightLogStore(AppDataPaths.FlightLogFilePath), AppDataPaths.RecordingsDirectory,
@@ -32,6 +35,8 @@ public sealed partial class MainViewModel
         // The made-up traffic and a replay are not a flight.
         if (!DataSourceModes.UsesSimulatorConnection(SourceMode)) return;
         var now = DateTimeOffset.UtcNow;
+        // The next flight needs its own clearance.
+        if (_flightState.Update(own, null, null, now) is FlightEvent.Finished or FlightEvent.Lost) HasAdizClearance = false;
         NoteRefueling();
         Flights.Update(own, () => Sample(own, now), now);
     }

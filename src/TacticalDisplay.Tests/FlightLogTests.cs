@@ -50,6 +50,18 @@ public sealed class FlightLogTests : IDisposable
     private static FlightReportRow Row(FlightLogViewModel log, string name) => log.Groups.SelectMany(group => group.Rows).Single(row => row.Name == name);
 
     [Fact]
+    public void GivenFuelStaysGivenAfterLeavingTankerMode()
+    {
+        var log = Create();
+        Fly(log, 2, 15, true);
+        Fly(log, 5, 300, false);
+        log.NoteFuel("op", true, 5000);
+        log.NoteFuel("op", false, 5000);
+        var flight = log.Items[0].Flight;
+        Assert.Equal((5000d, 0d), (flight.GivenKg, flight.ReceivedKg));
+    }
+
+    [Fact]
     public void TheReportIsReadyAfterParkingAndIsSaved()
     {
         var log = Create();

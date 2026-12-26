@@ -24,7 +24,7 @@ public sealed partial class MainViewModel
 
     private string? GetReplayObstacle() =>
         !CanSwitchAirRefueling ? "Leave tanker mode or end the refueling first." :
-        DataSourceModes.UsesSimulatorConnection(SourceMode) && SimConnected && _latestOwnship?.IsOnGround == false ? "You are flying. Open the replay after you have landed." :
+        DataSourceModes.UsesSimulatorConnection(SourceMode) && SimConnected && (_flightState.IsAirborne || _latestOwnship?.IsOnGround == false) ? "You are flying. Open the replay after you have landed." :
         null;
 
     public Task OpenSelectedRecordingAsync()

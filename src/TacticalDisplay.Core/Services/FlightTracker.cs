@@ -153,6 +153,8 @@ public sealed class FlightTracker
         {
             flight.LandingUtc = flight.OnBlockUtc = null;
             flight.LandingAirport = string.Empty;
+            // A helicopter can land again without rolling, and the next stop must not count from this one.
+            _stoppedSince = null;
             return;
         }
 

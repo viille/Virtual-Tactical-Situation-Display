@@ -102,6 +102,12 @@ public sealed partial class AarViewModel
         if (ShowTankerSide && _isConnected()) await _client.SetTrackAsync(null, _token);
     }
 
+    /// <summary>The tanker of the request or the refueling. Without one, the tanker that the receiver has selected.</summary>
+    private string? FindOwnTankerId(AarOperationState? operation) =>
+        operation?.TankerParticipantId
+        ?? (operation is not null || HasOwnAarPendingRequest ? _client.State.OwnTankerParticipantId : null)
+        ?? SelectedAarTanker?.ParticipantId;
+
     private void UpdateTracks(AarOperationState? operation, DateTimeOffset now)
     {
         var own = _ownship();
@@ -114,7 +120,7 @@ public sealed partial class AarViewModel
             TrackText = $"{FormatLevel(_track!)} · {status}" + (_client.State.SharedTrack == _track!.ToString() ? string.Empty : "\nONLY YOU SEE THE TRACK");
             lines.Add(CreateLine(_track!, _link.LocalCallsign ?? "TANKER", status, true));
         }
-        var chosen = ShowTankerSide ? null : operation?.TankerParticipantId ?? _client.State.OwnTankerParticipantId ?? SelectedAarTanker?.ParticipantId;
+        var chosen = ShowTankerSide ? null : FindOwnTankerId(operation);
         foreach (var peer in _link.NearbyPeers)
         {
             if (GetTrack(peer) is not { } track) continue;

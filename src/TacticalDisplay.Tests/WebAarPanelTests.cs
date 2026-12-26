@@ -162,6 +162,31 @@ public sealed class WebAarPanelTests : IDisposable
     }
 
     [Fact]
+    public void AfterARejectedRequestTheSelectedTankerIsShown()
+    {
+        typeof(TacticalLinkClient).GetField("_participantId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(_link, "me");
+        Peer("near", true, 65.1, 20000, 300);
+        Peer("far", true, 65.35, 20000, 300);
+        Receive("REQUEST_QUEUED", new { requestId = "r1", receiverParticipantId = "me", tankerParticipantId = "near", source = "ReceiverRequest", requestMode = "Full", queueOrder = 0, status = "Pending", transferMode = "Fuel" });
+        Assert.StartsWith("006", Miles());
+        Receive("REQUEST_REJECTED", new { requestId = "r1" });
+        Assert.StartsWith("021", Miles());
+
+        string Miles()
+        {
+            var aar = new AarViewModel(_client, _fuel, _link, new TacticalDisplaySettings(), () => null,
+                () => [.. _link.NearbyPeers.Select(peer => new TacticalLinkPeerDisplay(peer.ParticipantId, peer.Callsign, peer.AircraftType ?? "", "", ""))],
+                () => Own(20000, 400), () => false, () => true, () => true, () => { }, CancellationToken.None);
+            aar.NotifyContextChanged();
+            aar.SelectedAarTanker = aar.AvailableAarTankers.Single(tanker => tanker.ParticipantId == "far");
+            aar.NotifyContextChanged();
+            var miles = WebAarPanel.Create(aar).TacanMiles;
+            aar.Dispose();
+            return miles;
+        }
+    }
+
+    [Fact]
     public void TankerSeesWhenEachReceiverArrives()
     {
         Queue("1");

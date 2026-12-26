@@ -162,6 +162,9 @@ public sealed class FlightLogViewModel : ViewModelBase
         if (kg <= 0 || _tracker.Current is not { IsFinished: false } flight) return;
         // It can still be listed after the flight in which it happened.
         if (_flights.Any(other => other != flight && (other.Given.ContainsKey(operationId) || other.Received.ContainsKey(operationId)))) return;
+        // The crew can leave tanker mode while the operation is still listed, so its first side stays.
+        if (flight.Given.ContainsKey(operationId)) isTanker = true;
+        else if (flight.Received.ContainsKey(operationId)) isTanker = false;
         (isTanker ? flight.Given : flight.Received)[operationId] = kg;
     }
 

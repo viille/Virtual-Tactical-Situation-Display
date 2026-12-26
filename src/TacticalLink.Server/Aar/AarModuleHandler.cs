@@ -614,12 +614,13 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             StopAtPlannedAmount(operation);
             return;
         }
-        if (tankerHeadroom <= FuelLimitMarginKg)
+        // A portion that is too small to count would never be confirmed.
+        if (tankerHeadroom <= FuelLimitMarginKg + 0.01)
         {
             StopAtFuelLimit(operation, "TANKER_RESERVE_REACHED");
             return;
         }
-        if (receiverHeadroom <= FuelLimitMarginKg && receiverHeadroom < remaining - 0.01)
+        if (receiverHeadroom <= 0.01 || receiverHeadroom <= FuelLimitMarginKg && receiverHeadroom < remaining - 0.01)
         {
             StopAtFuelLimit(operation, "RECEIVER_FULL");
             return;
@@ -1387,7 +1388,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
     {
         if (operation.PendingTransfer is not { } pending) return;
         // An aircraft that has already answered does not answer again.
-        operation.CancelledTransfer ??= new CancelledTransferSettlement(pending, safeState, _clock.GetUtcNow() + (settlementTime ?? TimeSpan.FromSeconds(8)))
+        operation.CancelledTransfer ??= new CancelledTransferSettlement(pending, safeState, _clock.GetUtcNow() + (settlementTime ?? TransferAckTimeout))
         {
             TankerAppliedKg = pending.TankerAppliedKg,
             ReceiverAppliedKg = pending.ReceiverAppliedKg

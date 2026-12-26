@@ -1794,8 +1794,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _alertSoundPolicy.Acknowledge(now);
         Bingo.Acknowledge();
         // The refueling calls that wait have not been heard yet.
-        _alertSoundQueue.Silence(sound => !AlertSoundQueue.IsRefueling(sound), now);
-        _alertSoundPlayer.Stop();
+        if (_alertSoundQueue.Silence(sound => !AlertSoundQueue.IsRefueling(sound), now)) _alertSoundPlayer.Stop();
         UpdateAlerts();
     }
 
@@ -2632,6 +2631,8 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         // The new source reports only when it connects, so the state of the old one would stay.
         SimConnected = false;
 
+        // A new connection to the same simulator, for example after a setting was changed in flight. The flight goes on.
+        var isSameFlight = replay is null && !IsReplay && string.Equals(Settings.DataSourceMode, source, StringComparison.OrdinalIgnoreCase);
         SetReplay(replay);
         if (DataSourceModes.IsMsfs(source) && !DataSourceModes.IsMsfs(Settings.DataSourceMode)) TargetMarks.ForgetMsfsTargets(_manualTargetMetadata);
         Settings.DataSourceMode = source;
@@ -2640,8 +2641,13 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Picture = null;
         _adizMonitor.Reset();
         _areaMonitor.Reset();
-        Bingo.Reset();
-        Flights.Stop();
+        if (!isSameFlight)
+        {
+            Bingo.Reset();
+            Flights.Stop();
+            _flightState.Stop();
+            HasAdizClearance = false;
+        }
         UpdateAlerts();
         TrafficText = "0 contacts";
         _refreshCounter = 0;

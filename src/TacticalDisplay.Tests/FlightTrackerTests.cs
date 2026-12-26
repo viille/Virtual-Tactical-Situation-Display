@@ -57,6 +57,20 @@ public sealed class FlightTrackerTests
     }
 
     [Fact]
+    public void AHelicopterThatLandsTwiceStopsAtTheSecondLanding()
+    {
+        Fly(3, 0, true);
+        Fly(5, 80, false);
+        Fly(0.5, 0, true);
+        Fly(15, 80, false);
+        Fly(3, 0, true);
+        var flight = _tracker.Current!;
+        Assert.True(flight.IsFinished);
+        Assert.Equal(23.5, Minute(flight.OnBlockUtc)!.Value, 0.1);
+        Assert.Equal(FlightEvent.Finished, _events[^1].Event);
+    }
+
+    [Fact]
     public void FuelUsedLeavesOutTheRefueling()
     {
         FlyAWholeFlight();

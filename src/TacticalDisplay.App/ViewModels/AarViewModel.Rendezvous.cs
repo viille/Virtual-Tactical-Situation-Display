@@ -51,7 +51,7 @@ public sealed partial class AarViewModel
             return;
         }
 
-        var tankerId = operation?.TankerParticipantId ?? _client.State.OwnTankerParticipantId ?? SelectedAarTanker?.ParticipantId;
+        var tankerId = FindOwnTankerId(operation);
         if (!_settings.TankerGuidance || !isJoining || tankerId is null || !_isReceiverCapable() || own is null) return;
         ShowTacan = true;
         TacanChannel = $"{AarRendezvous.GetChannels(tankerId).Receiver}Y";
