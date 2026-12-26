@@ -1190,7 +1190,8 @@ public partial class MainWindow : Window
         if (e.Button == MouseButton.Right)
         {
             var corrected = _viewModel.GetCorrectedCallsign(e.TargetId);
-            var dialog = new TargetNameDialog(_viewModel.GetCallsignChoices(e.TargetId), corrected, _viewModel.GetManualName(e.TargetId))
+            var mark = _viewModel.GetTargetMark(e.TargetId);
+            var dialog = new TargetNameDialog(_viewModel.GetCallsignChoices(e.TargetId), corrected, _viewModel.GetManualName(e.TargetId), mark)
             {
                 Owner = this
             };
@@ -1198,6 +1199,7 @@ public partial class MainWindow : Window
             {
                 if (dialog.Callsign != corrected) _viewModel.CorrectCallsign(e.TargetId, dialog.Callsign);
                 _viewModel.SetManualName(e.TargetId, dialog.OwnName);
+                if (dialog.Mark != mark) _viewModel.SetTargetMark(e.TargetId, dialog.Mark);
             }
         }
     }

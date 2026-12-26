@@ -27,9 +27,10 @@ try
     WaitForProcessExit(parentProcessId);
 
     var restartPolicy = new CrashRestartPolicy();
+    var isRestart = false;
     while (true)
     {
-        using var appProcess = StartApp(appExePath, args.Skip(2));
+        using var appProcess = StartApp(appExePath, args.Skip(2), isRestart);
         if (appProcess is null)
         {
             WriteCrashLog($"Failed to start watched app | app={appExePath}");
@@ -44,6 +45,7 @@ try
         WriteCrashLog(
             $"Watched app exited unexpectedly | app={appExePath} pid={appProcess.Id} exitCode={exitCode} exitTime={appProcess.ExitTime:yyyy-MM-dd HH:mm:ss.fff zzz} restarting={restart}");
         if (!restart) return exitCode;
+        isRestart = true;
 
         // Let Windows finish the crash dump and release the web display port.
         Thread.Sleep(TimeSpan.FromSeconds(2));
@@ -71,7 +73,7 @@ static void WaitForProcessExit(int processId)
     }
 }
 
-static Process? StartApp(string appExePath, IEnumerable<string> appArguments)
+static Process? StartApp(string appExePath, IEnumerable<string> appArguments, bool isRestart)
 {
     var startInfo = new ProcessStartInfo
     {
@@ -80,6 +82,7 @@ static Process? StartApp(string appExePath, IEnumerable<string> appArguments)
         UseShellExecute = false
     };
     startInfo.Environment[watchdogEnvironmentVariable] = "1";
+    if (isRestart) startInfo.Environment["TACTICALDISPLAY_RESTARTED_AFTER_CRASH"] = "1";
     foreach (var argument in appArguments)
     {
         startInfo.ArgumentList.Add(argument);
