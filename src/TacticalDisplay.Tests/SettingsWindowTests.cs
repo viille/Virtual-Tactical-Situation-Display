@@ -99,9 +99,38 @@ public sealed class SettingsWindowTests
         steps.Dispose();
         LayOut(new Border { Child = new TacticalDisplay.App.Controls.BingoPanel { DataContext = viewModel.Bingo } });
         LayOut(Detach(new FlightReportWindow(viewModel)));
+        ShowReplay(viewModel);
         LayOut(Detach(new TargetNameDialog([], "HAWK11", null, ManualAffiliation.Package)));
         Stop(viewModel);
         Assert.Equal(string.Empty, errors.Text);
+    }
+
+    private static void ShowReplay(MainViewModel viewModel)
+    {
+        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"vtsd-replay-{Guid.NewGuid():N}.txt.acmi");
+        System.IO.File.WriteAllText(path, FlightReplayTests.Record());
+        try
+        {
+            var source = viewModel.Settings.DataSourceMode;
+            var marks = viewModel.ManualTargetMetadata;
+            Wait(Dispatcher.CurrentDispatcher.Invoke(() => viewModel.Replay.OpenAsync(path)));
+            Assert.Equal(string.Empty, viewModel.Replay.Message);
+            Assert.True(viewModel.IsReplay);
+            Assert.False(viewModel.IsDemo);
+            Assert.False(viewModel.SimConnected);
+            Assert.Equal("REPLAY - NOT LIVE", viewModel.DemoBannerText);
+            Assert.Equal(source, viewModel.Settings.DataSourceMode);
+            LayOut(new Border { Child = new TacticalDisplay.App.Controls.ReplayBar { DataContext = viewModel.Replay } });
+            Wait(Task.Run(async () => { while (viewModel.Picture?.Targets.Count != 2) await Task.Delay(20); }));
+            Assert.Contains(viewModel.Picture!.Targets, target => target.Category == TargetCategory.Enemy);
+            Wait(Dispatcher.CurrentDispatcher.Invoke(() => viewModel.Replay.ExitAsync()));
+            Assert.False(viewModel.IsReplay);
+            Assert.Same(marks, viewModel.ManualTargetMetadata);
+        }
+        finally
+        {
+            System.IO.File.Delete(path);
+        }
     }
 
     /// <summary>The demo traffic waits for this thread, so it must keep running until everything has stopped.</summary>

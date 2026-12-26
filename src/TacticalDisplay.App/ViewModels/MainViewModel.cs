@@ -127,7 +127,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private bool _hasActiveCloudCollections;
     private Uri? _cloudDashboardUri;
     private CloudKneepadPageViewModel? _selectedCloudKneepadPage;
-    private readonly Dictionary<string, ManualTargetMetadata> _manualTargetMetadata;
+    private Dictionary<string, ManualTargetMetadata> _manualTargetMetadata;
     private bool _showSimConnectDebugOnFailure;
     private DateTimeOffset? _simConnectCheckingStartedAt;
     private DateTimeOffset _lastCommandRefreshAt = DateTimeOffset.MinValue;
@@ -173,7 +173,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _aarFuelTransferCoordinator = new AarFuelTransferCoordinator(_aarClient, () => _feed as IAarFuelAdapter,
             () => _aarViewModel?.ProtectedReserveKg ?? 0, _runCts.Token);
         _aarViewModel = new AarViewModel(_aarClient, _aarFuelTransferCoordinator, _tacticalLink, Settings,
-            () => _feed as IAarFuelAdapter, () => TacticalLinkPeers, () => _repository.Ownship, () => _tacticalLink.LocalCapabilities.Contains("aar.tanker"),
+            () => _feed as IAarFuelAdapter, () => TacticalLinkPeers, () => LiveOwnship, () => _tacticalLink.LocalCapabilities.Contains("aar.tanker"),
             () => _tacticalLink.LocalCapabilities.Contains("aar.receiver"), () => IsTacticalLinkConnected,
             UpdateAarSampling, _runCts.Token);
         _aarViewModel.PropertyChanged += OnAarViewModelPropertyChanged;
@@ -189,9 +189,10 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             if (e.PropertyName is nameof(Settings) or nameof(InterceptModeActive) or nameof(ShowKneepad) or nameof(ShowTacticalLinkMenu)) Buttons.Refresh();
         };
-        Bingo = new BingoViewModel(Settings, () => _repository.Ownship, () => (_feed as IOwnFuelSource)?.ReadOwnFuel(), _aarViewModel,
+        Bingo = new BingoViewModel(Settings, () => LiveOwnship, () => (_feed as IOwnFuelSource)?.ReadOwnFuel(), _aarViewModel,
             _atcService.GetCatalogAsync, SaveSettings, _runCts.Token);
         Flights = CreateFlightLog();
+        Replay = CreateReplay();
         _aarClient.EventReceived += OnAarEventReceived;
         _feed.ConnectionChanged += OnConnectionChanged;
         _feed.SnapshotReceived += OnSnapshotReceived;
@@ -333,8 +334,8 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
     public bool HasConnectionGuidance => ConnectionGuidanceText.Length > 0;
-    public bool IsDemo => !DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode);
-    public string DemoBannerText => ConnectionGuidance.DemoBanner;
+    public bool IsDemo => !IsReplay && !DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode);
+    public string DemoBannerText => IsReplay ? ReplayBanner : ConnectionGuidance.DemoBanner;
 
     public BingoViewModel Bingo { get; }
     public ScopeButtons Buttons { get; }
@@ -474,10 +475,10 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public bool ShowBreakawayButton => !ShowAarPanel && _aarViewModel?.HasAarOperation == true;
 
     /// <summary>Only with the panel open: a single tanker is selected without being asked for.</summary>
-    public AarJoinPoint? AarJoinPoint => ShowAarPanel ? _aarViewModel?.JoinPoint : null;
+    public AarJoinPoint? AarJoinPoint => ShowAarPanel && !IsReplay ? _aarViewModel?.JoinPoint : null;
 
     /// <summary>The own track always, the others only with the panel open.</summary>
-    public IReadOnlyList<AarTrackLine> AarTracks => _aarViewModel is not { } aar ? [] : ShowAarPanel ? aar.Tracks : [.. aar.Tracks.Where(track => track.IsOwn)];
+    public IReadOnlyList<AarTrackLine> AarTracks => _aarViewModel is not { } aar || IsReplay ? [] : ShowAarPanel ? aar.Tracks : [.. aar.Tracks.Where(track => track.IsOwn)];
 
     public void SetAarPanelOpen(bool isOpen)
     {
@@ -937,7 +938,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             DataSourceDebugLog.Info("VATSIM", $"VATSIM callsign lookup toggled | enabled={value}");
             Raise();
 
-            if (DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode))
+            if (DataSourceModes.UsesSimulatorConnection(SourceMode))
             {
                 _ = SwitchDataSourceAsync(Settings.DataSourceMode, forceRestart: true);
             }
@@ -1041,7 +1042,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public string TacticalLinkPeerCountText => $"Nearby TacticalLink traffic: {_tacticalLink.NearbyPeers.Count}";
     public IReadOnlyList<TacticalLinkPeerDisplay> TacticalLinkPeers => _tacticalLink.NearbyPeers.Select(peer =>
     {
-        var range = _repository.Ownship is { } ownship && peer.LatestTelemetry is { } state
+        var range = LiveOwnship is { } ownship && peer.LatestTelemetry is { } state
             ? GeoMath.DistanceNm(ownship.LatitudeDeg, ownship.LongitudeDeg, state.LatitudeDeg, state.LongitudeDeg)
             : (double?)null;
         return new TacticalLinkPeerDisplay(peer.ParticipantId, peer.Callsign, peer.AircraftType ?? "Aircraft", range is { } nm ? $"{nm:0} NM" : "--- NM", peer.StatusText);
@@ -1139,8 +1140,8 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     }
     public bool ShowXPlaneLegacySettings => DataSourceModes.IsXPlaneLegacy(SelectedDataSource);
     public string SimulatorStatusLabel =>
-        DataSourceModes.IsXPlane12(Settings.DataSourceMode) ? "X-Plane 12:" :
-        DataSourceModes.IsXPlaneLegacy(Settings.DataSourceMode) ? "XPUIPC:" :
+        DataSourceModes.IsXPlane12(SourceMode) ? "X-Plane 12:" :
+        DataSourceModes.IsXPlaneLegacy(SourceMode) ? "XPUIPC:" :
         "Simulator:";
     public string SimulatorFooterText => $"{SimulatorStatusLabel} {SimConnectText}{(HasUnsavedSettings ? " | SETTINGS NOT SAVED" : string.Empty)}";
 
@@ -1629,8 +1630,12 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void SaveSettings() => TrySave(ref _settingsSaveFailed, "display.json", () => _configStore.SaveDisplaySettings(Settings));
 
-    private void SaveManualTargets() =>
+    private void SaveManualTargets()
+    {
+        // The marks of a replay are not kept.
+        if (IsReplay) return;
         TrySave(ref _manualTargetsSaveFailed, "manual-targets.json", () => _configStore.SaveManualTargetMetadata(_manualTargetMetadata));
+    }
 
     /// <summary>A locked file or a full disk must not end the session; the footer warns and the save is retried.</summary>
     private void TrySave(ref bool failed, string fileName, Action save)
@@ -1713,10 +1718,10 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         var now = DateTimeOffset.UtcNow;
         PlayNextSound(now);
         var ownship = _repository.Ownship;
-        var warning = ownship is null || !Settings.AdizWarnings ? null : _adizMonitor.Update(ownship, Airspaces, HasAdizClearance, now);
+        var warning = ownship is null || !Settings.AdizWarnings ? null : _adizMonitor.Update(ownship, Airspaces, HasAdizClearance, IsReplay ? ownship.Timestamp : now);
         AreaWarning? areaWarning = null;
         var areaSounds = false;
-        if (warning is null && ownship is not null && Settings.AreaAlerts)
+        if (warning is null && ownship is not null && Settings.AreaAlerts && !IsReplay)
             areaWarning = _areaMonitor.Update(ownship, Airspaces, now, out areaSounds);
         var bingoSound = Bingo.Update(now);
         var bingoText = Bingo.AlertText;
@@ -1724,7 +1729,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         CanClearAdiz = warning?.CanBeCleared == true;
         AlertText = warning?.Text ?? (bingoText.Length > 0 ? bingoText : areaWarning?.Text ?? string.Empty);
         // Without new data the position is old, and nobody can turn the aircraft away.
-        if ((warning is not null || areaWarning is not null || bingoSound is not null) && Picture?.OutdatedText is not null)
+        if ((warning is not null || areaWarning is not null || bingoSound is not null) && (Picture?.OutdatedText is not null || IsReplay && !Replay.PlaysSound))
         {
             ShowsAck = false;
             return;
@@ -1836,7 +1841,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         // The airport of the demo is not real, so it is not sent to the others.
-        var usesPushNumbers = Settings.PushNumbers && !IsDemo;
+        var usesPushNumbers = Settings.PushNumbers && !IsDemo && !IsReplay;
         var list = AtcSectorLayout.List(_openAtcSectors, ownship.LatitudeDeg, ownship.LongitudeDeg,
             usesPushNumbers && _pushNumbers.HasNumbers ? Math.Max(PushNumberClient.ListRangeNm, Settings.SelectedRangeNm) : Settings.SelectedRangeNm);
         if (usesPushNumbers)
@@ -1846,6 +1851,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
         SetAtcList(list);
         AtcListNote = AtcList.Count > 0 ? string.Empty :
+            IsReplay ? "Not shown in a replay" :
             _atcFailed ? "VATSIM data unavailable" :
             _atcLoading && _openAtcSectors.Count == 0 ? "Loading" : "No open ATC in range";
         // The cut sectors reach well past the scope, so a new cut is needed only after flying a part of the range.
@@ -1891,7 +1897,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
         if (!Settings.ShowAtcSectors) return;
         _loadedAtcSectors = overview.Sectors;
-        _openAtcSectors = IsDemo ? DemoScenario.WithOpenAirport(_loadedAtcSectors) : _loadedAtcSectors;
+        _openAtcSectors = SelectAtc(_loadedAtcSectors);
         _atcFailed = failed;
         var placed = overview.Sectors.SelectMany(sector => sector.Positions).DistinctBy(position => position.Callsign).Count();
         AtcText = failed ? "ATC: unavailable, trying again" :
@@ -2535,13 +2541,19 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             return;
         }
 
+        if (IsReplay)
+        {
+            ConnectionText = ConnectionGuidance.DescribeStatus(SourceMode, connected);
+            return;
+        }
+
         SimConnected = connected;
         if (!connected) Flights.OnDisconnected();
         Raise(nameof(XPlane12AarStatusText));
         Aar.NotifyContextChanged();
-        ConnectionText = ConnectionGuidance.DescribeStatus(Settings.DataSourceMode, connected);
+        ConnectionText = ConnectionGuidance.DescribeStatus(SourceMode, connected);
         UpdateConnectionGuidance();
-        var simMode = DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode);
+        var simMode = DataSourceModes.UsesSimulatorConnection(SourceMode);
         SimConnectText = simMode ? (connected ? "Connected" : "Not connected") : "Not used in Demo";
         if (IsTacticalLinkConnected)
             TacticalLinkMessage = connected
@@ -2559,7 +2571,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             return;
         }
 
-        if (DataSourceModes.IsAnyXPlane(Settings.DataSourceMode))
+        if (DataSourceModes.IsAnyXPlane(SourceMode))
         {
             return;
         }
@@ -2600,15 +2612,15 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
-    private async Task SwitchDataSourceAsync(string source, bool forceRestart)
+    private async Task SwitchDataSourceAsync(string source, bool forceRestart, ReplayFeed? replay = null)
     {
         source = DataSourceModes.Normalize(source);
-        if (!forceRestart && string.Equals(Settings.DataSourceMode, source, StringComparison.OrdinalIgnoreCase))
+        if (!forceRestart && !IsReplay && string.Equals(Settings.DataSourceMode, source, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
 
-        DataSourceDebugLog.Info("App", $"Switching data source | from={Settings.DataSourceMode} to={source} forceRestart={forceRestart}");
+        DataSourceDebugLog.Info("App", $"Switching data source | from={Settings.DataSourceMode} to={source} forceRestart={forceRestart} replay={replay is not null}");
 
         _feed.ConnectionChanged -= OnConnectionChanged;
         _feed.SnapshotReceived -= OnSnapshotReceived;
@@ -2620,6 +2632,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         // The new source reports only when it connects, so the state of the old one would stay.
         SimConnected = false;
 
+        SetReplay(replay);
         if (DataSourceModes.IsMsfs(source) && !DataSourceModes.IsMsfs(Settings.DataSourceMode)) TargetMarks.ForgetMsfsTargets(_manualTargetMetadata);
         Settings.DataSourceMode = source;
         _repository = new TrafficRepository();
@@ -2635,7 +2648,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _rateWindowStart = DateTimeOffset.UtcNow;
         RefreshRateText = "0.0 Hz";
 
-        _feed = TrafficFeedFactory.Create(Settings, () => _tacticalLink.NearbyPeers, _callsignSharing);
+        _feed = replay ?? TrafficFeedFactory.Create(Settings, () => _tacticalLink.NearbyPeers, _callsignSharing);
         _feed.ConnectionChanged += OnConnectionChanged;
         _feed.SnapshotReceived += OnSnapshotReceived;
         if (_feed is IAarPoseSource newPoseSource) newPoseSource.AarPoseSampled += OnAarPoseSampled;
@@ -2719,7 +2732,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void UpdateSimConnectCheckingTimeout()
     {
-        if (!DataSourceModes.IsMsfs(Settings.DataSourceMode))
+        if (!DataSourceModes.IsMsfs(SourceMode))
         {
             return;
         }
@@ -2756,7 +2769,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void UpdateConnectionGuidance()
     {
-        if (DataSourceModes.IsMsfs(Settings.DataSourceMode) && !SimConnected && DateTimeOffset.UtcNow - _msfsCheckedAt >= TimeSpan.FromSeconds(5))
+        if (DataSourceModes.IsMsfs(SourceMode) && !SimConnected && DateTimeOffset.UtcNow - _msfsCheckedAt >= TimeSpan.FromSeconds(5))
         {
             _msfsCheckedAt = DateTimeOffset.UtcNow;
             _msfsRunning = IsProcessRunning("FlightSimulator2024") || IsProcessRunning("FlightSimulator");
@@ -2764,7 +2777,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             if (!_msfsRunning) _simConnectCheckingStartedAt = DateTimeOffset.UtcNow;
         }
 
-        var text = ConnectionGuidance.Describe(Settings.DataSourceMode, SimConnected, Picture is not null, _msfsRunning) ?? string.Empty;
+        var text = ConnectionGuidance.Describe(SourceMode, SimConnected, Picture is not null, _msfsRunning) ?? string.Empty;
         if (text != ConnectionGuidanceText) ConnectionGuidanceText = text;
     }
 
@@ -2793,12 +2806,13 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _repository.ApplySnapshot(snapshot, _classification, Settings);
         _hasNewData = true;
         _latestOwnship = snapshot.Ownship;
-        if (DataSourceModes.IsMsfs(Settings.DataSourceMode))
+        if (DataSourceModes.IsMsfs(SourceMode))
         {
             LogMsfsClosureDiagnostics();
         }
         TrafficText = $"{_repository.Count} contacts";
         _refreshCounter++;
+        if (IsReplay) Replay.Refresh();
         UpdateFlightLog(snapshot.Ownship);
     }
 
@@ -2826,7 +2840,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void UpdateTacticalLinkTraffic()
     {
-        if (IsTacticalLinkConnected && DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode) && _latestOwnship is not null)
+        if (IsTacticalLinkConnected && DataSourceModes.UsesSimulatorConnection(SourceMode) && _latestOwnship is not null)
         {
             _repository.UpdateTacticalLinkPeers(_tacticalLink.NearbyPeers, DateTimeOffset.UtcNow, _classification, Settings);
         }
@@ -2865,7 +2879,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         try
         {
             await _tacticalLink.ConnectAsync(_runCts.Token, TacticalLinkAutoReconnect, TacticalLinkInterestRadiusNm, TacticalLinkDebugDiagnostics);
-            TacticalLinkMessage = DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode) && _feed.IsConnected
+            TacticalLinkMessage = DataSourceModes.UsesSimulatorConnection(SourceMode) && _feed.IsConnected
                 ? "Connected. Ownship sharing is active."
                 : "Connected. Ownship sharing starts when a simulator feed is connected.";
         }
@@ -3068,7 +3082,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void PublishLatestTacticalTelemetry()
     {
-        if (!IsTacticalLinkConnected || !DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode) || !_feed.IsConnected || _latestOwnship is not { } ownship) return;
+        if (!IsTacticalLinkConnected || !DataSourceModes.UsesSimulatorConnection(SourceMode) || !_feed.IsConnected || _latestOwnship is not { } ownship) return;
         _ = _tacticalLink.PublishTelemetryAsync(ownship, _runCts.Token);
     }
 
@@ -3182,7 +3196,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private void ApplyLoadedAirspaces(IReadOnlyList<AirspaceArea> airspaces)
     {
         _loadedAirspaces = airspaces;
-        Airspaces = IsDemo ? DemoScenario.WithActiveTsa(airspaces) : airspaces;
+        Airspaces = SelectAirspaces(airspaces);
         _airspacesLoaded = true;
         UpdateAirspaceText();
     }
@@ -3367,7 +3381,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         if (_airspacesLoaded) ApplyLoadedAirspaces(_loadedAirspaces);
         if (!Settings.ShowAtcSectors) return;
-        _openAtcSectors = IsDemo ? DemoScenario.WithOpenAirport(_loadedAtcSectors) : _loadedAtcSectors;
+        _openAtcSectors = SelectAtc(_loadedAtcSectors);
         UpdateAtcSectors();
     }
 
@@ -3375,9 +3389,11 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         Settings.DataSourceMode = DataSourceModes.Normalize(sourceMode);
         SelectedDataSource = Settings.DataSourceMode;
-        SourceText = $"In use: {Settings.DataSourceMode}";
-        ConnectionText = ConnectionGuidance.DescribeStatus(Settings.DataSourceMode, connected: false);
+        SourceText = $"In use: {SourceMode}";
+        ConnectionText = ConnectionGuidance.DescribeStatus(SourceMode, connected: false);
         Raise(nameof(IsDemo));
+        Raise(nameof(ShowsBanner));
+        Raise(nameof(DemoBannerText));
         UpdateDemoAreas();
         _msfsCheckedAt = DateTimeOffset.MinValue;
         UpdateConnectionGuidance();
@@ -3388,16 +3404,16 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(WebServerEnabled));
         Raise(nameof(VatsimCallsignLookupEnabled));
 
-        if (!DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode))
+        if (!DataSourceModes.UsesSimulatorConnection(SourceMode))
         {
-            SimConnectText = "Not used in Demo";
+            SimConnectText = IsReplay ? "Not used in a replay" : "Not used in Demo";
             _showSimConnectDebugOnFailure = false;
             _simConnectCheckingStartedAt = null;
             return;
         }
 
         SimConnectText = "Checking...";
-        _showSimConnectDebugOnFailure = DataSourceModes.IsMsfs(Settings.DataSourceMode);
+        _showSimConnectDebugOnFailure = DataSourceModes.IsMsfs(SourceMode);
         _simConnectCheckingStartedAt = DateTimeOffset.UtcNow;
     }
 

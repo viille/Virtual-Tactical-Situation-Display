@@ -634,7 +634,7 @@
                                 <!-- At the bottom, so that it never covers the heading. The margin leaves room for the intercept readout. -->
                                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AlertTemplate}" Focusable="False" Margin="0,0,0,18" />
                                 <Border HorizontalAlignment="Center" Background="#D0071015" BorderBrush="#F0C060" BorderThickness="1" Padding="12,5" IsHitTestVisible="False"
-                                        Visibility="{Binding IsDemo, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        Visibility="{Binding ShowsBanner, Converter={StaticResource BooleanToVisibilityConverter}}">
                                     <TextBlock Text="{Binding DemoBannerText}" FontFamily="Consolas" FontSize="15" FontWeight="Bold" Foreground="#F0C060" />
                                 </Border>
                                 <Border HorizontalAlignment="Center" Background="#D0071015" BorderBrush="#F0C060" BorderThickness="1" Padding="12,5" IsHitTestVisible="False"
@@ -1258,6 +1258,9 @@
                 BorderBrush="#3D5360"
                 BorderThickness="0,1,0,0"
                 Padding="4,3">
+            <StackPanel>
+            <!-- Below the display, so that it stays with the kneepad open. -->
+            <controls:ReplayBar DataContext="{Binding Replay}" Visibility="{Binding IsActive, Converter={StaticResource BooleanToVisibilityConverter}}" />
             <!-- Goes on to a second line in a narrow window. -->
             <WrapPanel HorizontalAlignment="Center"
                        VerticalAlignment="Center">
@@ -1296,6 +1299,7 @@
                 </Button>
                 <TextBlock Text="{Binding AppVersionText}" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#8EA5AD" Margin="8,0" />
             </WrapPanel>
+            </StackPanel>
         </Border>
 
         <Border x:Name="SettingsBorder"

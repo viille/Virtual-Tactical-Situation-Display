@@ -185,6 +185,7 @@
             <DockPanel Margin="14,14,6,12">
                 <DockPanel DockPanel.Dock="Bottom" Margin="4,10,12,0">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <Button Content="REPLAY" Click="OnReplayClick" IsEnabled="{Binding HasRecording}" ToolTip="Show the recorded flight on the VTSD display" Margin="0,0,8,0" />
                         <Button Content="RECORDINGS" Command="{Binding OpenFolderCommand}" ToolTip="Open the folder with the Tacview files" />
                         <Button Content="UPDATE PLAN" Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}" ToolTip="Read your flight plan from VATSIM again. Works while you are online there" Margin="8,0,0,0" />
                         <Button Content="COPY ALL" Command="{Binding CopyAllCommand}" ToolTip="Copy the whole report as text" Background="#1F5B4C" BorderBrush="#9AFAD7" Margin="8,0,0,0" />
@@ -198,6 +199,7 @@
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
+                        <TextBlock Text="{Binding DataContext.Replay.Message, RelativeSource={RelativeSource AncestorType=Window}}" Foreground="#F0C060" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding RecordingText}" Foreground="#8EA5AD" FontSize="11" TextWrapping="Wrap" />
                     </StackPanel>
                 </DockPanel>

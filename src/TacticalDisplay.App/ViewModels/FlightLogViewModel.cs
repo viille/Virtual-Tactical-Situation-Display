@@ -84,6 +84,7 @@ public sealed class FlightLogViewModel : ViewModelBase
     /// <summary>Only the flight in the air can still be found on VATSIM.</summary>
     public bool CanRefresh => Selected?.Flight is { } flight && flight == _flights.FirstOrDefault();
 
+    public bool HasRecording => Selected?.Flight.RecordingFile is { Length: > 0 };
     public string RecordingText => Selected?.Flight.RecordingFile is { Length: > 0 } file ? $"Tacview recording: {file}"
         : _settings.RecordFlights ? "No Tacview recording of this flight" : "Tacview recording is off. Turn it on in the settings under Logbook.";
 
@@ -334,6 +335,7 @@ public sealed class FlightLogViewModel : ViewModelBase
         Groups = _selected is null ? [] : FlightReport.Build(_selected.Flight, InUtc, _settings.AarFuelUnit == "LB", CopyRow);
         foreach (var name in new[] { nameof(Header), nameof(FlightGroup), nameof(TimesGroup), nameof(RouteGroup), nameof(MeasuredGroup) }) Raise(name);
         Raise(nameof(RecordingText));
+        Raise(nameof(HasRecording));
         Raise(nameof(CanRefresh));
     }
 

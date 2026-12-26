@@ -83,6 +83,8 @@ The warnings also sound on the computer, not on the tablet. Press `ACK` in the w
 
 **Record flights for Tacview:** turn it on in the settings under `Logbook`. VTSD then records each flight from taxi to parking: your aircraft, the traffic you see with its symbols, bank and pitch where the simulator gives them, warnings, and refueling steps. `OPEN RECORDINGS` shows the files, which open in Tacview. They have the callsigns and positions of other pilots and stay on your computer, so ask before you share them.
 
+**Replay a flight:** press `REPLAY A FLIGHT` in the settings under `Logbook`, or `REPLAY` in a flight report. VTSD shows the recorded flight on the scope and the tablet, always marked `REPLAY - NOT LIVE`. You can pause, jump along the time line, go from event to event, and play up to 16 times faster. ADIZ and border warnings are worked out again and sound only at normal speed. Bookings and open ATC are not in the recording, so they are not shown. Nothing of a replay goes to TacticalLink. `EXIT` brings the live picture back. A replay cannot start while you are flying or refueling.
+
 **Choose your functions:** the settings have a `Functions` tab, where you can turn off the ADIZ and border warnings, the TSA and TRA calls, bingo fuel, push numbers, and air refueling with its voice calls, TACAN, and tanker tracks. Everything is on at first. The flight report and the Tacview recording have their switches under `Logbook`; the recording is off at first.
 
 The same tab has a list of the buttons beside the radar. Hide the ones you do not use, or press `ESSENTIAL` for a simple display and `ALL` to bring everything back. Hidden buttons keep their hotkeys. `RNG`, `N/HDG`, `MAP`, warnings, and `BREAKAWAY` always stay, and `DCLR`, `INT`, `KNEE`, and `TAC` come back while they are on. The tablet follows the same choice.
@@ -245,7 +247,7 @@ In planned order:
 - [x] push numbers for the open ATC frequencies around the aircraft on TacticalLink, anywhere in the world, given out by the server so that everyone in the group has the same ones and a flight can call "push 4" instead of a frequency; ATIS is listed without a number
 - [x] flight report after landing: times, VATSIM flight plan, fuel, and time in training areas, to copy field by field into the report of your group
 - [x] record the flight as a Tacview file, with callsigns, target classifications, bank and pitch, warnings, and refueling events
-- [ ] replay a recorded flight on the scope, always marked as not live
+- [x] replay a recorded flight on the scope, always marked as not live
 - [x] choose which buttons you see, with a quick choice of only the essential ones
 
 ### 0.18: shared tactical picture

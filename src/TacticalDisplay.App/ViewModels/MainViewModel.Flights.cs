@@ -29,8 +29,8 @@ public sealed partial class MainViewModel
 
     private void UpdateFlightLog(OwnshipState own)
     {
-        // The made-up traffic is not a flight.
-        if (!DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode)) return;
+        // The made-up traffic and a replay are not a flight.
+        if (!DataSourceModes.UsesSimulatorConnection(SourceMode)) return;
         var now = DateTimeOffset.UtcNow;
         NoteRefueling();
         Flights.Update(own, () => Sample(own, now), now);

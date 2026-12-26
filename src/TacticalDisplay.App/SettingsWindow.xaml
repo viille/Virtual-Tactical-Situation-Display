@@ -401,11 +401,15 @@
                                     <Button Content="OPEN FLIGHT REPORTS" Click="OnFlightReportsClicked" HorizontalAlignment="Left" Margin="22,10,0,2" />
                                 </StackPanel>
                             </GroupBox>
-                            <GroupBox Header="Tacview" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                            <GroupBox Header="Recording and Replay" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
                                 <StackPanel>
                                     <CheckBox Content="Record each flight for Tacview" IsChecked="{Binding RecordFlights, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" />
                                     <TextBlock Text="From taxi to parking: your aircraft and the traffic you see. The files have the callsigns and positions of other pilots, so ask before you share them. Delete old ones yourself." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
-                                    <Button Content="OPEN RECORDINGS" Command="{Binding Flights.OpenFolderCommand}" HorizontalAlignment="Left" Margin="22,10,0,2" />
+                                    <StackPanel Orientation="Horizontal" Margin="22,10,0,2">
+                                        <Button Content="REPLAY A FLIGHT" Click="OnReplayClicked" ToolTip="Show a recorded flight on the VTSD display" />
+                                        <Button Content="OPEN RECORDINGS" Command="{Binding Flights.OpenFolderCommand}" ToolTip="Open the folder with the Tacview files" Margin="8,0,0,0" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding Replay.Message}" Foreground="#F0C060" TextWrapping="Wrap" Margin="22,4,0,0" />
                                 </StackPanel>
                             </GroupBox>
                         </StackPanel>

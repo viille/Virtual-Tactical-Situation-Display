@@ -8,6 +8,8 @@ namespace TacticalDisplay.Core.Services;
 /// <summary>Writes a flight in the text format of Tacview (ACMI 2.2).</summary>
 public sealed class TacviewWriter
 {
+    /// <summary>Tacview shows it as a comment. The replay needs it for magnetic headings.</summary>
+    internal const string VariationText = "Magnetic variation ";
     private const int OwnId = 1;
     private const double MetersPerFoot = 0.3048;
     /// <summary>Aircraft this close are recorded as often as the own one, for formation flying and refueling.</summary>
@@ -24,6 +26,7 @@ public sealed class TacviewWriter
     private DateTimeOffset _ownAt = DateTimeOffset.MinValue;
     private DateTimeOffset _fuelAt = DateTimeOffset.MinValue;
     private string _ownProperties = string.Empty;
+    private bool _hasVariation;
 
     private sealed class Track(int id, long generation)
     {
@@ -50,6 +53,12 @@ public sealed class TacviewWriter
     public void Write(OwnshipState own, string callsign, string? aircraftType, double? fuelKg,
         IReadOnlyList<TrafficContactState> contacts, Func<string, TargetCategory> category, DateTimeOffset now)
     {
+        if (!_hasVariation && own.MagneticVariationDeg is { } variation)
+        {
+            _hasVariation = true;
+            Line($"0,Comments={VariationText}{Number(variation, 1)}");
+        }
+
         var lines = new List<(DateTimeOffset Time, string Text)>();
         if (own.Timestamp - _ownAt >= CloseInterval)
         {

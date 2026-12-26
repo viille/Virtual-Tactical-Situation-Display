@@ -600,7 +600,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 : null)
         {
             Aar = BuildAarPanel(),
-            DemoBanner = _viewModel.IsDemo ? _viewModel.DemoBannerText : "",
+            DemoBanner = _viewModel.ShowsBanner ? _viewModel.DemoBannerText : "",
             HasAdizClearance = _viewModel.HasAdizClearance,
             AlertText = _viewModel.AlertText,
             CanClearAdiz = _viewModel.CanClearAdiz,

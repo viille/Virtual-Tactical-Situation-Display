@@ -3,6 +3,8 @@ namespace TacticalDisplay.App.Data;
 public static class DataSourceModes
 {
     public const string Demo = "Demo";
+    /// <summary>Only while a recorded flight is shown. It is never saved, and it does not count as a simulator.</summary>
+    public const string Replay = "Replay";
     public const string Msfs = "MSFS";
     public const string XPlane12 = "XPlane 12";
     public const string XPlaneLegacy = "Xplane Legacy (XPUIPC)";

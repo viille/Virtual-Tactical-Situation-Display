@@ -76,6 +76,7 @@ public partial class MainWindow : Window
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.HotkeyBindingsChanged += OnHotkeyBindingsChanged;
         _viewModel.SettingsRequested += OnSettingsRequested;
+        _viewModel.Replay.Started += OnReplayStarted;
         ScopeControl.TargetClicked += OnScopeTargetClicked;
         ScopeControl.LabelMoved += OnScopeLabelMoved;
         Topmost = _viewModel.IsAlwaysOnTop;
@@ -312,6 +313,26 @@ public partial class MainWindow : Window
         window.Show();
     }
 
+    private void OpenRecording(Window owner)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Open a recorded flight",
+            Filter = "Recorded flights|*.acmi",
+            CheckFileExists = true
+        };
+        if (System.IO.Directory.Exists(AppDataPaths.RecordingsDirectory)) dialog.InitialDirectory = AppDataPaths.RecordingsDirectory;
+        if (dialog.ShowDialog(owner) == true) _ = _viewModel.Replay.OpenAsync(dialog.FileName);
+    }
+
+    /// <summary>The windows that opened the replay would cover it.</summary>
+    private void OnReplayStarted(object? sender, EventArgs e)
+    {
+        _flightReportWindow?.Close();
+        _settingsWindow?.Close();
+        Activate();
+    }
+
     private void OnAckHotkeyNoticeClick(object sender, RoutedEventArgs e)
     {
         if (_settingsWindow is not { IsActive: true }) OnSettingsRequested(sender, e);
@@ -341,6 +362,7 @@ public partial class MainWindow : Window
             ShowFirstStartGuide(isFirstStart: false);
             await LoadCloudOverlaysAsync();
         };
+        window.ReplayFileRequested += (_, _) => OpenRecording(window);
         window.FlightReportsRequested += (_, _) => OnFlightReportClick(window, new RoutedEventArgs());
         window.CheckForUpdates = CheckForUpdatesAsync;
         window.InstallFinalVersionRequested += (_, _) => _ = OfferFinalVersionAsync(reportFailure: true);

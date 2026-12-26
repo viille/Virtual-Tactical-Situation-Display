@@ -23,6 +23,7 @@ public static class ConnectionGuidance
     }
 
     public static string DescribeStatus(string? dataSourceMode, bool connected) =>
+        dataSourceMode == DataSourceModes.Replay ? "Replay" :
         !DataSourceModes.UsesSimulatorConnection(dataSourceMode) ? "Demo traffic" :
         connected ? "Simulator connected" : "Waiting for simulator";
 }

@@ -35,6 +35,7 @@ public partial class SettingsWindow : Window
 
     public event EventHandler? OpenCloudRequested;
     public event EventHandler? FlightReportsRequested;
+    public event EventHandler? ReplayFileRequested;
     public event EventHandler? FirstStartGuideRequested;
     public event EventHandler? InstallFinalVersionRequested;
     public event EventHandler? DebugReportRequested;
@@ -43,6 +44,7 @@ public partial class SettingsWindow : Window
 
     private void OnFirstStartGuideClick(object sender, RoutedEventArgs e) => FirstStartGuideRequested?.Invoke(this, EventArgs.Empty);
     private void OnOpenCloudClick(object sender, RoutedEventArgs e) => OpenCloudRequested?.Invoke(this, EventArgs.Empty);
+    private void OnReplayClicked(object sender, RoutedEventArgs e) => ReplayFileRequested?.Invoke(this, EventArgs.Empty);
     private void OnFlightReportsClicked(object sender, RoutedEventArgs e) => FlightReportsRequested?.Invoke(this, EventArgs.Empty);
 
     private void OnInstallFinalVersionClicked(object sender, RoutedEventArgs e) => InstallFinalVersionRequested?.Invoke(this, EventArgs.Empty);
