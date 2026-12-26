@@ -34,6 +34,7 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - The alerts sound in the chosen device, over the sound of the simulator, and TEST plays one. ACK stops the sound from the hotkey, the desktop, and the tablet. An unplugged headset does not stop the app, and the sound then comes from the Windows default device.
 - In a refueling with two aircraft, the tanker hears a new request, contact, disconnect, and refueling complete, each once. The receiver hears only a breakaway, and the tanker hears that too.
 - An active TSA or TRA calls before it is entered, before it is left at the side and at the altitude limit, and 15 and 5 minutes before its reservation ends. With the altimeter at 1013 hPa and weather far from the standard, the altitude call matches the altimeter in MSFS and X-Plane 12. Turning inside it does not cause calls all the time, and neither does crossing between areas booked side by side.
+- New map colors show at once on the scope, in the ATC list, and on the tablet, stay after a restart, and `DEFAULT COLORS` brings yellow and blue back. The ADIZ stays red.
 - Reserved airspace shows its altitude block. Active reservations are filled yellow; upcoming ones have a dashed yellow outline and the start time.
 - The buttons are in the same places on the desktop and the tablet, and all fit when the window is at its smallest.
 

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using TacticalDisplay.Core.Config;
 using TacticalDisplay.Core.Models;
+using TacticalDisplay.Core.Services;
 using Xunit;
 
 namespace TacticalDisplay.Tests;
@@ -62,6 +63,24 @@ public sealed class JsonConfigStoreTests
         Assert.Contains("https://lara-backend.lusep.fi/data/reservations/efin.json", settings.AirspaceActivationUrls);
         Assert.Contains("https://lara-backend.lusep.fi/data/reservations/eett.json", settings.AirspaceActivationUrls);
     }
+
+    [Theory]
+    [InlineData("{}", "Yellow", "Blue")]
+    [InlineData("{\"ActiveAirspaceColor\":\"violet\",\"AtcColor\":\"Green\"}", "Violet", "Green")]
+    [InlineData("{\"ActiveAirspaceColor\":\"Red\",\"AtcColor\":null}", "Yellow", "Blue")]
+    public void LoadDisplaySettings_UnknownMapColorsGiveTheDefaults(string json, string active, string atc)
+    {
+        var directory = CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory, "display.json"), json);
+
+        var settings = new JsonConfigStore(directory).LoadDisplaySettings();
+
+        Assert.Equal((active, "Yellow", atc), (MapColors.Active(settings).Name, MapColors.Upcoming(settings).Name, MapColors.Atc(settings).Name));
+    }
+
+    /// <summary>Red means the ADIZ and danger, so none of the choices may look like it.</summary>
+    [Fact]
+    public void NoMapColorLooksRed() => Assert.All(MapColors.All, color => Assert.True(color.Green >= 150));
 
     [Fact]
     public void LoadDisplaySettings_OldConfigDefaultsUpcomingBookingsToOff()

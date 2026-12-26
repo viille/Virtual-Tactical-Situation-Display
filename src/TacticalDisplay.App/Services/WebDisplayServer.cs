@@ -606,6 +606,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
             CanClearAdiz = _viewModel.CanClearAdiz,
             IsAlertUrgent = _viewModel.IsAlertUrgent,
             ShowAtcSectors = settings.ShowAtcSectors,
+            ActiveColor = MapColors.Active(settings).Rgb,
+            UpcomingColor = MapColors.Upcoming(settings).Rgb,
+            AtcColor = MapColors.Atc(settings).Rgb,
             AtcSectors = _viewModel.AtcSectors,
             AtcList = _viewModel.AtcList,
             AtcListNote = _viewModel.AtcListNote,
@@ -964,6 +967,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
         public bool CanClearAdiz { get; init; }
         public bool IsAlertUrgent { get; init; }
         public bool ShowAtcSectors { get; init; }
+        public string ActiveColor { get; init; } = "";
+        public string UpcomingColor { get; init; } = "";
+        public string AtcColor { get; init; } = "";
         public IReadOnlyList<AtcSector>? AtcSectors { get; init; } = [];
         public string AtcVersion { get; init; } = "";
         public IReadOnlyList<AtcListGroup> AtcList { get; init; } = [];
@@ -1237,7 +1243,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       top: 0;
       padding: 8px;
       background: #283843;
-      color: #78beff;
+      color: var(--atc, #78beff);
       font-weight: 700;
       cursor: pointer;
     }
@@ -1308,7 +1314,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     #aarBreakBtn[hidden], #aarBtn[hidden], #aarBtn[hidden] + .side-tick, #aarBreakBtn[hidden] + .side-tick { display: none; }
     .atc-unicom, .atc-row span:last-child { color: #d9f2ec; font-weight: 600; }
     .atc-note { color: #8ea5ad; }
-    .atc-title { margin-top: 6px; color: #78beff; font-weight: 700; }
+    .atc-title { margin-top: 6px; color: var(--atc, #78beff); font-weight: 700; }
     .atc-row { display: flex; justify-content: space-between; gap: 6px; }
     .adiz {
       position: absolute;
@@ -1893,6 +1899,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     function updateText() {
       if (!snapshot) return;
       fields.range.textContent = `RANGE ${snapshot.rangeNm} NM`;
+      if (snapshot.atcColor) document.documentElement.style.setProperty('--atc', `rgb(${snapshot.atcColor})`);
       fields.source.textContent = snapshot.source || '';
       fields.connection.textContent = snapshot.connection || 'Disconnected';
       fields.traffic.textContent = snapshot.traffic || '0 contacts';
@@ -2430,6 +2437,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
       ctx.rect(0, 0, canvas.clientWidth, canvas.clientHeight);
       ctx.clip();
 
+      const activeColor = snapshot.activeColor || '247,200,115';
+      const upcomingColor = snapshot.upcomingColor || '247,200,115';
       const upcoming = [];
       const usedLabelAreas = [];
       for (const airspace of snapshot.airspaces) {
@@ -2448,13 +2457,13 @@ public sealed class WebDisplayServer : IAsyncDisposable
               label: 'rgb(255,120,120)'
             }
           : airspace.isUpcoming
-            ? { stroke: `rgba(247,200,115,${0.74 * opacity})`, fill: 'transparent', width: 1, label: `rgba(247,200,115,${0.84 * opacity})` }
+            ? { stroke: `rgba(${upcomingColor},${0.74 * opacity})`, fill: 'transparent', width: 1, label: `rgba(${upcomingColor},${0.84 * opacity})` }
           : airspace.isActive
             ? {
-                stroke: `rgba(247,200,115,${0.82 * opacity})`,
-                fill: `rgba(247,200,115,${0.13 * opacity})`,
+                stroke: `rgba(${activeColor},${0.82 * opacity})`,
+                fill: `rgba(${activeColor},${0.13 * opacity})`,
                 width: 1.2,
-                label: `rgba(247,200,115,${opacity})`
+                label: `rgba(${activeColor},${opacity})`
               }
             : {
                 stroke: `rgba(110,180,170,${0.27 * opacity})`,
@@ -2493,6 +2502,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
     function drawAtcSectors(center, radius) {
       if (!snapshot.showAtcSectors) return;
+      const color = snapshot.atcColor || '120,190,255';
       ctx.save();
       const airports = [];
       for (const sector of snapshot.atcSectors || []) {
@@ -2507,12 +2517,12 @@ public sealed class WebDisplayServer : IAsyncDisposable
           ctx.clip();
           for (const [width, alpha] of sector.isApproach ? [[24, 0.1], [16, 0.1], [8, 0.12]] : [[8, 0.1]]) {
             ctx.lineWidth = width;
-            ctx.strokeStyle = `rgba(120,190,255,${alpha})`;
+            ctx.strokeStyle = `rgba(${color},${alpha})`;
             ctx.stroke();
           }
           ctx.restore();
           ctx.lineWidth = sector.isApproach ? 1.1 : 1.8;
-          ctx.strokeStyle = 'rgba(120,190,255,0.67)';
+          ctx.strokeStyle = `rgba(${color},0.67)`;
           ctx.stroke();
         }
         if (!sector.location) continue;
@@ -2522,7 +2532,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
       // Same letters as on the desktop: where airports are close together, the nearest ones keep theirs.
       airports.sort((a, b) => a.distance - b.distance);
-      ctx.fillStyle = 'rgb(120,190,255)';
+      ctx.fillStyle = `rgb(${color})`;
       ctx.strokeStyle = 'rgba(0,8,10,0.86)';
       ctx.lineWidth = 3;
       ctx.lineJoin = 'round';

@@ -64,7 +64,7 @@ The buttons are around the scope. The tablet has the same ones in the same place
 
 **Right: what the map shows**
 - `MAP`: standard map (`STD`), tactical map with controlled airspace (`TAC`), or no map (`OFF`)
-- `LARA`: reserved military airspace from V-LARA. Active reservations are filled in yellow, and upcoming ones have a dashed yellow outline. The ADIZ is always shown in red, also when `LARA` is off
+- `LARA`: reserved military airspace from V-LARA. Active reservations are filled in yellow, and upcoming ones have a dashed yellow outline. The ADIZ is always shown in red, also when `LARA` is off. You can choose other colors than yellow, and than blue for ATC, in the settings under `Display`
 - `ATC`: open VATSIM ATC and its frequencies
 - `BE`: bullseye
 
@@ -219,7 +219,7 @@ In planned order:
 - [x] sounds for a new request, contact, disconnect, breakaway, and completed transfer
 - [ ] separate contact areas for boom and drogue refueling, by aircraft type
 - [ ] bingo fuel: when to leave for the selected airport or tanker
-- [ ] your own colors for active reservations, upcoming reservations, and open ATC, with a button that brings the defaults back; red stays the same for everyone
+- [x] your own colors for active reservations, upcoming reservations, and open ATC, with a button that brings the defaults back; red stays the same for everyone
 - [ ] practice mode with a simulated tanker or receiver, for training either role without another pilot
 - [ ] first-start guide in three steps: simulator, sign-in, and connection test
 - [ ] push numbers for the open ATC frequencies around the aircraft on TacticalLink, anywhere in the world, given out by the server so that everyone in the group has the same ones and a flight can call "push 4" instead of a frequency; ATIS is listed without a number
@@ -241,12 +241,12 @@ In planned order:
 
 - [ ] pick coordinates, times, and frequencies from the briefing, and draw them on the scope after the pilot has checked them
 - [ ] share the mission points with the group
-- [ ] save the flight as a Tacview file, with callsigns, target classifications, and refueling events
+- [ ] record the flight as a Tacview file, with callsigns, target classifications, warnings, and refueling events, and replay the same file on the scope, always marked as not live
 - [ ] controller view without an own aircraft
 
 ### Under the hood
 
-- [ ] record simulator data from real flights and replay it in automated tests
+- [ ] replay recorded flights in automated tests, from the same Tacview files and with the callsigns replaced
 - [ ] move the tablet page into its own files and test it in a browser on every change
 - [ ] alert the maintainers when the TacticalLink server stops responding
 

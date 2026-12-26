@@ -57,6 +57,10 @@ public sealed class TacticalDisplaySettings
     public bool ShowOnlyActiveAirspaceBoundaries { get; set; } = true;
     public bool ShowUpcomingAirspaceBookings { get; set; }
     public double AirspaceOpacity { get; set; } = 1.0;
+    /// <summary>Names from MapColors. An unknown name gives the default color.</summary>
+    public string ActiveAirspaceColor { get; set; } = "Yellow";
+    public string UpcomingAirspaceColor { get; set; } = "Yellow";
+    public string AtcColor { get; set; } = "Blue";
     public string AirspaceFirCode { get; set; } = "efin";
     public string[] AirspaceFirCodes { get; set; } = ["efin", "eett"];
     public string AirspaceDataBaseUrl { get; set; } = "https://raw.githubusercontent.com/ottotuhkunen/virtual-lara-airspace-data/main/data";

@@ -20,7 +20,7 @@ using KneepadPage = TacticalDisplay.Core.Models.KneepadPage;
 
 namespace TacticalDisplay.App.ViewModels;
 
-public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
+public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 {
     private static readonly TimeSpan CommandRefreshThreshold = TimeSpan.FromMilliseconds(1500);
     private static readonly TimeSpan CommandRefreshThrottle = TimeSpan.FromSeconds(1);

@@ -445,8 +445,8 @@
                                     <CheckBox.Template>
                                         <ControlTemplate TargetType="CheckBox">
                                             <DockPanel Background="#283843">
-                                                <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Text="&#x25B8;" Margin="6,4" Foreground="#78BEFF" />
-                                                <TextBlock Text="ATC" Margin="8,4" FontFamily="Consolas" FontWeight="Bold" Foreground="#78BEFF" />
+                                                <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Text="&#x25B8;" Margin="6,4" Foreground="{Binding AtcBrush}" />
+                                                <TextBlock Text="ATC" Margin="8,4" FontFamily="Consolas" FontWeight="Bold" Foreground="{Binding AtcBrush}" />
                                             </DockPanel>
                                             <ControlTemplate.Triggers>
                                                 <Trigger Property="IsChecked" Value="True">
@@ -486,7 +486,7 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <StackPanel Margin="0,6,0,0">
-                                                        <TextBlock Text="{Binding Title}" FontWeight="Bold" Foreground="#78BEFF" />
+                                                        <TextBlock Text="{Binding Title}" FontWeight="Bold" Foreground="{Binding DataContext.AtcBrush, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" />
                                                         <ItemsControl ItemsSource="{Binding Positions}" Focusable="False">
                                                             <ItemsControl.ItemTemplate>
                                                                 <DataTemplate>
@@ -633,7 +633,7 @@
                                             <TextBlock Text="SCOPE AND MAP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="RNG + and &#x2212; change range. The four rings mark 25%, 50%, 75% and 100% of that range. N/HDG switches north-up and heading-up. MAP goes around the standard map (STD), the tactical map with controlled airspace (TAC), and no map (OFF)." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="The buttons on the left are for range and traffic, the ones on the right choose what the map shows, the ones at the top change how it looks, and the ones at the bottom open windows. The top right corner has pin, settings, help, minimize, fullscreen, and close. At the top, MAP + and &#x2212; change the brightness of the map, and LBL + and &#x2212; the background of the labels. DCLR reduces clutter. TRAIL toggles target trails. TGT + and &#x2212; resize target symbols." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="The ADIZ is always shown in red: do not enter it without a clearance. A warning appears about two minutes or 5 NM before it, and ADIZ - TURN AWAY inside it. If you have a clearance, press CLEARANCE in the warning: the ADIZ warnings stop, and ADIZ CLEARED stays at the bottom. Press it to turn them on again; they are also on again at every start. The Russian side of the border is darker red and always gives a warning. The warnings also have a sound: click the warning text, or press the ACK hotkey, to stop it until the situation gets worse. Active TSA and TRA areas give a single call: a minute before you fly into one, 30 seconds before you leave it at the side or the altitude limit, and 15 and 5 minutes before its reservation ends. LARA shows reserved military airspace: active reservations are filled in yellow, and upcoming ones have a dashed yellow outline and a start time. ATC shows open VATSIM ATC in blue: a thicker line around area control, a thin line with a wide soft inner edge around approach areas, and a dot on airports with the open services under it (D delivery, G ground, T tower, and A approach). It also opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. The pin keeps the window above other windows. The square switches to fullscreen; Esc leaves it." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
+                                            <TextBlock Text="The ADIZ is always shown in red: do not enter it without a clearance. A warning appears about two minutes or 5 NM before it, and ADIZ - TURN AWAY inside it. If you have a clearance, press CLEARANCE in the warning: the ADIZ warnings stop, and ADIZ CLEARED stays at the bottom. Press it to turn them on again; they are also on again at every start. The Russian side of the border is darker red and always gives a warning. The warnings also have a sound: click the warning text, or press the ACK hotkey, to stop it until the situation gets worse. Active TSA and TRA areas give a single call: a minute before you fly into one, 30 seconds before you leave it at the side or the altitude limit, and 15 and 5 minutes before its reservation ends. LARA shows reserved military airspace: active reservations are filled in yellow, and upcoming ones have a dashed yellow outline and a start time. ATC shows open VATSIM ATC in blue: a thicker line around area control, a thin line with a wide soft inner edge around approach areas, and a dot on airports with the open services under it (D delivery, G ground, T tower, and A approach). It also opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. You can change the yellow and the blue in the Display settings. The pin keeps the window above other windows. The square switches to fullscreen; Esc leaves it." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="TRAFFIC AND LABELS" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Click a target to cycle its affiliation. Right-click a target or label to correct its callsign or to give it a name of your own. A name such as HAWK 1-4 means that the flight is known, but not which member the aircraft is. Drag a label to move it. Middle-click a target or label to hide or show its label. LBL cycles label detail." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
@@ -1436,6 +1436,45 @@
                                                        Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,4,0,0" />
                                             <TextBlock Text="Sector boundaries: VAT-Spy Data Project, CC BY-SA 4.0. Approach areas: SimAware TRACON Project"
                                                        Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </GroupBox>
+
+                                    <GroupBox Header="Map Colors" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                        <StackPanel>
+                                            <ItemsControl ItemsSource="{Binding MapColorChoices}" Focusable="False">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <DockPanel Margin="0,0,0,6">
+                                                            <TextBlock Text="{Binding Title}" Width="150" Foreground="#D9F2EC" VerticalAlignment="Center" />
+                                                            <ItemsControl ItemsSource="{Binding Options}" Focusable="False">
+                                                                <ItemsControl.ItemsPanel>
+                                                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                                                </ItemsControl.ItemsPanel>
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate>
+                                                                        <Button Command="{Binding Select}" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}" Cursor="Hand" Margin="0,0,4,0">
+                                                                            <Button.Template>
+                                                                                <ControlTemplate TargetType="Button">
+                                                                                    <Border x:Name="Frame" Padding="3" BorderThickness="2" BorderBrush="Transparent" Background="#071015">
+                                                                                        <Rectangle Width="20" Height="20" Fill="{Binding Brush}" />
+                                                                                    </Border>
+                                                                                    <ControlTemplate.Triggers>
+                                                                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#607D8B" /></Trigger>
+                                                                                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#607D8B" /></Trigger>
+                                                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#FFFFFF" /></DataTrigger>
+                                                                                    </ControlTemplate.Triggers>
+                                                                                </ControlTemplate>
+                                                                            </Button.Template>
+                                                                        </Button>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                        </DockPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <TextBlock Text="The tablet uses the same colors. The ADIZ stays red." Foreground="#7CB9A9" TextWrapping="Wrap" />
+                                            <Button Content="DEFAULT COLORS" Command="{Binding ResetMapColorsCommand}" HorizontalAlignment="Left" Margin="0,6,0,0" />
                                         </StackPanel>
                                     </GroupBox>
 
