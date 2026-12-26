@@ -703,7 +703,7 @@
                                         <Button Content="SEND REPORT" Click="OnSendDebugReportClicked" Margin="0,0,8,0" />
                                         <Button Content="OPEN LOG FOLDER" Command="{Binding OpenDebugLogFolderCommand}" />
                                     </WrapPanel>
-                                    <TextBlock Text="The log is off at every start. It contains flight, simulator, callsign, airspace, tablet, and app information, and is in %APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log"
+                                    <TextBlock Text="Warnings and errors are always in the log. The debug log adds flight, simulator, callsign, airspace, tablet, and app information, and is off at every start. The log is in %APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log"
                                                Foreground="#7CB9A9"
                                                TextWrapping="Wrap"
                                                Margin="0,4,0,0" />
