@@ -30,8 +30,8 @@ namespace TacticalDisplay.App;
 
 public partial class MainWindow : Window
 {
-    private const double MinWidthWithSettings = 980;
-    private const double MinWidthWithoutSettings = 640;
+    private const double MinWidthWithTacPanel = 980;
+    private const double MinWidthWithoutTacPanel = 640;
     private const double MinWidthWithBothPanels = 1240;
     private const double AarPanelWidth = 260;
     private const double ScopeSettingsGapWidth = 10;
@@ -48,6 +48,7 @@ public partial class MainWindow : Window
     private readonly TelemetryService _telemetryService = new();
     private readonly GlobalHotkeyService _hotkeyService;
     private WebDisplayServer? _webDisplayServer;
+    private SettingsWindow? _settingsWindow;
     private int _updateCheckStarted;
     private bool _isClosing;
     private bool _shutdownCompleted;
@@ -73,6 +74,7 @@ public partial class MainWindow : Window
         RestoreWindowSize();
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.HotkeyBindingsChanged += OnHotkeyBindingsChanged;
+        _viewModel.SettingsRequested += OnSettingsRequested;
         ScopeControl.TargetClicked += OnScopeTargetClicked;
         ScopeControl.LabelMoved += OnScopeLabelMoved;
         Topmost = _viewModel.IsAlwaysOnTop;
@@ -207,7 +209,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private bool ConfirmUpdate(UpdateCheckResult result) => new UpdateDialog(result) { Owner = this, Topmost = Topmost }.ShowDialog() == true;
+    private bool ConfirmUpdate(UpdateCheckResult result) => new UpdateDialog(result) { Owner = DialogOwner, Topmost = Topmost }.ShowDialog() == true;
 
     private bool ConfirmDowngrade(UpdateCheckResult result) =>
         MessageBox.Show(
@@ -271,7 +273,34 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnInstallFinalVersionClicked(object sender, RoutedEventArgs e) => _ = OfferFinalVersionAsync(reportFailure: true);
+    /// <summary>Over the settings when they are open, so that they do not cover a question about them.</summary>
+    private Window DialogOwner => _settingsWindow is { IsVisible: true } settings ? settings : this;
+
+    private void OnSettingsRequested(object? sender, EventArgs e)
+    {
+        if (_settingsWindow is { } open)
+        {
+            // The hotkey also closes the window. The gear cannot: clicking it makes the main window active.
+            if (open.IsActive)
+            {
+                open.Close();
+                return;
+            }
+
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+            open.Activate();
+            return;
+        }
+
+        var window = new SettingsWindow(_viewModel) { Owner = this };
+        window.ConfigureHotkeysRequested += (_, _) => new HotkeyConfigDialog(_viewModel, _hotkeyService) { Owner = DialogOwner }.ShowDialog();
+        window.OpenCloudRequested += (_, _) => OpenCloud();
+        window.InstallFinalVersionRequested += (_, _) => _ = OfferFinalVersionAsync(reportFailure: true);
+        window.DebugReportRequested += (_, _) => new DebugReportDialog(GetReportedVersion(), _viewModel.Settings, _telemetryService) { Owner = DialogOwner }.ShowDialog();
+        window.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow = window;
+        window.Show();
+    }
 
     private async Task OfferFinalVersionAsync(bool reportFailure)
     {
@@ -292,7 +321,7 @@ public partial class MainWindow : Window
         if (reportFailure && !_isClosing)
         {
             MessageBox.Show(
-                this,
+                DialogOwner,
                 "The latest final version could not be checked. Check the network connection and try again.",
                 "Return to Final Version",
                 MessageBoxButton.OK,
@@ -317,7 +346,7 @@ public partial class MainWindow : Window
         {
             Topmost = _viewModel.IsAlwaysOnTop;
         }
-        else if (e.PropertyName is nameof(MainViewModel.ShowSettings) or nameof(MainViewModel.ShowTacticalLinkMenu) or nameof(MainViewModel.ShowUtilityPanel))
+        else if (e.PropertyName is nameof(MainViewModel.ShowTacticalLinkMenu) or nameof(MainViewModel.ShowUtilityPanel))
         {
             if (_viewModel.ShowUtilityPanel && _viewModel.ShowAarPanel && ActualWidth < MinWidthWithBothPanels) _viewModel.SetAarPanelOpen(false);
             ApplyLayoutState();
@@ -369,26 +398,19 @@ public partial class MainWindow : Window
         _hotkeyService.UpdateBindings(_viewModel.Settings.Hotkeys);
     }
 
-    private void OnConfigureHotkeysClick(object sender, RoutedEventArgs e)
-    {
-        var dialog = new HotkeyConfigDialog(_viewModel, _hotkeyService)
-        {
-            Owner = this
-        };
-        dialog.ShowDialog();
-    }
+    private void OnOpenCloudClick(object sender, RoutedEventArgs e) => OpenCloud();
 
-    private async void OnOpenCloudClick(object sender, RoutedEventArgs e)
+    private async void OpenCloud()
     {
         try
         {
-            new CloudSettingsWindow { Owner = this }.ShowDialog();
+            new CloudSettingsWindow { Owner = DialogOwner }.ShowDialog();
             await LoadCloudOverlaysAsync();
         }
         catch (Exception ex)
         {
             DataSourceDebugLog.Warn("Cloud", $"Cloud settings could not be opened | {ex}");
-            MessageBox.Show(this, ex.Message, "VTSD Cloud", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(DialogOwner, ex.Message, "VTSD Cloud", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -698,18 +720,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnSendDebugReportClicked(object sender, RoutedEventArgs e)
-    {
-        var dialog = new DebugReportDialog(
-            GetReportedVersion(),
-            _viewModel.Settings,
-            _telemetryService)
-        {
-            Owner = this
-        };
-        dialog.ShowDialog();
-    }
-
     private void OnKneepadPdfZoomInClick(object sender, RoutedEventArgs e) => KneepadPdfView.ZoomBy(1.4);
     private void OnKneepadPdfZoomOutClick(object sender, RoutedEventArgs e) => KneepadPdfView.ZoomBy(1 / 1.4);
     private void OnKneepadPdfFitClick(object sender, RoutedEventArgs e) => KneepadPdfView.Fit();
@@ -934,8 +944,8 @@ public partial class MainWindow : Window
     private void ApplyLayoutState()
     {
         var showPanel = _viewModel.ShowUtilityPanel;
-        MinWidth = !showPanel ? MinWidthWithoutSettings + (_viewModel.ShowAarPanel ? AarPanelWidth : 0)
-            : _viewModel.ShowAarPanel ? MinWidthWithBothPanels : MinWidthWithSettings;
+        MinWidth = !showPanel ? MinWidthWithoutTacPanel + (_viewModel.ShowAarPanel ? AarPanelWidth : 0)
+            : _viewModel.ShowAarPanel ? MinWidthWithBothPanels : MinWidthWithTacPanel;
 
         SettingsColumn.Width = showPanel ? new GridLength(1.2, GridUnitType.Star) : new GridLength(0);
         ScopeColumn.Width = showPanel ? new GridLength(3, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
@@ -1258,6 +1268,7 @@ public partial class MainWindow : Window
         {
             _renderThreadMonitor?.Dispose();
             StoreWindowSize();
+            _settingsWindow?.Close();
             return Task.CompletedTask;
         }, TimeSpan.FromSeconds(1));
         await RunShutdownStepAsync("browsers", () =>

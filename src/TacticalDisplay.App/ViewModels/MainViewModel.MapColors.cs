@@ -1,6 +1,7 @@
 using System.Windows.Input;
 using System.Windows.Media;
 using TacticalDisplay.App.Commands;
+using TacticalDisplay.Core.Models;
 using TacticalDisplay.Core.Services;
 
 namespace TacticalDisplay.App.ViewModels;
@@ -18,6 +19,11 @@ public sealed partial class MainViewModel
         CreateColorChoice("Upcoming reservations", MapColors.Upcoming(Settings), name => Settings.UpcomingAirspaceColor = name),
         CreateColorChoice("Open ATC", MapColors.Atc(Settings), name => Settings.AtcColor = name)
     ];
+
+    public TacticalPicture ColorPreviewPicture => MapColorPreview.CreatePicture(DateTimeOffset.UtcNow);
+    public IReadOnlyList<AirspaceArea> ColorPreviewAirspaces => MapColorPreview.CreateAirspaces(DateTimeOffset.UtcNow);
+    public IReadOnlyList<AtcSector> ColorPreviewAtcSectors => MapColorPreview.AtcSectors;
+    public TacticalDisplaySettings ColorPreviewSettings => MapColorPreview.CreateSettings(Settings);
 
     public Brush AtcBrush => CreateColorBrush(MapColors.Atc(Settings));
 
@@ -40,6 +46,7 @@ public sealed partial class MainViewModel
         SaveSettings();
         Raise(nameof(MapColorChoices));
         Raise(nameof(AtcBrush));
+        Raise(nameof(ColorPreviewSettings));
         Raise(nameof(Settings));
     }
 

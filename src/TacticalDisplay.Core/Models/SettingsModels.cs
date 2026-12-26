@@ -27,6 +27,11 @@ public sealed class TacticalDisplaySettings
     public bool EnableDataSourceDebugLogging { get; set; }
     public double WindowWidth { get; set; } = 1280;
     public double WindowHeight { get; set; } = 840;
+    public double SettingsWindowWidth { get; set; } = 760;
+    public double SettingsWindowHeight { get; set; } = 680;
+    /// <summary>Null until the settings have been open once.</summary>
+    public double? SettingsWindowLeft { get; set; }
+    public double? SettingsWindowTop { get; set; }
     public double MinTrackedAltitudeFt { get; set; }
 
     public bool IncludesTrafficAltitude(double altitudeFt) =>

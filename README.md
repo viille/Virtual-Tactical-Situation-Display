@@ -64,7 +64,7 @@ The buttons are around the scope. The tablet has the same ones in the same place
 
 **Right: what the map shows**
 - `MAP`: standard map (`STD`), tactical map with controlled airspace (`TAC`), or no map (`OFF`)
-- `LARA`: reserved military airspace from V-LARA. Active reservations are filled in yellow, and upcoming ones have a dashed yellow outline. The ADIZ is always shown in red, also when `LARA` is off. You can choose other colors than yellow, and than blue for ATC, in the settings under `Display`
+- `LARA`: reserved military airspace from V-LARA. Active reservations are filled in yellow, and upcoming ones have a dashed yellow outline. The ADIZ is always shown in red, also when `LARA` is off. You can choose other colors than yellow, and than blue for ATC, in the settings under `Colors`
 - `ATC`: open VATSIM ATC and its frequencies
 - `BE`: bullseye
 
@@ -84,8 +84,8 @@ The warnings also sound on the computer, not on the tablet. Click or tap the war
 - `WEB`: start or stop the tablet display
 
 **Top right corner**
-- Pin: keep the window on top
-- Gear: settings
+- Pin: keep VTSD on top of other windows, with its settings
+- Gear: settings, in their own window. Changes apply at once and are saved automatically
 - `?`: help
 - Minimize, fullscreen, and close, in the usual Windows order
 
@@ -219,6 +219,7 @@ In planned order:
 - [x] sounds for a new request, contact, disconnect, breakaway, and completed transfer
 - [ ] separate contact areas for boom and drogue refueling, by aircraft type
 - [ ] bingo fuel: when to leave for the selected airport or tanker
+- [x] settings in their own window, so that the scope keeps its size
 - [x] your own colors for active reservations, upcoming reservations, and open ATC, with a button that brings the defaults back; red stays the same for everyone
 - [ ] practice mode with a simulated tanker or receiver, for training either role without another pilot
 - [ ] first-start guide in three steps: simulator, sign-in, and connection test

@@ -208,7 +208,6 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         ApplyBullseyeCommand = CreateUiCommand(nameof(ApplyBullseyeCommand), ApplyBullseye);
         ClearBullseyeCommand = CreateUiCommand(nameof(ClearBullseyeCommand), ClearBullseye);
         CancelBullseyeCommand = CreateUiCommand(nameof(CancelBullseyeCommand), CancelBullseye);
-        SaveSettingsCommand = CreateUiCommand(nameof(SaveSettingsCommand), () => SaveSettings());
         ApplyDataSourceCommand = CreateUiCommand(nameof(ApplyDataSourceCommand), ApplyDataSource);
         ToggleSettingsCommand = CreateUiCommand(nameof(ToggleSettingsCommand), ToggleSettingsPanel);
         ToggleTacticalLinkMenuCommand = CreateUiCommand(nameof(ToggleTacticalLinkMenuCommand), ToggleTacticalLinkMenu);
@@ -280,6 +279,8 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public TacticalDisplaySettings Settings { get; }
     public bool SuppressModalDialogs { get; set; }
     public event EventHandler? HotkeyBindingsChanged;
+    /// <summary>Opens the settings window or brings it to the front.</summary>
+    public event EventHandler? SettingsRequested;
 
     public TacticalPicture? Picture
     {
@@ -425,7 +426,6 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     public void CloseUtilityPanel()
     {
-        ShowSettings = false;
         ShowTacticalLinkMenu = false;
         Raise(nameof(ShowUtilityPanel));
     }
@@ -571,6 +571,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             Settings.AirspaceOpacity = opacity;
             Raise();
             Raise(nameof(AirspaceOpacityText));
+            Raise(nameof(ColorPreviewSettings));
             Raise(nameof(Settings));
         }
     }
@@ -896,11 +897,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public bool ShowSettings
     {
         get => _showSettings;
-        private set
-        {
-            SetField(ref _showSettings, value);
-            Raise(nameof(SettingsToggleText));
-        }
+        private set => SetField(ref _showSettings, value);
     }
 
     public bool ShowTacticalLinkMenu
@@ -908,7 +905,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         get => _showTacticalLinkMenu;
         private set => SetField(ref _showTacticalLinkMenu, value);
     }
-    public bool ShowUtilityPanel => ShowSettings || ShowTacticalLinkMenu;
+    public bool ShowUtilityPanel => ShowTacticalLinkMenu;
     public string TacticalLinkStatusText => _tacticalLink.ConnectionState switch
     {
         TacticalLinkConnectionState.Connected => "TL CONNECTED",
@@ -981,7 +978,6 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Settings.BullseyeLatitudeDeg.HasValue &&
         Settings.BullseyeLongitudeDeg.HasValue;
 
-    public string SettingsToggleText => ShowSettings ? "Hide Settings" : "Show Settings";
     public string TopMostToggleText => IsAlwaysOnTop ? "Unpin Window" : "Pin On Top";
     public string KneepadToggleText => ShowKneepad ? "KNEE ON" : "KNEE";
     public string AppVersionText { get; set; } = "ver unknown";
@@ -1223,7 +1219,6 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand ApplyBullseyeCommand { get; }
     public RelayCommand ClearBullseyeCommand { get; }
     public RelayCommand CancelBullseyeCommand { get; }
-    public RelayCommand SaveSettingsCommand { get; }
     public RelayCommand ApplyDataSourceCommand { get; }
     public RelayCommand ToggleSettingsCommand { get; }
     public RelayCommand ToggleTacticalLinkMenuCommand { get; }
@@ -1568,7 +1563,6 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(HeaderText));
         Raise(nameof(Settings));
         Raise(nameof(SimulatorFooterText));
-        Raise(nameof(SettingsToggleText));
         Raise(nameof(TopMostToggleText));
         RaiseKneepadState();
     }
@@ -1808,11 +1802,18 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void ToggleSettingsPanel()
     {
-        ShowTacticalLinkMenu = false;
-        ShowSettings = !ShowSettings;
-        Raise(nameof(ShowUtilityPanel));
         // A headset may have been plugged in since the last time.
-        if (ShowSettings) Raise(nameof(AlertDevices));
+        if (!ShowSettings) Raise(nameof(AlertDevices));
+        ShowSettings = true;
+        // The gear button turns itself off when it is pressed again.
+        Raise(nameof(ShowSettings));
+        SettingsRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void OnSettingsClosed()
+    {
+        ShowSettings = false;
+        SaveSettings();
     }
 
     private void ToggleAlwaysOnTop() => IsAlwaysOnTop = !IsAlwaysOnTop;
@@ -2690,7 +2691,6 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void ToggleTacticalLinkMenu()
     {
-        ShowSettings = false;
         ShowTacticalLinkMenu = !ShowTacticalLinkMenu;
         Raise(nameof(ShowUtilityPanel));
         Raise(nameof(TacticalLinkIdentityText));

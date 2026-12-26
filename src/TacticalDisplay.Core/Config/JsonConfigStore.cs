@@ -353,6 +353,8 @@ public sealed class JsonConfigStore
         settings.TargetSymbolScale = System.Math.Clamp(settings.TargetSymbolScale, 0.6, 1.8);
         settings.WindowWidth = System.Math.Clamp(settings.WindowWidth, 640, 3840);
         settings.WindowHeight = System.Math.Clamp(settings.WindowHeight, 480, 2160);
+        settings.SettingsWindowWidth = System.Math.Clamp(settings.SettingsWindowWidth, 620, 3840);
+        settings.SettingsWindowHeight = System.Math.Clamp(settings.SettingsWindowHeight, 420, 2160);
         settings.VatsimCallsignRefreshSeconds = System.Math.Clamp(settings.VatsimCallsignRefreshSeconds, 15, 300);
         settings.TacticalLinkTelemetryRateHz = settings.TacticalLinkTelemetryRateHz >= 20 ? 20 : 10;
         settings.TacticalLinkInterestRadiusNm = System.Math.Clamp(settings.TacticalLinkInterestRadiusNm, 10, 500);
