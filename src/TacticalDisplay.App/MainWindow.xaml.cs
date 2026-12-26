@@ -189,6 +189,39 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnCheckForUpdatesClicked(object sender, RoutedEventArgs e)
+    {
+        CheckForUpdatesButton.IsEnabled = false;
+        ShowUpdateCheckStatus("Checking for updates...");
+        try
+        {
+            var result = await _updateCheckService.CheckForUpdateAsync(_viewModel.ReceivePrereleaseUpdates, CancellationToken.None);
+            if (result is null)
+            {
+                ShowUpdateCheckStatus($"You have the latest version (v{UpdateCheckService.GetCurrentVersion()}).");
+                return;
+            }
+
+            ShowUpdateCheckStatus($"{result.LatestTag} is available.");
+            await OfferReleaseAsync(result);
+        }
+        catch (Exception ex)
+        {
+            DataSourceDebugLog.Warn("Update", $"Update check failed | {ex.Message}");
+            ShowUpdateCheckStatus("Updates could not be checked. Check the network connection and try again.");
+        }
+        finally
+        {
+            CheckForUpdatesButton.IsEnabled = true;
+        }
+    }
+
+    private void ShowUpdateCheckStatus(string text)
+    {
+        UpdateCheckStatusText.Text = text;
+        UpdateCheckStatusText.Visibility = Visibility.Visible;
+    }
+
     private async Task OfferReleaseAsync(UpdateCheckResult result)
     {
         // The startup check and the beta setting can both lead here.

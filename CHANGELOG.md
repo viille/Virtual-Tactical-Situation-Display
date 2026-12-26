@@ -21,6 +21,7 @@ All changes since 0.16.2, the previous final version. The release candidate sect
 ## 0.16.4-rc.10 - 2026-12-26
 - MSFS: do not show the ownship as a target. The traffic scan returns the user aircraft with an object ID that varies, and it was compared with the constant 0. It is now recognized by `IS USER SIM`, which is trusted only within 500 m of the ownship so that a wrong flag cannot hide players farther away.
 - `OwnshipMirrorFilter`, which finds other copies of the ownship, allows for the distance flown between the two samples. At 470 kt its 5.6 m tolerance was passed in 23 ms.
+- Check for updates from Settings > Support > Updates. `UpdateCheckService` now throws when the releases cannot be read, which looked the same as having the latest version.
 
 ## 0.16.4-rc.9 - 2026-12-26
 - Mark a target as package or support by clicking it, or choose its symbol in the right-click window (`TargetMarks`). These two could be set only in `package.json` and `support.json`. New marks have new numbers in `manual-targets.json`; older versions show them as unknown.
