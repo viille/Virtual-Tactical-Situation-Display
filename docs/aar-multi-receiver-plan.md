@@ -1,25 +1,25 @@
-# Plan: one to three receivers for one tanker
+# Plan: several receivers for one tanker
 
 Status: plan, nothing is built. It starts after the refueling test with one tanker and one receiver.
 
 ## Rules
 1. The queue has no limit. Every receiver nearby can have one request in it.
-2. One to three receivers take fuel at the same time, one at each station of the tanker. Each has its own steps, fuel, and light.
-3. The others wait, in an order that the tanker can change. When a station is free, the first in the queue that fits it is proposed. The tanker decides; nothing is cleared by itself.
+2. At the same time, either two receivers take fuel from the wing hoses, or one from the boom or the center hose. Each has its own steps, fuel, and light.
+3. The others wait, in an order that the tanker can change. When a station can be used, the first in the queue that fits it is proposed. The boom can be used when both hoses are clear, and the hoses when the boom is clear. The tanker decides; nothing is cleared by itself.
 4. `BREAK AWAY` of the tanker ends the refueling of every receiver that is astern or in contact. The queue stays. `BREAK AWAY` of a receiver ends only its own; the tanker sees and hears it.
 
 | Tanker systems in the registry | Stations | Fuel at the same time |
 |---|---|---|
 | Boom or center hose | `BOOM` or `CENTER` | 1 |
 | Wing hoses | `LEFT`, `RIGHT` | 2 |
-| A330 MRTT | `LEFT`, `BOOM`, `RIGHT` | 3 |
+| A330 MRTT | `LEFT`, `BOOM`, `RIGHT` | 2 on the hoses, or 1 on the boom |
 
 A receiver with a probe gets a hose, and one with a receptacle gets the boom. A tanker without a known system keeps one station, as now.
 
 ## Server
 - **Station of an operation.** `ACCEPT_REQUEST` and a new `SET_STATION` take `LEFT`, `CENTER`, `RIGHT`, or `BOOM`. Without one, the server gives the first free station that fits. It can change until `CLEAR_CONTACT`.
 - **Queue.** The limit of eight requests for a tanker goes away. A request stays in the queue until a station is free for it, so there is no separate `CommittedNext` place for a tanker with this version.
-- **Places.** Up to three operations are `Active`, one at each station. `ACCEPT_REQUEST` checks that the station is free.
+- **Places.** Up to two operations are `Active`: one at each wing hose, or a single one at the boom or the center hose. `ACCEPT_REQUEST` checks that the station can be used.
 - **Contact area.** Each station has its own: 10 to 28 m to its side for a wing hose, and up to 9 m to each side for the boom and the center hose. The areas do not overlap, so a receiver behind the wrong hose gets no contact. The numbers are estimates until the first live test.
 - **Fuel.** The tanker has one account. Its reserve and the fuel promised to the receivers at the stations are checked together before each portion. The queue promises nothing: its requests are added up and shown, and the tanker is told when the fuel is not enough for all. Portions go out in turn, one at a time, since a simulator writes one at a time. Each covers the time since the previous one of the same receiver, so the rate stays the same.
 - **Unreported fuel.** Fuel that was given to one receiver but is not yet in the tanker's fuel report counts for the others too. Today only the same operation is counted.
@@ -28,7 +28,7 @@ A receiver with a probe gets a hose, and one with a receptacle gets the boom. A 
 - **Older versions.** The app says at `JOIN_AS_TANKER` how many receivers it can handle. Version 0.16.4 does not, and gets one active and one next, as now. A receiver with 0.16.4 can use a new tanker, but does not see its station.
 
 ## Tanker panel
-- The tanker is drawn from above with a tile for each station: callsign, light, and fuel given. An empty tile says `FREE`.
+- The tanker is drawn from above with a tile for each station: callsign, light, and fuel given. An empty tile says `FREE`, or `HOSES IN USE` or `BOOM IN USE` when it has to wait for the others.
 - Pressing a tile selects that receiver. The panel below shows it as now: light, `SAY` line, fuel, and the large button.
 - The large button always names the receiver, for example `CLEAR CONTACT VIPER2`. A clearance for the wrong aircraft is the worst mistake here.
 - A tile that needs the tanker blinks. The selection never changes by itself.
@@ -50,10 +50,10 @@ A receiver with a probe gets a hose, and one with a receptacle gets the boom. A 
 
 ## Order of work
 1. Server: stations, contact areas, common fuel account, and separate recovery, with 0.16.4 behaving as before.
-2. Tests: twenty simulated receivers with three taking fuel, one lost connection, a breakaway, the reserve reached by both at once, and an app of 0.16.4 on each side.
+2. Tests: twenty simulated receivers with two taking fuel, a change from the hoses to the boom and back, one lost connection, a breakaway, the reserve reached by both at once, and an app of 0.16.4 on each side.
 3. Tanker and receiver panels on the computer.
 4. Tablet, map, and sounds.
-5. Live: two receivers at once, then three, then a queue behind them.
+5. Live: two receivers at once, then a queue behind them.
 
 A switch `Several receivers` in the `Functions` tab is off until step 5 has passed.
 
