@@ -114,12 +114,12 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             if (participant.TankerJoined && participant.Availability is "Busy" or "Available")
                 SetAvailabilityState(null, participant, "Unavailable");
             participant.DisconnectedAt = _clock.GetUtcNow();
-            participant.ReconnectDeadline = _clock.GetUtcNow() + (explicitDisconnect ? TimeSpan.Zero : TimeSpan.FromSeconds(12));
+            participant.ReconnectDeadline = _clock.GetUtcNow() + (explicitDisconnect ? TimeSpan.Zero : ReconnectTime);
             foreach (var operation in _operations.Values.Where(operation => !IsTerminal(operation.State) && (operation.TankerId == participantId || operation.ReceiverId == participantId)))
             {
                 if (operation.TankerId == participantId) operation.TankerReconnectRequired = true;
                 if (operation.ReceiverId == participantId) operation.ReceiverReconnectRequired = true;
-                Suspend(operation, "NETWORK_LOSS", explicitDisconnect ? TimeSpan.Zero : TimeSpan.FromSeconds(12));
+                Suspend(operation, "NETWORK_LOSS", explicitDisconnect ? TimeSpan.Zero : ReconnectTime);
             }
             _ = userId;
         }
@@ -1211,29 +1211,86 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             throw new InvalidOperationException("Participant identity or process changed; operation failed closed.");
         }
         if (!IsFreshPose(tanker.Telemetry) || !IsFreshPose(receiver.Telemetry)) throw new InvalidOperationException("Fresh pose is required before reconciliation.");
-        if (operation.TransferMode == "DryHookup")
-        {
-            operation.TransferredKg = 0;
-            operation.CancelledTransfer = null;
-        }
+        if (operation.TransferMode == "DryHookup") operation.TransferredKg = 0;
         else
         {
             EnsureFreshFuelState(tankerState);
             EnsureFreshFuelState(receiverState);
-            if (!tankerState.AppliedKg.TryGetValue(operation.Id, out var tankerApplied) || !receiverState.AppliedKg.TryGetValue(operation.Id, out var receiverApplied) ||
-                Math.Min(tankerApplied, receiverApplied) + 0.05 < operation.TransferredKg || Math.Max(tankerApplied, receiverApplied) > operation.PlannedKg + 0.05)
+            if (!IsLastPortionCounted(operation)) throw new InvalidOperationException("The last fuel is still being counted. The refueling continues by itself.");
+            if (!TryReadReportedTotals(operation, out var tankerApplied, out var receiverApplied))
             {
                 FailOperation(operation, "FUEL_STATE_UNRECONCILABLE", promoteCommittedNext: peer.ParticipantId != operation.TankerId);
                 throw new InvalidOperationException("Fuel application watermarks are missing or outside the accepted plan.");
             }
 
-            operation.TransferredKg = Math.Max(operation.TransferredKg, Math.Min(tankerApplied, receiverApplied));
-            operation.TankerAppliedKg = tankerApplied;
-            operation.ReceiverAppliedKg = receiverApplied;
-            operation.CancelledTransfer = null;
+            SetReportedTotals(operation, tankerApplied, receiverApplied);
         }
+        ContinueFromTheStart(context, operation);
+        return Result("OPERATION_RECONCILED", operation.Id, operation.Revision,
+            peer.ParticipantId == operation.TankerId ? OperationView(operation) : ReceiverOperationView(operation), operation.RequestId);
+    }
+
+    /// <summary>
+    /// Continues a refueling after a lost connection without a command, as soon as both crews are back and their aircraft have
+    /// reported since then how much fuel they have moved. Until then it waits: only the end of the time limit makes it fail.
+    /// </summary>
+    private void ContinueWhenBothAreBack(AarOperation operation)
+    {
+        var tanker = GetParticipant(operation.TankerId);
+        var receiver = GetParticipant(operation.ReceiverId);
+        if (!IsBack(tanker, operation.TankerIdentity, operation.TankerClientInstanceId, operation.TankerReconnectRequired, operation.TankerGeneration) ||
+            !IsBack(receiver, operation.ReceiverIdentity, operation.ReceiverClientInstanceId, operation.ReceiverReconnectRequired, operation.ReceiverGeneration)) return;
+        if (operation.TransferMode == "DryHookup") operation.TransferredKg = 0;
+        else
+        {
+            var now = _clock.GetUtcNow();
+            bool HasReported(ParticipantState state) => state.AdapterReady && state.FuelUpdatedAt > operation.SuspendedAt && now - state.FuelUpdatedAt <= FuelStatusLifetime;
+            if (!HasReported(tanker) || !HasReported(receiver) || !IsLastPortionCounted(operation) || !TryReadReportedTotals(operation, out var tankerKg, out var receiverKg)) return;
+            SetReportedTotals(operation, tankerKg, receiverKg);
+        }
+        ContinueFromTheStart(null, operation);
+    }
+
+    private bool IsBack(ParticipantState state, AarPeerSnapshot identity, string? clientInstanceId, bool reconnectRequired, long generation) =>
+        state is { IsConnected: true, LastIdentity: { } peer } && SameIdentity(identity, peer) && peer.ClientInstanceId == clientInstanceId &&
+        (!reconnectRequired || peer.ConnectionGeneration > generation) && IsFreshPose(peer.Telemetry);
+
+    /// <summary>A simulator may still be writing the portion that was open when the connection was lost, so its total could still change.</summary>
+    private bool IsLastPortionCounted(AarOperation operation)
+    {
+        if (operation.CancelledTransfer is not { TimedOut: false } open) return true;
+        bool IsCounted(string participantId, double? acknowledgedKg) => acknowledgedKg is not null ||
+            GetParticipant(participantId).AppliedKg.TryGetValue(operation.Id, out var reported) && reported + 0.05 >= open.Proposal.TargetCumulativeKg;
+        return IsCounted(operation.TankerId, open.TankerAppliedKg) && IsCounted(operation.ReceiverId, open.ReceiverAppliedKg);
+    }
+
+    private bool TryReadReportedTotals(AarOperation operation, out double tankerKg, out double receiverKg)
+    {
+        // The apps report only the refueling that is active, so one that has not moved any fuel yet may be missing.
+        var hasMovedFuel = operation is not { TransferredKg: 0, TankerAppliedKg: 0, ReceiverAppliedKg: 0, CancelledTransfer: null };
+        var isTankerReported = GetParticipant(operation.TankerId).AppliedKg.TryGetValue(operation.Id, out tankerKg);
+        var isReceiverReported = GetParticipant(operation.ReceiverId).AppliedKg.TryGetValue(operation.Id, out receiverKg);
+        return (!hasMovedFuel || isTankerReported && isReceiverReported) &&
+            Math.Min(tankerKg, receiverKg) + 0.05 >= operation.TransferredKg && Math.Max(tankerKg, receiverKg) <= operation.PlannedKg + 0.05;
+    }
+
+    private static void SetReportedTotals(AarOperation operation, double tankerKg, double receiverKg)
+    {
+        operation.TransferredKg = Math.Max(operation.TransferredKg, Math.Min(tankerKg, receiverKg));
+        operation.TankerAppliedKg = tankerKg;
+        operation.ReceiverAppliedKg = receiverKg;
+    }
+
+    /// <summary>The receiver joins again, and the tanker has to give every clearance again.</summary>
+    private void ContinueFromTheStart(ModuleCommandContext? context, AarOperation operation)
+    {
+        operation.CancelledTransfer = null;
+        operation.FuelRecovery = null;
         operation.ClearanceValid = false;
         operation.ReconnectDeadline = null;
+        // The lost connection made the tanker unavailable.
+        var tanker = GetParticipant(operation.TankerId);
+        if (operation.TankerReconnectRequired && tanker is { TankerJoined: true, Availability: "Unavailable" }) SetAvailabilityState(context, tanker, "Busy");
         operation.TankerReconnectRequired = false;
         operation.ReceiverReconnectRequired = false;
         if (operation.SuspendedFromState == "Disconnecting")
@@ -1248,9 +1305,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         operation.Revision++;
         Publish(operation.TankerId, "OPERATION_RECONCILED", operation.Id, operation.Revision, OperationView(operation));
         Publish(operation.ReceiverId, "OPERATION_RECONCILED", operation.Id, operation.Revision, ReceiverOperationView(operation));
-        if (operation.State == "Complete") PromoteCommittedNext(context, operation.TankerId);
-        return Result("OPERATION_RECONCILED", operation.Id, operation.Revision,
-            peer.ParticipantId == operation.TankerId ? OperationView(operation) : ReceiverOperationView(operation), operation.RequestId);
+        // The receiver in front may have left while this one was away.
+        if (operation.State == "Complete" || operation.Slot == "CommittedNext" && !ActiveOperations(operation.TankerId).Any()) PromoteCommittedNext(context, operation.TankerId);
     }
 
     private CommandResponse GetState(ModuleCommandContext context, AarPeerSnapshot peer)
@@ -1381,6 +1437,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             : null;
         PreserveCancelledTransfer(operation, "Suspended", operation.FuelRecovery is null ? null : FuelRecoveryTime);
         operation.SuspendedFromState = operation.State;
+        operation.SuspendedAt = _clock.GetUtcNow();
+        operation.ContinuesByItself = reason != "TRANSFER_ACK_MISMATCH";
         operation.State = "Suspended";
         operation.ClearanceValid = false;
         operation.FuelOnAuthorized = false;
@@ -1390,7 +1448,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         // The other receivers of the tanker still need its positions.
         if (!ActiveOperations(operation.TankerId).Any(other => other.State is "ClearedContact" or "Contact" or "Refueling")) GetParticipant(operation.TankerId).Poses.Clear();
         GetParticipant(operation.ReceiverId).Poses.Clear();
-        operation.ReconnectDeadline = _clock.GetUtcNow() + (grace ?? TimeSpan.FromSeconds(12));
+        operation.ReconnectDeadline = _clock.GetUtcNow() + (operation.SuspendedFromState == "Disconnecting" && grace > EndedReconnectTime ? EndedReconnectTime : grace ?? ReconnectTime);
         operation.Revision++;
         Publish(operation.TankerId, "OPERATION_SUSPENDED", operation.Id, operation.Revision,
             new { operation = OperationView(operation), reason, reconnectDeadline = operation.ReconnectDeadline });
@@ -1452,8 +1510,11 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             operation.FuelOnAuthorized = false;
             return;
         }
-        // The end of the reconnect time completes an operation that the crews had already ended.
-        if (operation.State == "Suspended" && operation.SuspendedFromState == "Disconnecting" && operation.ReconnectDeadline is not null) return;
+        // A lost connection has its own time limit, which must stay.
+        if (operation is { State: "Suspended", FuelRecovery: null, ReconnectDeadline: not null }) return;
+        operation.FuelRecovery = null;
+        operation.SuspendedAt = _clock.GetUtcNow();
+        operation.ContinuesByItself = true;
         operation.SuspendedFromState = settlement.SafeState;
         operation.State = "Suspended";
         operation.ClearanceValid = false;
@@ -1497,6 +1558,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
                 CompleteDisconnect(null, operation);
             foreach (var operation in _operations.Values.Where(item => item.State == "Suspended" && item.FuelRecovery is not null).ToArray())
                 RecoverFromFuelInterruption(operation, operation.FuelRecovery!, now);
+            foreach (var operation in _operations.Values.Where(item => item is { State: "Suspended", FuelRecovery: null, ContinuesByItself: true } && !(item.ReconnectDeadline <= now)).ToArray())
+                ContinueWhenBothAreBack(operation);
             foreach (var operation in _operations.Values.Where(item => item.State == "Suspended" && item.ReconnectDeadline <= now).ToArray())
             {
                 var promote = operation.Slot == "Active" && !operation.TankerReconnectRequired;
@@ -1595,6 +1658,10 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
     // The slowest supported aircraft, the A32NX family, may need 15 seconds to write and verify a portion.
     private static readonly TimeSpan TransferAckTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan FuelRecoveryTime = TimeSpan.FromSeconds(30);
+    /// <summary>How long a refueling and a request wait for a crew that has lost the connection. TacticalLinkHub keeps the participant as long.</summary>
+    public static readonly TimeSpan ReconnectTime = TimeSpan.FromSeconds(60);
+    // The crews had already ended this refueling, so the tanker does not wait long to serve the next one.
+    private static readonly TimeSpan EndedReconnectTime = TimeSpan.FromSeconds(12);
     private static readonly TimeSpan FuelStabilizationTime = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan FuelStatusLifetime = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan DisconnectAckTimeout = TimeSpan.FromSeconds(5);
@@ -2030,6 +2097,9 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         public string TransferMode { get; set; } = "Fuel";
         public DateTimeOffset? TerminalAt { get; set; }
         public string? SuspendedFromState { get; set; }
+        public DateTimeOffset SuspendedAt { get; set; }
+        /// <summary>Continues without a command when both crews are back; see ContinueWhenBothAreBack.</summary>
+        public bool ContinuesByItself { get; set; }
         public DateTimeOffset? ReconnectDeadline { get; set; }
         public bool TankerReconnectRequired { get; set; }
         public bool ReceiverReconnectRequired { get; set; }

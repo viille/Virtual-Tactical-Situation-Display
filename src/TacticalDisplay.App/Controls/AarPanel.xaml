@@ -434,7 +434,7 @@
 
                     <!-- Receiver -->
                     <StackPanel Visibility="{Binding ShowReceiverSide, Converter={StaticResource Visible}}">
-                        <Button Content="RECONCILE" Command="{Binding ReconcileAarOperationCommand}" HorizontalAlignment="Left" ToolTip="Continue after a lost connection, when both crews are ready">
+                        <Button Content="CONTINUE REFUELING" Command="{Binding ReconcileAarOperationCommand}" HorizontalAlignment="Left" ToolTip="Continue after a lost connection, when both crews are ready">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                                     <Style.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>

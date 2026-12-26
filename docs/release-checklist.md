@@ -59,7 +59,8 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 ## Refueling, before 0.17
 Until these pass, refueling stays marked as experimental.
 - Two aircraft can refuel in MSFS with the engines running and with one tank full. Connection loss and breakaway stop the transfer.
-- DISCONNECT during a transfer ends the refueling normally within a few seconds, without RECONCILE.
+- DISCONNECT during a transfer ends the refueling normally within a few seconds, without a button.
+- After a lost connection of up to a minute, the refueling continues by itself when both crews are back, and the tanker gives the clearances again.
 - The transfer ends without an error when the tanker reaches its reserve and when the receiver is full.
 - `JOIN AS TANKER` changes to leaving the tanker mode at once, and the tanker can be set available.
 - The selected tanker, receiver, and request stay selected while the refueling panel updates.

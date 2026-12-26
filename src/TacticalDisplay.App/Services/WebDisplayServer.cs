@@ -1718,7 +1718,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
               </div>
             </details>
           </div>
-          <button type="button" data-aar="reconcile" data-show="canReconcile">RECONCILE</button>
+          <button type="button" data-aar="reconcile" data-show="canReconcile">CONTINUE REFUELING</button>
           <div data-show="showRequestForm">
             <div class="aar-group" data-show="isReceiver">
               <span class="muted">AVAILABLE TANKERS</span>

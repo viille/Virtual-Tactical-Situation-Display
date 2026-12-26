@@ -129,12 +129,14 @@ public sealed class AarSeveralReceiversTests
             Assert.Equal("Refueling", fleet.State(other));
         }
         Assert.InRange(fleet.Fuel("hornet2") - before, 300, 440);
+        Assert.Equal("Suspended", fleet.State(lost));
+        await fleet.FlyAsync(41);
         Assert.Equal("Failed", fleet.State(lost));
         Assert.Equal("Busy", fleet.Availability);
     }
 
     [Fact]
-    public async Task ALostTankerContinuesWithBothAfterReconciliation()
+    public async Task ALostTankerContinuesWithBothByItself()
     {
         var fleet = await Fleet.CreateAsync();
         var first = await fleet.StartRefuelingAsync("hornet1", 900, Left);
@@ -142,13 +144,12 @@ public sealed class AarSeveralReceiversTests
         await fleet.FlyAsync(8);
         fleet.Disconnect("tanker");
         Assert.All([first, second], operation => Assert.Equal("Suspended", fleet.State(operation)));
+        await fleet.FlyAsync(45);
+        Assert.All([first, second], operation => Assert.Equal("Suspended", fleet.State(operation)));
         fleet.Reconnect("tanker");
-        await fleet.FlyAsync(1);
-        foreach (var operation in new[] { first, second })
-        {
-            await fleet.SendAsync("tanker", "RECONCILE", new { }, operation);
-            Assert.Equal("Accepted", fleet.State(operation));
-        }
+        await fleet.FlyAsync(2);
+        Assert.All([first, second], operation => Assert.Equal("Accepted", fleet.State(operation)));
+        Assert.Equal("Busy", fleet.Availability);
         Assert.Equal(["Left:InUse", "Boom:Blocked", "Center:Blocked", "Right:InUse"], await fleet.StationsAsync());
         foreach (var operation in new[] { first, second }) await fleet.ClearAsync(operation);
         await fleet.FlyAsync(2);
@@ -157,6 +158,60 @@ public sealed class AarSeveralReceiversTests
         Assert.Equal(1900, fleet.Fuel("hornet1"), 1);
         Assert.Equal(1900, fleet.Fuel("hornet2"), 1);
         Assert.Equal(20_000 - 1800, fleet.Fuel("tanker"), 1);
+    }
+
+    [Fact]
+    public async Task AWriteThatWasOpenWhenTheConnectionWasLostIsCountedBeforeItContinues()
+    {
+        var fleet = await Fleet.CreateAsync();
+        fleet.TankerWriteTime = TimeSpan.FromSeconds(4);
+        var operation = await fleet.StartRefuelingAsync("hornet1", 900, Left);
+        while (!fleet.IsTankerWriting(operation)) await fleet.FlyAsync(1);
+        fleet.Disconnect("tanker");
+        fleet.Reconnect("tanker");
+        await fleet.FlyAsync(1);
+        // Both crews are back, but the simulator of the tanker is still writing.
+        Assert.True(fleet.IsTankerWriting(operation));
+        Assert.Equal("Suspended", fleet.State(operation));
+        Assert.Contains("still being counted", await fleet.ErrorAsync("RECONCILE", new { }, operation));
+        await fleet.FlyAsync(6);
+        Assert.Equal("Accepted", fleet.State(operation));
+        await fleet.ClearAsync(operation);
+        await fleet.FlyAsync(2);
+        await fleet.SendAsync("tanker", "START_TRANSFER", new { }, operation);
+        await fleet.FlyAsync(80);
+        Assert.Equal(1900, fleet.Fuel("hornet1"), 1);
+        Assert.Equal(20_000 - 900, fleet.Fuel("tanker"), 1);
+    }
+
+    [Fact]
+    public async Task ALostRequestKeepsItsPlaceForAMinute()
+    {
+        var fleet = await Fleet.CreateAsync();
+        await fleet.RequestAsync("hornet1", 100);
+        await fleet.RequestAsync("hornet2", 100);
+        fleet.Disconnect("hornet1");
+        await fleet.FlyAsync(50);
+        fleet.Reconnect("hornet1");
+        await fleet.FlyAsync(20);
+        Assert.Equal([fleet.Requests["hornet1"], fleet.Requests["hornet2"]], await fleet.QueueAsync());
+        fleet.Disconnect("hornet1");
+        await fleet.FlyAsync(61);
+        Assert.Equal([fleet.Requests["hornet2"]], await fleet.QueueAsync());
+    }
+
+    [Fact]
+    public async Task TheNextReceiverMovesUpWhenItReturnsAfterTheFirstHasLeft()
+    {
+        var fleet = await Fleet.CreateAsync(severalReceivers: false);
+        var first = await fleet.AcceptAsync("hornet1", 100);
+        var next = await fleet.AcceptAsync("hornet2", 100);
+        fleet.Disconnect("hornet2");
+        await fleet.SendAsync("tanker", "DISCONNECT", new { }, first);
+        fleet.Reconnect("hornet2");
+        await fleet.FlyAsync(2);
+        await fleet.SendAsync("tanker", "CLEAR_ASTERN", new { }, next);
+        Assert.Equal("Astern", fleet.State(next));
     }
 
     [Fact]

@@ -200,7 +200,7 @@ public sealed class TacticalLinkHub
         }
         _moduleRouter = moduleRouter ?? new ModuleRouter([]);
         if (_aarRegistryProvider is not null) _aarRegistryProvider.Changed += OnRegistryChanged;
-        _reconnectGrace = reconnectGrace ?? TimeSpan.FromSeconds(12);
+        _reconnectGrace = reconnectGrace ?? AarModuleHandler.ReconnectTime;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _telemetryTokenLimit = telemetryTokenLimit;
         _telemetryTokensPerSecond = telemetryTokensPerSecond;
