@@ -237,6 +237,31 @@ public sealed class VatsimCallsignTrafficFeedTests
         await feed.DisposeAsync();
     }
 
+    [Fact]
+    public async Task Enrichment_KeepsMatchesWhenTheOwnPilotIsMissingDuringAnOutage()
+    {
+        var inner = new ManualTrafficFeed();
+        var settings = new TacticalDisplaySettings { VatsimDataFeedUrl = "https://unit.test/feed.json" };
+        await using var feed = new VatsimCallsignTrafficFeed(inner, settings, () => new VatsimOwnshipIdentity("99999", null), new HttpClient(new JsonHandler("""
+            {"general":{},"pilots":[{"callsign":"OWN1","latitude":10,"longitude":10,"altitude":5000,"groundspeed":250,"heading":180,"cid":99999},
+            {"callsign":"OTHER2","latitude":60.1,"longitude":24,"altitude":5000,"groundspeed":250,"heading":180,"cid":23456}]}
+            """)));
+        var published = System.Threading.Channels.Channel.CreateUnbounded<TrafficSnapshot>();
+        feed.SnapshotReceived += (_, snapshot) => published.Writer.TryWrite(snapshot);
+        var now = DateTimeOffset.UtcNow;
+        inner.Publish(Snapshot(now, null));
+        Assert.Equal("OTHER2", Assert.Single((await published.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5))).Contacts).Callsign);
+
+        // The last successful download is so old that its pilots no longer count.
+        typeof(VatsimCallsignTrafficFeed).GetField("_lastSuccessfulRefreshAt", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(feed, now.AddHours(-1));
+        inner.Publish(Snapshot(now.AddSeconds(1), null));
+
+        var contact = Assert.Single((await published.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5))).Contacts);
+        Assert.Equal("OTHER2", contact.Callsign);
+        Assert.False(contact.CallsignRevoked);
+    }
+
     private static TrafficSnapshot Snapshot(DateTimeOffset timestamp, string? callsign) =>
         new(new OwnshipState("OWN", 60, 24, 5000, 90, 250, timestamp),
             [new TrafficContactState("T1", callsign, 60.1, 24, 5000, 180, 250, timestamp)], timestamp);

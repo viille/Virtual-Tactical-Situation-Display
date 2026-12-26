@@ -18,6 +18,12 @@ All changes since 0.16.2, the previous final version. The release candidate sect
 - Cloud: send usage events only with consent, follow the owner's offline setting, and keep syncing when one collection fails.
 - Releases: run the tests, and check the bridge package, release notes, and changelog before publishing.
 
+## 0.16.4-rc.11 - 2026-12-26
+- TacticalLink: ask the server for the refueling state when the connection opens and then every five seconds. Each answer led to the next question, which used up the message limit of the server.
+- Callsigns: keep the matches when the own pilot is missing from the VATSIM data, for example during an outage.
+- Updater: start the installed version again when an update cannot be installed.
+- `Clear WebView Cookies` clears the browser data of the kneepad through WebView2 (`KneepadBrowserData`). It looked in the wrong folder and signed nobody out.
+
 ## 0.16.4-rc.10 - 2026-12-26
 - MSFS: do not show the ownship as a target. The traffic scan returns the user aircraft with an object ID that varies, and it was compared with the constant 0. It is now recognized by `IS USER SIM`, which is trusted only within 500 m of the ownship so that a wrong flag cannot hide players farther away.
 - `OwnshipMirrorFilter`, which finds other copies of the ownship, allows for the distance flown between the two samples. At 470 kt its 5.6 m tolerance was passed in 23 ms.

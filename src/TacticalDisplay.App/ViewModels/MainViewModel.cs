@@ -207,7 +207,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         ImportKneepadImageCommand = CreateUiCommand(nameof(ImportKneepadImageCommand), ImportKneepadImage);
         ClearKneepadImageCommand = CreateUiCommand(nameof(ClearKneepadImageCommand), ClearKneepadImage);
         OpenDebugLogFolderCommand = CreateUiCommand(nameof(OpenDebugLogFolderCommand), OpenDebugLogFolder);
-        ClearWebViewCookiesCommand = CreateUiCommand(nameof(ClearWebViewCookiesCommand), ClearWebViewCookies);
+        ClearWebViewCookiesCommand = CreateUiCommand(nameof(ClearWebViewCookiesCommand), () => _ = SignOutOfKneepadPagesAsync());
         ResetHotkeysCommand = CreateUiCommand(nameof(ResetHotkeysCommand), ResetHotkeys);
         HotkeyRows = new ObservableCollection<HotkeyBindingViewModel>(
             HotkeyDefaults.Actions.Select(action => new HotkeyBindingViewModel(
@@ -1939,41 +1939,22 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
-    private void ClearWebViewCookies()
+    /// <summary>The main window has the browser of the kneepad.</summary>
+    internal Func<Task>? ClearKneepadBrowserData { get; set; }
+
+    private async Task SignOutOfKneepadPagesAsync()
     {
+        const string title = "Sign Out of Kneepad Pages";
         try
         {
-            var cookiePath = Path.Combine(AppDataPaths.WebViewUserDataDirectory, "Default", "Network", "Cookies");
-            var cookieJournalPath = $"{cookiePath}-journal";
-            var deleted = false;
-
-            if (File.Exists(cookiePath))
-            {
-                File.Delete(cookiePath);
-                deleted = true;
-            }
-
-            if (File.Exists(cookieJournalPath))
-            {
-                File.Delete(cookieJournalPath);
-                deleted = true;
-            }
-
-            MessageBox.Show(
-                deleted
-                    ? "WebView cookies cleared. Restart the app if a page still shows an existing session."
-                    : "No WebView cookies were found.",
-                "Clear WebView Cookies",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
+            if (ClearKneepadBrowserData is not { } clear) return;
+            await clear();
+            MessageBox.Show("You are signed out of the web pages in the kneepad.", title, MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(
-                $"Could not clear WebView cookies.\n\nClose any active WebView page and try again.\n\n{ex.Message}",
-                "Clear WebView Cookies",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            DataSourceDebugLog.Warn("App", $"Kneepad browser data cannot be cleared | {ex}");
+            MessageBox.Show($"You may still be signed in. Restart VTSD and try again.\n\n{ex.Message}", title, MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
