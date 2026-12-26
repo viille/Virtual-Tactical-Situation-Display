@@ -8,15 +8,21 @@ All changes since 0.16.2, the previous final version. The release candidate sect
 - Airspace: always draw the ADIZ, show V-LARA bookings up to three hours ahead, and keep bookings through feed outages.
 - ATC: outline open VATSIM area control, draw approach areas with a soft inner edge, mark open airports with their services, and list their frequencies beside the map.
 - Traffic: show moving and identified ground traffic, and aircraft below 200 ft. The minimum tracked altitude is now zero, and the former 200 ft default is migrated once.
-- Targets: mark any target as friend, enemy, package, support, or unknown.
+- Targets: mark any target as friend, enemy, package, support, or unknown. Do not show the ownship as an MSFS target.
 - Callsigns: match with trajectory evidence over about ten minutes and the MSFS aircraft type, correct them by hand, and share them over TacticalLink.
 - Recovery: restart after a crash or a dead render thread (`RenderThreadMonitor`), recreate the map and kneepad browsers, keep running when settings cannot be saved, and limit the time of every shutdown step.
 - Updater: compare versions by semantic-versioning precedence, offer beta versions by choice, check the new file before replacing the installed one, and restore the previous version when an update does not start.
+- Updates: check for a newer version from the settings.
 - Tablet: require a pairing code on other devices, compress `/api/snapshot`, and work without WebGL or internet access.
 - TacticalLink: detect silent connections, limit reconnecting, and report stalled server loops from `/healthz`. The server has changed since 0.16.2 and is updated separately.
 - AAR: embed MSFS AAR Bridge 1.1.10, which no longer empties full tanks, and correct the fuel accounting. AAR stays experimental until its live test with two aircraft in 0.17.
 - Cloud: send usage events only with consent, follow the owner's offline setting, and keep syncing when one collection fails.
 - Releases: run the tests, and check the bridge package, release notes, and changelog before publishing.
+
+## 0.16.4-rc.10 - 2026-12-26
+- MSFS: do not show the ownship as a target. The traffic scan returns the user aircraft with an object ID that varies, and it was compared with the constant 0. It is now recognized by `IS USER SIM`, which is trusted only within 500 m of the ownship so that a wrong flag cannot hide players farther away.
+- `OwnshipMirrorFilter`, which finds other copies of the ownship, allows for the distance flown between the two samples. At 470 kt its 5.6 m tolerance was passed in 23 ms.
+- Check for updates from Settings > Support > Updates. `UpdateCheckService` now throws when the releases cannot be read, which looked the same as having the latest version.
 
 ## 0.16.4-rc.9 - 2026-12-26
 - Mark a target as package or support by clicking it, or choose its symbol in the right-click window (`TargetMarks`). These two could be set only in `package.json` and `support.json`. New marks have new numbers in `manual-targets.json`; older versions show them as unknown.
