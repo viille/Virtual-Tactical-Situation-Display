@@ -113,6 +113,12 @@ public sealed class BingoViewModel : ViewModelBase
         AlertText = string.Empty;
     }
 
+    public void TurnOff()
+    {
+        IsOpen = false;
+        Choose(null);
+    }
+
     /// <summary>Another simulator or flight.</summary>
     public void Reset()
     {

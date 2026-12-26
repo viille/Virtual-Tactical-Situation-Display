@@ -424,18 +424,20 @@
                         <Border Style="{StaticResource MfdSideTickStyle}" />
                         <ToggleButton Content="BE" ToolTip="Bullseye: set or clear the reference point" Command="{Binding ToggleBullseyeCommand}" IsChecked="{Binding BullseyeButtonActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton x:Name="FuelButton" Content="FUEL" ToolTip="Bingo fuel: when to leave for an airport or a tanker" IsChecked="{Binding Bingo.IsOpen, Mode=TwoWay}">
-                            <ToggleButton.Style>
-                                <!-- A click outside closes the panel, so the same click on the button must not open it again. -->
-                                <Style TargetType="ToggleButton" BasedOn="{StaticResource MfdSideToggleButtonStyle}">
-                                    <Style.Triggers><DataTrigger Binding="{Binding Bingo.IsOpen}" Value="True"><Setter Property="IsHitTestVisible" Value="False" /></DataTrigger></Style.Triggers>
-                                </Style>
-                            </ToggleButton.Style>
-                        </ToggleButton>
-                        <Popup x:Name="FuelPopup" IsOpen="{Binding Bingo.IsOpen, Mode=TwoWay}" PlacementTarget="{Binding ElementName=FuelButton}" Placement="Left" StaysOpen="False" AllowsTransparency="False">
-                            <controls:BingoPanel DataContext="{Binding Bingo}" />
-                        </Popup>
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
+                        <StackPanel Visibility="{Binding BingoFuel, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ToggleButton x:Name="FuelButton" Content="FUEL" ToolTip="Bingo fuel: when to leave for an airport or a tanker" IsChecked="{Binding Bingo.IsOpen, Mode=TwoWay}">
+                                <ToggleButton.Style>
+                                    <!-- A click outside closes the panel, so the same click on the button must not open it again. -->
+                                    <Style TargetType="ToggleButton" BasedOn="{StaticResource MfdSideToggleButtonStyle}">
+                                        <Style.Triggers><DataTrigger Binding="{Binding Bingo.IsOpen}" Value="True"><Setter Property="IsHitTestVisible" Value="False" /></DataTrigger></Style.Triggers>
+                                    </Style>
+                                </ToggleButton.Style>
+                            </ToggleButton>
+                            <Popup x:Name="FuelPopup" IsOpen="{Binding Bingo.IsOpen, Mode=TwoWay}" PlacementTarget="{Binding ElementName=FuelButton}" Placement="Left" StaysOpen="False" AllowsTransparency="False">
+                                <controls:BingoPanel DataContext="{Binding Bingo}" />
+                            </Popup>
+                            <Border Style="{StaticResource MfdSideTickStyle}" />
+                        </StackPanel>
                         <StackPanel Visibility="{Binding CanShowAarPanel, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <ToggleButton Content="AAR" ToolTip="Air refueling panel" Command="{Binding ToggleAarPanelCommand}" IsChecked="{Binding ShowAarPanel, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                             <Border Style="{StaticResource MfdSideTickStyle}" />
@@ -1297,10 +1299,10 @@
                                 </Style>
                             </Button.Style>
                         </Button>
-                        <TextBlock Text="AIR REFUELING - EXPERIMENTAL" Foreground="#F0C060" FontWeight="Bold" Margin="0,6,0,2" />
-                        <TextBlock Text="Being rebuilt for 0.17 and not yet tested with two aircraft in a live simulator. Watch your fuel, and do not rely on it during a mission."
+                        <TextBlock Text="AIR REFUELING - EXPERIMENTAL" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" Foreground="#F0C060" FontWeight="Bold" Margin="0,6,0,2" />
+                        <TextBlock Text="Being rebuilt for 0.17 and not yet tested with two aircraft in a live simulator. Watch your fuel, and do not rely on it during a mission." Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}"
                                    TextWrapping="Wrap" Foreground="#D9F2EC" FontSize="11" Margin="0,0,0,4" />
-                        <Button Content="JOIN AS TANKER" Command="{Binding Path=Aar.ToggleTankerAvailabilityCommand}"
+                        <Button Content="JOIN AS TANKER" Command="{Binding Path=Aar.ToggleTankerAvailabilityCommand}" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}"
                                 IsEnabled="{Binding Path=Aar.CanToggleTankerMode}"
                                 ToolTip="{Binding Path=Aar.TankerJoinStatusText}" Margin="0,0,0,2">
                             <Button.Style>
@@ -1314,7 +1316,7 @@
                                 </Style>
                             </Button.Style>
                         </Button>
-                        <TextBlock Text="{Binding Path=Aar.TankerJoinStatusText}" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding Path=Aar.TankerJoinStatusText}" TextWrapping="Wrap" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}"
                                    Foreground="#D9F2EC" FontSize="11" Margin="0,0,0,10" />
                         <StackPanel Visibility="{Binding HasMsfsAarBridgeNotice, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,0,0,8">
                             <TextBlock Text="{Binding MsfsAarBridgeNoticeText}" Foreground="#F0C060" TextWrapping="Wrap" Margin="0,0,0,4" />

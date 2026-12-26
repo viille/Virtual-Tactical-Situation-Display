@@ -126,6 +126,7 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <TextBlock Text="{Binding Summary, Mode=OneWay}" FontSize="15" Margin="0,8,0,0" />
+                <TextBlock Text="Turn functions on or off in the settings under Functions." Foreground="#A9C5BE" Margin="0,4,0,0" />
                 <TextBlock Text="Press ? in VTSD to see what the buttons and symbols mean." Foreground="#A9C5BE" Margin="0,4,0,0" />
             </StackPanel>
 

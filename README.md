@@ -74,9 +74,11 @@ The buttons are around the scope. The tablet has the same ones in the same place
 
 **Bingo fuel:** press `FUEL` and choose an airport or an available tanker. The scope and the tablet then show the fuel at which you must leave, and how long you can stay. VTSD calls five minutes before that and at bingo fuel, and warns when the destination is out of reach. Bingo fuel is the way in a straight line, at the fuel use measured on this flight, plus your reserve. It does not know the wind on the way, a detour, or an approach, so keep a reserve for them. VTSD needs about 10 NM of flight to measure the fuel use. It works in MSFS and X-Plane 12.
 
-A warning appears at the bottom before you reach the ADIZ and inside it. If you have a clearance, press `CLEARANCE` in the warning. `ADIZ CLEARED` then stays on the display; press it to turn the warnings on again. The Russian border always warns.
+A warning appears at the bottom before you reach the ADIZ and inside it. If you have a clearance, press `CLEARANCE` in the warning. `ADIZ CLEARED` then stays on the display; press it to turn the warnings on again. The Russian border has no clearance: it warns until you turn away.
 
 The warnings also sound on the computer, not on the tablet. Click or tap the warning text to acknowledge it: the sound stops until the situation gets worse. You can also set an `Acknowledge alert (ACK)` hotkey. Active TSA and TRA areas give a single call before you fly into one, before you leave it, and before its reservation ends. VTSD does not know which area is yours: active areas side by side count as one, so there is no call when you cross into an area that someone else has reserved beside yours. The volume and the output device are in the settings under `Sound`.
+
+**Choose your functions:** the settings have a `Functions` tab, where you can turn off the ADIZ and border warnings, the TSA and TRA calls, bingo fuel, and air refueling with its voice calls, TACAN, and tanker tracks. Everything is on at first.
 
 **Top: how it looks**
 - `N/HDG`: north up or your heading up

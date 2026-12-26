@@ -52,7 +52,14 @@ public sealed class TacticalDisplaySettings
     public bool ShowAirspaceBoundaries { get; set; } = true;
     public bool ShowControlledAirspaceLayer { get; set; }
     public bool ShowAtcSectors { get; set; }
+    /// <summary>The ADIZ and the Russian border.</summary>
+    public bool AdizWarnings { get; set; } = true;
     public bool AreaAlerts { get; set; } = true;
+    public bool BingoFuel { get; set; } = true;
+    public bool AirRefueling { get; set; } = true;
+    /// <summary>The TACAN and the way to the tanker.</summary>
+    public bool TankerGuidance { get; set; } = true;
+    public bool TankerTracks { get; set; } = true;
     public bool RefuelingSounds { get; set; } = true;
     /// <summary>Fuel to have left on arrival. Null means a tenth of the tanks.</summary>
     public double? BingoReserveKg { get; set; }

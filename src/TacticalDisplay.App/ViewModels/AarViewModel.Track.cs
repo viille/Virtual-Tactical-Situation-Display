@@ -120,7 +120,7 @@ public sealed partial class AarViewModel
             if (GetTrack(peer) is not { } track) continue;
             var status = DescribeTrack(track, peer.LatestTelemetry is { } telemetry ? AarMover.From(telemetry) : null, now);
             if (peer.ParticipantId == chosen) TrackText = $"{FormatLevel(track)} · {status}";
-            lines.Add(CreateLine(track, peer.Callsign, status, false));
+            if (_settings.TankerTracks) lines.Add(CreateLine(track, peer.Callsign, status, false));
         }
         if (lines.Count > 0 || Tracks.Count > 0) Tracks = lines;
     }

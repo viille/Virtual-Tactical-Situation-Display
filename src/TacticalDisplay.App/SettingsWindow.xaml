@@ -118,6 +118,36 @@
                     </Setter>
                 </Style>
             </TabControl.Resources>
+                <TabItem Header="Functions">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="8,8,8,0">
+                            <TextBlock Text="Choose what you want in your VTSD. A function that is off shows nothing and makes no sound, also on the tablet." Foreground="#D9F2EC" TextWrapping="Wrap" Margin="0,0,0,8" />
+                            <GroupBox Header="Warnings" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <CheckBox Content="ADIZ and Russian border" IsChecked="{Binding AdizWarnings, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" />
+                                    <TextBlock Text="Warns before you reach them, and inside. The areas stay on the map." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
+                                    <CheckBox Content="Active TSA and TRA areas" IsChecked="{Binding AreaAlerts, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" />
+                                    <TextBlock Text="Tells before you fly into one, before you leave it, and before its reservation ends." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
+                                    <CheckBox Content="Bingo fuel" IsChecked="{Binding BingoFuel, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" />
+                                    <TextBlock Text="The FUEL button: when to leave for an airport or a tanker." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="Air Refueling" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <CheckBox Content="Air refueling" IsChecked="{Binding AirRefueling, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" IsEnabled="{Binding CanSwitchAirRefueling}" />
+                                    <TextBlock Text="The AAR panel and JOIN AS TANKER. While you are a tanker or refueling, it cannot be turned off." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
+                                    <CheckBox Content="Voice calls" IsChecked="{Binding RefuelingSounds, Mode=TwoWay}" Foreground="#D9F2EC" Margin="22,10,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <TextBlock Text="The tanker hears each step. Both crews hear a breakaway." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="44,2,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <CheckBox Content="TACAN and way to the tanker" IsChecked="{Binding TankerGuidance, Mode=TwoWay}" Foreground="#D9F2EC" Margin="22,10,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <TextBlock Text="For the receiver, in the panel and on the map." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="44,2,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <CheckBox Content="Tracks of other tankers" IsChecked="{Binding TankerTracks, Mode=TwoWay}" Foreground="#D9F2EC" Margin="22,10,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <TextBlock Text="On the map while the panel is open. Your own track always shows." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="44,2,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                </StackPanel>
+                            </GroupBox>
+                            <TextBlock Text="Map layers, open ATC, and reservations are under Display. Sounds, VATSIM callsigns, and the tablet have their own switches under Sound and Online." Foreground="#7CB9A9" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
                 <TabItem Header="Display">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="8,8,8,0">
@@ -496,10 +526,6 @@
                                                Foreground="#7CB9A9" TextWrapping="Wrap" />
                                     <ComboBox ItemsSource="{Binding AlertSoundOptions}" SelectedIndex="{Binding AlertSoundIndex, Mode=TwoWay}"
                                               Width="160" HorizontalAlignment="Left" Margin="0,8,0,0" />
-                                    <CheckBox Content="Warn about active TSA and TRA areas" IsChecked="{Binding AreaAlerts, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,8,0,0"
-                                              ToolTip="Before you fly into one, before you leave it, and before its reservation ends. Turns off both the text and the sound." />
-                                    <CheckBox Content="Refueling calls" IsChecked="{Binding RefuelingSounds, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,8,0,0"
-                                              ToolTip="The tanker hears a new request, contact, disconnect, and refueling complete. Both crews hear a breakaway." />
                                     <TextBlock Text="{Binding AlertVolumeText}" Foreground="#7CB9A9" Margin="0,8,0,0" />
                                     <Slider Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
                                             Value="{Binding AlertVolumePercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0" />

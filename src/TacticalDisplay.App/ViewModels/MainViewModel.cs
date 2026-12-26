@@ -415,7 +415,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     /// <summary>The panel stays while a refueling goes on, also without a connection.</summary>
     public bool ShowAarPanel => _aarPanelOpen && CanShowAarPanel;
-    public bool CanShowAarPanel => _aarViewModel is { } aar && (aar.CanUseAar || aar.HasShownOperation);
+    public bool CanShowAarPanel => _aarViewModel is { } aar && (Settings.AirRefueling && aar.CanUseAar || aar.HasShownOperation);
     /// <summary>Without the panel, the breakaway button is beside the radar.</summary>
     public bool ShowBreakawayButton => !ShowAarPanel && _aarViewModel?.HasAarOperation == true;
 
@@ -447,6 +447,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _wasTankerJoined = aar.IsLocalTankerJoined;
         _wasRefueling = isRefueling;
         Raise(nameof(CanShowAarPanel));
+        Raise(nameof(CanSwitchAirRefueling));
         Raise(nameof(ShowBreakawayButton));
         Raise(nameof(AarJoinPoint));
         Raise(nameof(AarTracks));
@@ -476,29 +477,66 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         private set => SetField(ref _airspaceText, value);
     }
 
+    // The switches of the Functions tab.
+    public bool AdizWarnings
+    {
+        get => Settings.AdizWarnings;
+        set
+        {
+            Settings.AdizWarnings = value;
+            _adizMonitor.Reset();
+            HasAdizClearance = false;
+            OnFunctionSwitched();
+        }
+    }
+
     public bool AreaAlerts
     {
         get => Settings.AreaAlerts;
         set
         {
-            if (Settings.AreaAlerts == value) return;
             Settings.AreaAlerts = value;
             _areaMonitor.Reset();
-            SaveSettings();
-            Raise();
+            OnFunctionSwitched();
         }
     }
 
-    public bool RefuelingSounds
+    public bool BingoFuel
     {
-        get => Settings.RefuelingSounds;
+        get => Settings.BingoFuel;
         set
         {
-            if (Settings.RefuelingSounds == value) return;
-            Settings.RefuelingSounds = value;
-            SaveSettings();
-            Raise();
+            Settings.BingoFuel = value;
+            if (!value) Bingo.TurnOff();
+            OnFunctionSwitched();
         }
+    }
+
+    public bool AirRefueling
+    {
+        get => Settings.AirRefueling;
+        set
+        {
+            if (!CanSwitchAirRefueling) return;
+            Settings.AirRefueling = value;
+            OnFunctionSwitched();
+        }
+    }
+
+    /// <summary>Other crews count on a tanker and on a refueling that goes on, so these end in the panel first.</summary>
+    public bool CanSwitchAirRefueling => _aarViewModel is not { } aar || !aar.IsLocalTankerJoined && !aar.HasShownOperation;
+
+    public bool TankerGuidance { get => Settings.TankerGuidance; set { Settings.TankerGuidance = value; OnFunctionSwitched(); } }
+    public bool TankerTracks { get => Settings.TankerTracks; set { Settings.TankerTracks = value; OnFunctionSwitched(); } }
+    public bool RefuelingSounds { get => Settings.RefuelingSounds; set { Settings.RefuelingSounds = value; OnFunctionSwitched(); } }
+
+    private void OnFunctionSwitched([System.Runtime.CompilerServices.CallerMemberName] string? name = null)
+    {
+        SaveSettings();
+        Raise(name);
+        _aarViewModel?.NotifyContextChanged();
+        UpdateAarPanel();
+        UpdateAlerts();
     }
 
     public IReadOnlyList<string> AlertSoundOptions { get; } = ["Off", "Tone only", "Tone and voice"];
@@ -1600,7 +1638,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         var now = DateTimeOffset.UtcNow;
         PlayNextSound(now);
         var ownship = _repository.Ownship;
-        var warning = ownship is null ? null : _adizMonitor.Update(ownship, Airspaces, HasAdizClearance, now);
+        var warning = ownship is null || !Settings.AdizWarnings ? null : _adizMonitor.Update(ownship, Airspaces, HasAdizClearance, now);
         AreaWarning? areaWarning = null;
         var areaSounds = false;
         if (warning is null && ownship is not null && Settings.AreaAlerts)

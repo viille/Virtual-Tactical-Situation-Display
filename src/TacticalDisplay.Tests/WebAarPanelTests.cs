@@ -136,7 +136,8 @@ public sealed class WebAarPanelTests : IDisposable
     {
         Peer("mmf52", true, 65.35, 20000, 300);
         var own = Own(20000, 400);
-        var aar = new AarViewModel(_client, _fuel, _link, new TacticalDisplaySettings { DirectionReferenceMode = DirectionReferenceMode.Magnetic }, () => null,
+        var settings = new TacticalDisplaySettings { DirectionReferenceMode = DirectionReferenceMode.Magnetic };
+        var aar = new AarViewModel(_client, _fuel, _link, settings, () => null,
             () => [.. _link.NearbyPeers.Select(peer => new TacticalLinkPeerDisplay(peer.ParticipantId, peer.Callsign, peer.AircraftType ?? "", "", ""))],
             () => own, () => false, () => true, () => true, () => { }, CancellationToken.None);
         aar.NotifyContextChanged();
@@ -154,6 +155,10 @@ public sealed class WebAarPanelTests : IDisposable
         own = Own(20000, 250);
         aar.NotifyContextChanged();
         Assert.Equal("TOO SLOW", WebAarPanel.Create(aar).JoinTitle);
+        settings.TankerGuidance = false;
+        aar.NotifyContextChanged();
+        Assert.False(WebAarPanel.Create(aar).ShowTacan);
+        Assert.Null(WebAarPanel.Create(aar).JoinPoint);
     }
 
     [Fact]

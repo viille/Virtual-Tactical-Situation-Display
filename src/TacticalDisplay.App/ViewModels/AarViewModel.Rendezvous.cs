@@ -52,7 +52,7 @@ public sealed partial class AarViewModel
         }
 
         var tankerId = operation?.TankerParticipantId ?? _client.State.OwnTankerParticipantId ?? SelectedAarTanker?.ParticipantId;
-        if (!isJoining || tankerId is null || !_isReceiverCapable() || own is null) return;
+        if (!_settings.TankerGuidance || !isJoining || tankerId is null || !_isReceiverCapable() || own is null) return;
         ShowTacan = true;
         TacanChannel = $"{AarRendezvous.GetChannels(tankerId).Receiver}Y";
         TacanCardDeg = GeoMath.NormalizeDegrees(own.HeadingDeg - Variation(own));

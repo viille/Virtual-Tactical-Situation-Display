@@ -62,6 +62,19 @@ public sealed class SettingsWindowTests
             LayOut(content);
         }
 
+        // Every function can be turned off and on.
+        foreach (var name in (string[])["AdizWarnings", "AreaAlerts", "BingoFuel", "AirRefueling", "RefuelingSounds", "TankerGuidance", "TankerTracks"])
+        {
+            var function = typeof(MainViewModel).GetProperty(name)!;
+            var saved = viewModel.Settings.GetType().GetProperty(name)!;
+            Assert.True((bool)function.GetValue(viewModel)!, name);
+            function.SetValue(viewModel, false);
+            Assert.False((bool)saved.GetValue(viewModel.Settings)!, name);
+            LayOut(content);
+            function.SetValue(viewModel, true);
+            Assert.True((bool)saved.GetValue(viewModel.Settings)!, name);
+        }
+
         var guide = new FirstStartWindow(viewModel, CloudBootstrapper.Provider.GetRequiredService<CloudSettingsViewModel>(), isFirstStart: true);
         var steps = (FirstStartViewModel)guide.DataContext;
         var pages = Detach(guide);
