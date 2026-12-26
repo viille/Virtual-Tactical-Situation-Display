@@ -2800,7 +2800,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       ctx.stroke();
       ctx.setLineDash([]);
       circle(point.x, point.y, 8, false);
-      drawCenteredText('JOIN', point.x, point.y + 17, '#83f2d0', 12, '700');
+      drawCenteredText('JOIN', point.x, point.y + (point.y < center.y ? -17 : 17), '#83f2d0', 12, '700');
       ctx.restore();
     }
 

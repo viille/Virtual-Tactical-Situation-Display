@@ -926,7 +926,7 @@ public sealed class TacticalScopeControl : FrameworkElement
         if (!IsDrawableOverlayPoint(point.X, point.Y)) return;
         dc.DrawLine(JoinLinePen, center, point);
         dc.DrawEllipse(null, JoinPen, point, 8, 8);
-        DrawCenteredText(dc, "JOIN", point.X, point.Y + 17, JoinColor, 12, FontWeights.Bold);
+        DrawCenteredText(dc, "JOIN", point.X, point.Y + (point.Y < center.Y ? -17 : 17), JoinColor, 12, FontWeights.Bold);
     }
 
     private static readonly Color JoinColor = Color.FromRgb(131, 242, 208);
