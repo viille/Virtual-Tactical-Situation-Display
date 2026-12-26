@@ -14,6 +14,48 @@
         SnapsToDevicePixels="True">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <Style TargetType="GroupBox">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GroupBox">
+                        <Border BorderBrush="#355A56" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <DockPanel>
+                                <ContentPresenter DockPanel.Dock="Top" ContentSource="Header" TextElement.FontWeight="Bold" Margin="0,0,0,6" />
+                                <ContentPresenter />
+                            </DockPanel>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#D9F2EC" />
+            <Setter Property="Background" Value="#283843" />
+            <Setter Property="BorderBrush" Value="#617480" />
+            <Setter Property="Padding" Value="12,5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="#35505C" /></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Frame" Property="Background" Value="#254840" /></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#FFFFFF" /></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Foreground" Value="#D9F2EC" />
+            <Setter Property="Background" Value="#071015" />
+            <Setter Property="BorderBrush" Value="#617480" />
+            <Setter Property="CaretBrush" Value="#D9F2EC" />
+            <Setter Property="Padding" Value="4,3" />
+        </Style>
     </Window.Resources>
     <DockPanel Margin="10">
         <TextBlock DockPanel.Dock="Bottom" Text="Changes are saved automatically." Foreground="#7CB9A9" Margin="0,8,0,0" />
@@ -200,7 +242,15 @@
                                                                        AtcSectors="{Binding ColorPreviewAtcSectors, Mode=OneTime}"
                                                                        Settings="{Binding ColorPreviewSettings}" />
                                     </Border>
-                                    <TextBlock Text="The tablet uses the same colors. The ADIZ stays red." Foreground="#7CB9A9" TextWrapping="Wrap" />
+                                    <TextBlock Text="Top: an active and an upcoming reservation. Bottom: open ATC and the ADIZ." Foreground="#D9F2EC" TextWrapping="Wrap" />
+                                    <TextBlock Foreground="#D9F2EC" TextWrapping="Wrap" Margin="0,2,0,0">
+                                        <Run Text="Traffic, the same for everyone:" />
+                                        <Run Text="friend" Foreground="#78DCFF" FontWeight="Bold" />
+                                        <Run Text="package" Foreground="#50F0AA" FontWeight="Bold" />
+                                        <Run Text="support" Foreground="#F0C864" FontWeight="Bold" />
+                                        <Run Text="enemy" Foreground="#FF5F5F" FontWeight="Bold" />
+                                    </TextBlock>
+                                    <TextBlock Text="The tablet uses the same colors. The ADIZ is always red." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,2,0,0" />
                                     <Button Content="DEFAULT COLORS" Command="{Binding ResetMapColorsCommand}" HorizontalAlignment="Left" Margin="0,6,0,0" />
                                 </StackPanel>
                             </GroupBox>

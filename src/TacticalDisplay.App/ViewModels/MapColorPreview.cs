@@ -13,10 +13,10 @@ public static class MapColorPreview
     public static TacticalPicture CreatePicture(DateTimeOffset now) => new(
         new OwnshipState("preview", Latitude, Longitude, 20000, 0, 400, now),
         [
-            CreateTarget("ENEMY", TargetCategory.Enemy, 11, 0, now),
-            CreateTarget("SUPPORT", TargetCategory.Support, 13, 90, now),
-            CreateTarget("FRIEND", TargetCategory.Friend, 11, 180, now),
-            CreateTarget("PACKAGE", TargetCategory.Package, 13, 270, now)
+            CreateTarget("ENEMY", TargetCategory.Enemy, 8, 0, now),
+            CreateTarget("SUPPORT", TargetCategory.Support, 11, 90, now),
+            CreateTarget("FRIEND", TargetCategory.Friend, 8, 180, now),
+            CreateTarget("PACKAGE", TargetCategory.Package, 11, 270, now)
         ],
         now);
 
@@ -41,7 +41,7 @@ public static class MapColorPreview
         AirspaceOpacity = settings.AirspaceOpacity,
         SelectedRangeNm = RangeNm,
         OrientationMode = ScopeOrientationMode.NorthUp,
-        LabelMode = LabelMode.Minimal,
+        LabelMode = LabelMode.Off,
         ShowMapLayer = false,
         ShowRangeRings = false,
         ShowBullseye = false,
@@ -60,7 +60,10 @@ public static class MapColorPreview
 
     private static AirspacePolygon CreateBox(double eastNm, double northNm) => new(
     [
-        At(eastNm - 8, northNm - 5), At(eastNm - 8, northNm + 5), At(eastNm + 8, northNm + 5), At(eastNm + 8, northNm - 5)
+        At(eastNm - 8, northNm - 5),
+        At(eastNm - 8, northNm + 5),
+        At(eastNm + 8, northNm + 5),
+        At(eastNm + 8, northNm - 5)
     ]);
 
     private static AirspaceCoordinate At(double eastNm, double northNm) =>
