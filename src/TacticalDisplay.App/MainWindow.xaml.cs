@@ -295,6 +295,12 @@ public partial class MainWindow : Window
     /// <summary>Over the settings when they are open, so that they do not cover a question about them.</summary>
     private Window DialogOwner => _settingsWindow is { IsVisible: true } settings ? settings : this;
 
+    private void OnAckHotkeyNoticeClick(object sender, RoutedEventArgs e)
+    {
+        if (_settingsWindow is not { IsActive: true }) OnSettingsRequested(sender, e);
+        _settingsWindow?.ShowHotkeys();
+    }
+
     private void OnSettingsRequested(object? sender, EventArgs e)
     {
         if (_settingsWindow is { } open)

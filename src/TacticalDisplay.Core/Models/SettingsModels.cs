@@ -69,6 +69,8 @@ public sealed class TacticalDisplaySettings
     /// <summary>The tanks of the aircraft that the reserve was set for.</summary>
     public double? BingoReserveCapacityKg { get; set; }
     public AlertSoundMode AlertSounds { get; set; } = AlertSoundMode.ToneAndVoice;
+    /// <summary>Tell the pilot when the ACK hotkey has no key or button.</summary>
+    public bool AckHotkeyReminder { get; set; } = true;
     public double AlertVolume { get; set; } = 0.8;
     /// <summary>Empty for the default device of Windows.</summary>
     public string AlertOutputDevice { get; set; } = string.Empty;
@@ -130,6 +132,9 @@ public sealed class HotkeyBinding
     public string Keyboard { get; set; } = string.Empty;
     public string Gamepad { get; set; } = string.Empty;
     public bool IsEnabled { get; set; } = true;
+
+    /// <summary>The action can be started with a key or a button.</summary>
+    public bool IsUsable() => IsEnabled && !(string.IsNullOrWhiteSpace(Keyboard) && string.IsNullOrWhiteSpace(Gamepad));
 }
 
 public enum AlertSoundMode
@@ -143,6 +148,8 @@ public static class HotkeyDefaults
 {
     public static readonly IReadOnlyList<HotkeyActionDefinition> Actions =
     [
+        // First, because it is needed in a hurry and has no key at first.
+        new("ack", "Acknowledge alert (ACK)", string.Empty, string.Empty),
         new("range-up", "Range: see farther", string.Empty, "DPadUp"),
         new("range-down", "Range: see closer", string.Empty, "DPadDown"),
         new("orientation", "North up or heading up", string.Empty, "Y"),
@@ -155,7 +162,6 @@ public static class HotkeyDefaults
         new("airspace", "V-LARA areas on or off", string.Empty, string.Empty),
         new("area", "Standard or tactical map", string.Empty, string.Empty),
         new("atc", "Open ATC on or off", string.Empty, string.Empty),
-        new("ack", "Acknowledge alert (ACK)", string.Empty, string.Empty),
         new("pin", "Pin on top", "Ctrl+T", string.Empty),
         new("fullscreen", "Fullscreen on or off", "Ctrl+Shift+F", string.Empty),
         new("settings", "Settings: open or close", "Ctrl+H", "Start"),

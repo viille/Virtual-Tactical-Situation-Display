@@ -37,6 +37,35 @@ public sealed class AlertSoundTests
     }
 
     [Fact]
+    public void AckIsNeededForEachNewAlert()
+    {
+        Assert.False(_policy.NeedsAcknowledgement);
+        At(0, ApproachingAdiz);
+        Assert.True(_policy.NeedsAcknowledgement);
+        AcknowledgeAt(1);
+        Assert.False(_policy.NeedsAcknowledgement);
+        At(2, InsideAdiz);
+        Assert.True(_policy.NeedsAcknowledgement);
+        AcknowledgeAt(3);
+        At(4, null);
+        Assert.False(_policy.NeedsAcknowledgement);
+        At(5, AcrossBorder);
+        AcknowledgeAt(6);
+        At(30, AcrossBorder);
+        Assert.False(_policy.NeedsAcknowledgement);
+        At(70, AcrossBorder);
+        Assert.True(_policy.NeedsAcknowledgement);
+    }
+
+    [Theory]
+    [InlineData("", " ", true, false)]
+    [InlineData("Ctrl+M", "", true, true)]
+    [InlineData("", "A", true, true)]
+    [InlineData("Ctrl+M", "A", false, false)]
+    public void HotkeyIsUsableWithAKeyOrAButton(string keyboard, string gamepad, bool isEnabled, bool expected) =>
+        Assert.Equal(expected, new HotkeyBinding { Keyboard = keyboard, Gamepad = gamepad, IsEnabled = isEnabled }.IsUsable());
+
+    [Fact]
     public void AcknowledgedAlertSoundsAgainAfterLeaving()
     {
         At(0, InsideAdiz);

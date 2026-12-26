@@ -549,10 +549,11 @@
                         <StackPanel Margin="8,8,8,0">
                             <GroupBox Header="Alert Sounds" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
                                 <StackPanel>
-                                    <TextBlock Text="The ADIZ, the Russian border, and active TSA and TRA areas have a sound. Click the warning, or press the ACK hotkey, to stop it. It comes back if the situation gets worse."
+                                    <TextBlock Text="The ADIZ, the Russian border, and active TSA and TRA areas have a sound. Press ACK in the warning, or its hotkey, to stop it. It comes back if the situation gets worse."
                                                Foreground="#7CB9A9" TextWrapping="Wrap" />
                                     <ComboBox ItemsSource="{Binding AlertSoundOptions}" SelectedIndex="{Binding AlertSoundIndex, Mode=TwoWay}"
                                               Width="160" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                                    <CheckBox Content="Remind me if the ACK hotkey is not set" IsChecked="{Binding AckHotkeyReminder, Mode=TwoWay}" Foreground="#9AFAD7" Margin="0,8,0,0" />
                                     <TextBlock Text="{Binding AlertVolumeText}" Foreground="#7CB9A9" Margin="0,8,0,0" />
                                     <Slider Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
                                             Value="{Binding AlertVolumePercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0" />
@@ -564,10 +565,19 @@
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
-                <TabItem Header="Hotkeys">
+                <TabItem x:Name="HotkeysTab" Header="Hotkeys">
                     <DockPanel Margin="8">
                         <TextBlock DockPanel.Dock="Top" Text="Click a key or button to change it, then press the new one. Delete removes it, and Esc leaves it as it was. Hotkeys also work while the simulator is in front."
                                    Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,0,0,10" />
+                        <Border DockPanel.Dock="Top" BorderBrush="#F0C060" BorderThickness="1" Padding="8,6" Margin="0,0,0,10"
+                                Visibility="{Binding HasAckHotkeyNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="NOT NEEDED" Click="OnAckNotNeededClick" VerticalAlignment="Center" Margin="10,0,0,0"
+                                        ToolTip="Turns this reminder off. You can turn it on again under Sound." />
+                                <TextBlock Text="ACK has no key yet. It stops the sound of a warning without the mouse. Choose a key or button on the first row."
+                                           Foreground="#F0C060" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
                         <Button DockPanel.Dock="Bottom" Content="DEFAULT HOTKEYS" Command="{Binding ResetHotkeysCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
                         <Grid DockPanel.Dock="Top" Margin="0,0,18,6">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="34" /><ColumnDefinition Width="*" /><ColumnDefinition Width="130" /><ColumnDefinition Width="140" /></Grid.ColumnDefinitions>

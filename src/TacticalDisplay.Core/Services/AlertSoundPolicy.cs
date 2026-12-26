@@ -13,6 +13,9 @@ public sealed class AlertSoundPolicy
     private DateTimeOffset _acknowledgedAt;
     private DateTimeOffset _playedAt = DateTimeOffset.MinValue;
 
+    /// <summary>There is an alert that the pilot has not acknowledged.</summary>
+    public bool NeedsAcknowledgement => _level is not null && _acknowledged != _level;
+
     private static TimeSpan? RepeatInterval(AdizWarningLevel level) => level switch
     {
         AdizWarningLevel.ApproachingAdiz => null,

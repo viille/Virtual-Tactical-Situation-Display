@@ -24,6 +24,9 @@ public partial class SettingsWindow
         };
     }
 
+    public void ShowHotkeys() => Tabs.SelectedItem = HotkeysTab;
+
+    private void OnAckNotNeededClick(object sender, RoutedEventArgs e) => _viewModel.AckHotkeyReminder = false;
     private void OnSetKeyboardHotkeyClick(object sender, RoutedEventArgs e) => StartCapture(sender, keyboard: true);
     private void OnSetGamepadHotkeyClick(object sender, RoutedEventArgs e) => StartCapture(sender, keyboard: false);
     private void OnCaptureLost(object? sender, EventArgs e) => StopCapture();

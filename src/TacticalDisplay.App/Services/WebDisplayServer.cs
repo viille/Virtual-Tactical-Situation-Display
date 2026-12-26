@@ -604,6 +604,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
             HasAdizClearance = _viewModel.HasAdizClearance,
             AlertText = _viewModel.AlertText,
             CanClearAdiz = _viewModel.CanClearAdiz,
+            ShowsAck = _viewModel.ShowsAck,
+            NeedsAck = _viewModel.NeedsAck,
             IsAlertUrgent = _viewModel.IsAlertUrgent,
             BingoText = _viewModel.Bingo.Readout,
             HiddenButtons = _viewModel.Buttons.Hidden,
@@ -968,6 +970,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
         public bool HasAdizClearance { get; init; }
         public string AlertText { get; init; } = "";
         public bool CanClearAdiz { get; init; }
+        public bool ShowsAck { get; init; }
+        public bool NeedsAck { get; init; }
         public bool IsAlertUrgent { get; init; }
         public string BingoText { get; init; } = "";
         public IReadOnlyList<string> HiddenButtons { get; init; } = [];
@@ -1344,6 +1348,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
     }
     .adiz [hidden] { display: none; }
     .adiz button { pointer-events: auto; width: auto; height: 40px; min-height: 40px; margin: 0; padding: 0 14px; }
+    .adiz #ackBtn { width: 84px; background: #f0c060; color: #101010; font-weight: 700; }
+    .adiz #ackBtn:disabled { background: #283843; color: #d9f2ec; opacity: 0.6; }
     .adiz .adiz-text { height: auto; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
     .adiz-warning {
       display: flex;
@@ -1737,6 +1743,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         <div id="adizWarning" class="adiz-warning" hidden>
           <button type="button" data-command="ack" class="adiz-text" title="Tap to acknowledge: the sound stops"><span id="adizText" role="alert"></span></button>
           <button type="button" data-command="adiz-clearance" id="adizClearBtn">CLEARANCE</button>
+          <button type="button" data-command="ack" id="ackBtn">ACK</button>
         </div>
         <button type="button" data-command="adiz-clearance" id="adizClearedBtn" class="active" hidden>ADIZ CLEARED</button>
       </div>
@@ -1935,6 +1942,11 @@ public sealed class WebDisplayServer : IAsyncDisposable
       setToggle(fields.laraBtn, snapshot.showAirspaceBoundaries, 'LARA');
       fields.adizClearedBtn.hidden = !snapshot.hasAdizClearance;
       fields.adizClearBtn.hidden = !snapshot.canClearAdiz;
+      // It stays in its place after a tap, so that a double tap cannot press CLEARANCE.
+      const ackBtn = document.getElementById('ackBtn');
+      ackBtn.hidden = !snapshot.showsAck;
+      ackBtn.disabled = !snapshot.needsAck;
+      ackBtn.textContent = snapshot.needsAck ? 'ACK' : 'ACKED';
       fields.adizWarning.hidden = !snapshot.alertText;
       for (const item of document.querySelectorAll('[data-button]')) item.hidden = (snapshot.hiddenButtons || []).includes(item.dataset.button);
       const bingo = document.getElementById('bingo');

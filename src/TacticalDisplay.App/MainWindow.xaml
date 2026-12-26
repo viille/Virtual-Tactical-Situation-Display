@@ -75,6 +75,28 @@
                         <Button Content="CLEARANCE" Command="{Binding ToggleAdizClearanceCommand}" Style="{StaticResource MfdButtonStyle}" Focusable="False"
                                 Height="30" Padding="10,2" Margin="14,0,0,0" ToolTip="Press when you have a clearance to enter the ADIZ. Its warnings stop; the Russian border still warns."
                                 Visibility="{Binding CanClearAdiz, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <Button Command="{Binding AcknowledgeAlertCommand}" Focusable="False" Width="74" Height="30" Margin="14,0,0,0"
+                                ToolTip="Acknowledge: the sound stops until the situation gets worse. You can also set a hotkey for this."
+                                Visibility="{Binding ShowsAck, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource MfdButtonStyle}">
+                                    <Setter Property="Content" Value="ACKED" />
+                                    <Setter Property="IsHitTestVisible" Value="False" />
+                                    <Setter Property="Opacity" Value="0.6" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding NeedsAck}" Value="True">
+                                            <Setter Property="Content" Value="ACK" />
+                                            <Setter Property="IsHitTestVisible" Value="True" />
+                                            <Setter Property="Opacity" Value="1" />
+                                            <Setter Property="Background" Value="#F0C060" />
+                                            <Setter Property="Foreground" Value="#101010" />
+                                            <Setter Property="FontSize" Value="15" />
+                                            <Setter Property="FontWeight" Value="Bold" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
                     </StackPanel>
                 </Border>
                 <Button Content="ADIZ CLEARED" Command="{Binding ToggleAdizClearanceCommand}" Style="{StaticResource MfdButtonStyle}" Focusable="False"
@@ -694,7 +716,7 @@
                                             <TextBlock Text="SCOPE AND MAP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="RNG + and &#x2212; change range. The four rings mark 25%, 50%, 75% and 100% of that range. N/HDG switches north-up and heading-up. MAP goes around the standard map (STD), the tactical map with controlled airspace (TAC), and no map (OFF)." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="The buttons on the left are for range and traffic, the ones on the right choose what the map shows, the ones at the top change how it looks, and the ones at the bottom open windows. The top right corner has pin, settings, help, minimize, fullscreen, and close. At the top, MAP + and &#x2212; change the brightness of the map, and LBL + and &#x2212; the background of the labels. DCLR reduces clutter. TRAIL toggles target trails. TGT + and &#x2212; resize target symbols." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="The ADIZ is always shown in red: do not enter it without a clearance. A warning appears about two minutes or 5 NM before it, and ADIZ - TURN AWAY inside it. If you have a clearance, press CLEARANCE in the warning: the ADIZ warnings stop, and ADIZ CLEARED stays at the bottom. Press it to turn them on again; they are also on again at every start. The Russian side of the border is darker red and always gives a warning. The warnings also have a sound: click the warning text, or press the ACK hotkey, to stop it until the situation gets worse. Active TSA and TRA areas give a single call: a minute before you fly into one, 30 seconds before you leave it at the side or the altitude limit, and 15 and 5 minutes before its reservation ends. LARA shows reserved military airspace: active reservations are filled in yellow, and upcoming ones have a dashed yellow outline and a start time. ATC shows open VATSIM ATC in blue: a thicker line around area control, a thin line with a wide soft inner edge around approach areas, and a dot on airports with the open services under it (D delivery, G ground, T tower, and A approach). It also opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. You can change the yellow and the blue in the settings under Colors. The pin keeps the window above other windows. The square switches to fullscreen; Esc leaves it." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
+                                            <TextBlock Text="The ADIZ is always shown in red: do not enter it without a clearance. A warning appears about two minutes or 5 NM before it, and ADIZ - TURN AWAY inside it. If you have a clearance, press CLEARANCE in the warning: the ADIZ warnings stop, and ADIZ CLEARED stays at the bottom. Press it to turn them on again; they are also on again at every start. The Russian side of the border is darker red and always gives a warning. The warnings also have a sound: press ACK in the warning, or its hotkey, to stop it until the situation gets worse. Active TSA and TRA areas give a single call: a minute before you fly into one, 30 seconds before you leave it at the side or the altitude limit, and 15 and 5 minutes before its reservation ends. LARA shows reserved military airspace: active reservations are filled in yellow, and upcoming ones have a dashed yellow outline and a start time. ATC shows open VATSIM ATC in blue: a thicker line around area control, a thin line with a wide soft inner edge around approach areas, and a dot on airports with the open services under it (D delivery, G ground, T tower, and A approach). It also opens a list of the frequencies: UNICOM, your sector, then the nearest airports. Click the list header to fold it. You can change the yellow and the blue in the settings under Colors. The pin keeps the window above other windows. The square switches to fullscreen; Esc leaves it." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="TRAFFIC AND LABELS" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Click a target to change its symbol: friend, enemy, package, support, unknown. Right-click a target or label to choose the symbol from a list, to correct its callsign, or to give it a name of your own. Under Traffic in the settings, you can list callsigns that always get the same symbol. A name such as HAWK 1-4 means that the flight is known, but not which member the aircraft is. Drag a label to move it. Middle-click a target or label to hide or show its label. LBL cycles label detail." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
@@ -1236,9 +1258,9 @@
                 BorderBrush="#3D5360"
                 BorderThickness="0,1,0,0"
                 Padding="4,3">
-            <StackPanel Orientation="Horizontal"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center">
+            <!-- Goes on to a second line in a narrow window. -->
+            <WrapPanel HorizontalAlignment="Center"
+                       VerticalAlignment="Center">
                 <TextBlock Text="{Binding ConnectionText}" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#9AFAD7" Margin="8,0" />
                 <TextBlock Text="{Binding TrafficText}" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#9AFAD7" Margin="8,0" />
                 <TextBlock Text="{Binding SimulatorFooterText}" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#9AFAD7" Margin="8,0" />
@@ -1247,8 +1269,19 @@
                 <TextBlock Text="AAR BRIDGE: ACTION NEEDED" ToolTip="{Binding MsfsAarBridgeNoticeText}"
                            Visibility="{Binding HasMsfsAarBridgeNotice, Converter={StaticResource BooleanToVisibilityConverter}}"
                            FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#F0C060" Margin="8,0" />
+                <Button Click="OnAckHotkeyNoticeClick" Focusable="False" Cursor="Hand"
+                        ToolTip="A warning sounds until you acknowledge it. Click to choose a key or button for ACK, or to turn this reminder off."
+                        Visibility="{Binding HasAckHotkeyNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="Transparent">
+                                <TextBlock Text="ACK HOTKEY NOT SET" TextDecorations="Underline" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#F0C060" Margin="8,0" />
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
                 <TextBlock Text="{Binding AppVersionText}" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#8EA5AD" Margin="8,0" />
-            </StackPanel>
+            </WrapPanel>
         </Border>
 
         <Border x:Name="SettingsBorder"

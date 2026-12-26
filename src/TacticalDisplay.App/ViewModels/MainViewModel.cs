@@ -97,6 +97,8 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private string _alertText = string.Empty;
     private bool _isAlertUrgent;
     private bool _canClearAdiz;
+    private bool _showsAck;
+    private bool _needsAck;
     private long _adizClearanceChangedAt;
     private bool _msfsRunning;
     private DateTimeOffset _msfsCheckedAt = DateTimeOffset.MinValue;
@@ -353,6 +355,35 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         get => _isAlertUrgent;
         private set => SetField(ref _isAlertUrgent, value);
     }
+    /// <summary>The ACK button in the warning. After a press it stays in its place, so that a double click cannot press the button beside it.</summary>
+    public bool ShowsAck
+    {
+        get => _showsAck;
+        private set => SetField(ref _showsAck, value);
+    }
+    public bool NeedsAck
+    {
+        get => _needsAck;
+        private set => SetField(ref _needsAck, value);
+    }
+
+    /// <summary>An alert can sound until it is acknowledged, but there is no key for that.</summary>
+    public bool HasAckHotkeyNotice => Settings.AckHotkeyReminder && Settings.AlertSounds != AlertSoundMode.Off && (Settings.AdizWarnings || Settings.BingoFuel) &&
+        !EnsureHotkeyBinding("ack").IsUsable();
+
+    public bool AckHotkeyReminder
+    {
+        get => Settings.AckHotkeyReminder;
+        set
+        {
+            if (Settings.AckHotkeyReminder == value) return;
+            Settings.AckHotkeyReminder = value;
+            SaveSettings();
+            Raise();
+            Raise(nameof(HasAckHotkeyNotice));
+        }
+    }
+
     public bool CanClearAdiz
     {
         get => _canClearAdiz;
@@ -568,6 +599,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         SaveSettings();
         Raise(name);
+        Raise(nameof(HasAckHotkeyNotice));
         _aarViewModel?.NotifyContextChanged();
         UpdateAarPanel();
         UpdateAlerts();
@@ -586,6 +618,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             if (Settings.AlertSounds == AlertSoundMode.Off) _alertSoundPlayer.Stop();
             SaveSettings();
             Raise();
+            Raise(nameof(HasAckHotkeyNotice));
         }
     }
 
@@ -1486,6 +1519,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private void NotifyHotkeyBindingsChanged()
     {
         HotkeyBindingViewModel.FindConflicts(HotkeyRows);
+        Raise(nameof(HasAckHotkeyNotice));
         SaveSettings();
         HotkeyBindingsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -1684,7 +1718,12 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         CanClearAdiz = warning?.CanBeCleared == true;
         AlertText = warning?.Text ?? (bingoText.Length > 0 ? bingoText : areaWarning?.Text ?? string.Empty);
         // Without new data the position is old, and nobody can turn the aircraft away.
-        if ((warning is not null || areaWarning is not null || bingoSound is not null) && Picture?.OutdatedText is not null) return;
+        if ((warning is not null || areaWarning is not null || bingoSound is not null) && Picture?.OutdatedText is not null)
+        {
+            ShowsAck = false;
+            return;
+        }
+
         if (bingoSound is { } bingo) PlayAlert(bingo);
         if (_alertSoundPolicy.Update(warning?.Level, now) is { } level)
         {
@@ -1706,6 +1745,12 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
                 _ => areaWarning.IsLastClosingCall ? AlertSound.AreaClosing5 : AlertSound.AreaClosing15
             });
         }
+
+        // The calls for training areas sound only once. Without sound, only the bingo message has something to acknowledge.
+        var hasSound = warning is not null && Settings.AlertSounds != AlertSoundMode.Off;
+        var isBingo = warning is null && bingoText.Length > 0;
+        NeedsAck = isBingo || hasSound && (_alertSoundPolicy.NeedsAcknowledgement || bingoText.Length > 0);
+        ShowsAck = isBingo || hasSound;
     }
 
     private void PlayAlert(AlertSound alert)
@@ -1739,6 +1784,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         // The refueling calls that wait have not been heard yet.
         _alertSoundQueue.Silence(sound => !AlertSoundQueue.IsRefueling(sound), now);
         _alertSoundPlayer.Stop();
+        UpdateAlerts();
     }
 
     private void TestAlertSound() => _alertSoundPlayer.Play(AlertSound.AdizTurnAway,
