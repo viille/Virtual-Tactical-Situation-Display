@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using TacticalDisplay.App.Commands;
 using TacticalDisplay.App.TacticalLink;
 
@@ -13,6 +14,8 @@ public sealed class AarStationTile : ViewModelBase
     private bool _isFlashing;
     private bool _isSelected;
     private bool _needsTanker;
+    private string _actionId = string.Empty;
+    private long _changedAt;
 
     internal AarStationTile(string station, RelayCommand select)
     {
@@ -24,6 +27,18 @@ public sealed class AarStationTile : ViewModelBase
     public string Station { get; }
     public string Title { get; }
     public RelayCommand SelectCommand { get; }
+    /// <summary>What a press does now: it shows this refueling, or calls this request. A press that was for something else is refused.</summary>
+    public string ActionId
+    {
+        get => _actionId;
+        internal set
+        {
+            if (_actionId == value) return;
+            _actionId = value;
+            _changedAt = Stopwatch.GetTimestamp();
+        }
+    }
+    internal bool HasJustChanged => Stopwatch.GetElapsedTime(_changedAt) < TimeSpan.FromMilliseconds(700);
     public string Callsign { get => _callsign; internal set => SetField(ref _callsign, value); }
     public string Status { get => _status; internal set => SetField(ref _status, value); }
     /// <summary>The fuel given, or the distance of a receiver that is on its way.</summary>

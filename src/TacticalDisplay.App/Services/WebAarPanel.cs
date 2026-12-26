@@ -132,7 +132,7 @@ public sealed record WebAarPanel
         BreakawayOneText = aar.BreakawayOneText,
         ShowBreakawayOne = aar.ShowBreakawayOne,
         MoveStationText = aar.MoveStationText,
-        Stations = [.. aar.Stations.Select(tile => new Item(tile.Station, $"{tile.Title} {tile.Callsign}", tile.Status, tile.Detail, tile.IsSelected))],
+        Stations = [.. aar.Stations.Select(tile => new Item(tile.ActionId, $"{tile.Title} {tile.Callsign}", tile.Status, tile.Detail, tile.IsSelected))],
         ShowRequestForm = aar.ShowRequestForm,
         ShowJoin = aar.CanToggleTankerMode && !aar.ShowTankerSide,
         JoinText = aar.TankerButtonText,
@@ -192,8 +192,8 @@ public sealed record WebAarPanel
             case "breakaway-one": return aar.ShowBreakawayOne ? RunIfSame(aar.BreakawayOneText, value, aar.BreakawayOneCommand) : Changed;
             case "move-station": return RunIfSame(aar.MoveStationText, value, aar.MoveStationCommand);
             case "select-station":
-                if (aar.Stations.All(tile => tile.Station != value)) return NotPossible;
-                aar.SelectStation(value);
+                if (aar.Stations.FirstOrDefault(tile => tile.ActionId == value) is not { } pressed) return Changed;
+                _ = aar.PressStationAsync(pressed);
                 return null;
             case "reconcile": return Run(aar.ReconcileAarOperationCommand);
             case "step": return RunIfSame(aar.PanelStepText, value, aar.PanelStepCommand);

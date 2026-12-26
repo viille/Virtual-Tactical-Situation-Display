@@ -1308,6 +1308,16 @@ public sealed class WebDisplayServer : IAsyncDisposable
     .aar-panel .aar-list button { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; border-color: transparent; background: none; text-align: left; font-weight: 400; }
     .aar-panel .aar-list button.active { border-color: #83f2d0; background: #283843; color: inherit; }
     .aar-list button > :last-child { flex: none; white-space: nowrap; font-size: 12px; }
+    .aar-panel [data-list="stations"] { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+    .aar-panel [data-list="stations"] button { flex-direction: column; justify-content: center; gap: 2px; height: auto; min-height: 62px; padding: 3px; font-size: 11px; text-align: center; white-space: normal; overflow-wrap: anywhere; }
+    .aar-panel [data-list="stations"] button > :last-child { font-size: 11px; }
+    /* On a small screen the panel scrolls, but BREAK AWAY never leaves it. */
+    .aar-panel { overflow-y: auto; }
+    .aar-panel > * { flex-shrink: 0; }
+    .aar-panel > .aar-scroll { flex-shrink: 1; min-height: 110px; }
+    .aar-panel > .aar-breakaway { position: sticky; bottom: 0; box-shadow: 0 -8px 0 #071015, 0 8px 0 #071015; }
+    /* The tile has the callsign already, so the large button stays clear of BREAK AWAY. */
+    @media (max-height: 800px) { .aar-panel [data-list="stations"]:not([hidden]) ~ .aar-partner { display: none; } }
     .aar-choice { display: flex; }
     .aar-choice button { flex: 1; }
     .aar-panel .aar-choice button.active { border-color: #83f2d0; background: #2f6b62; color: #fff; }
@@ -1624,7 +1634,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         <div class="aar-lost" id="aarLost" role="alert" hidden>NO CONNECTION TO VTSD<br>Use the computer</div>
         <div class="aar-list" data-list="stations" data-show="stations" data-aar-select="select-station"></div>
         <div class="aar-between" data-show="isTanker"><span class="muted">TACAN <span data-text="tacanChannel"></span> &nbsp;GIVE LEFT</span><b data-text="giveLeft"></b></div>
-        <div data-show="partnerTitle"><div class="aar-title" data-text="partnerTitle"></div><div class="muted" data-text="partnerDetail"></div><b class="aar-call" data-text="arrival"></b></div>
+        <div class="aar-partner" data-show="partnerTitle"><div class="aar-title" data-text="partnerTitle"></div><div class="muted" data-text="partnerDetail"></div><b class="aar-call" data-text="arrival"></b></div>
         <b class="aar-lines aar-track" data-show="trackText" data-text="trackText"></b>
         <div class="aar-signal">
           <div class="aar-lamps">

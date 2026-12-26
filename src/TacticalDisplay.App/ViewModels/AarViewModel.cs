@@ -432,11 +432,11 @@ public sealed partial class AarViewModel : ViewModelBase
         BreakawayOneCommand.RaiseCanExecuteChanged();
         ReconcileAarOperationCommand.RaiseCanExecuteChanged();
     }
-    private async Task RespondAsync(bool accept)
+    private async Task RespondAsync(bool accept, string? station = null, bool usePlan = true)
     {
         if (!_isTankerCapable() || !_isConnected() || !_client.IsTankerJoined || SelectedAarRequest is not { } request) return;
         double? plan = null;
-        if (accept && !string.IsNullOrWhiteSpace(AarPlannedAmountText))
+        if (accept && usePlan && !string.IsNullOrWhiteSpace(AarPlannedAmountText))
         {
             if (!TryParseAmount(AarPlannedAmountText, out var kg) || kg <= 0) { AarStatusText = $"Enter a positive planned amount in {_unit}, or leave it blank to use the safe maximum"; return; }
             plan = kg;
@@ -444,8 +444,7 @@ public sealed partial class AarViewModel : ViewModelBase
         // The receiver may have asked for a dry hookup, so its own mode applies unless the tanker chooses a dry one.
         if (accept)
         {
-            await _client.AcceptRequestAsync(request.RequestId, UseDryHookup ? RequestMode : null, plan, _token, HasSeveralReceivers ? FindStationFor(request.RequestId) : null);
-            _chosenStation = null;
+            await _client.AcceptRequestAsync(request.RequestId, UseDryHookup ? RequestMode : null, plan, _token, station ?? (HasSeveralReceivers ? FindStationFor(request.RequestId) : null));
         }
         else await _client.RejectRequestAsync(request.RequestId, _token);
         AarStatusText = accept ? "Request accepted" : "Request rejected";

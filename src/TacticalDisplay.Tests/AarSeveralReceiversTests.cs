@@ -36,7 +36,7 @@ public sealed class AarSeveralReceiversTests
         Assert.Equal(("QUEUE 2 · 1200 KG", "HAS TO WAIT", 2), (panel.QueueTitle, panel.AcceptText, panel.Queue.Count));
         Assert.False(view.Aar.CanAcceptRequest);
 
-        Assert.Null(WebAarPanel.Execute(view.Aar, "select-station:Right"));
+        Assert.Null(WebAarPanel.Execute(view.Aar, "select-station:Right:" + second));
         Assert.Equal(("RIGHT HOSE", "HORNET2"), (view.Panel.StationText, view.Panel.PartnerTitle));
         Assert.EndsWith(" HORNET2", view.Panel.StepText);
         // A late tap on the tablet was for the other receiver.
@@ -52,11 +52,8 @@ public sealed class AarSeveralReceiversTests
         using (var view = new PanelView(fleet, "tanker", refresh: true))
         {
             Assert.Equal(("CALL HORNET1 TO LEFT", "CALL TO LEFT", "BREAK AWAY", false), (view.Panel.StepText, view.Panel.AcceptText, view.Panel.BreakawayText, view.Panel.CanBreakaway));
-            view.Aar.SelectStation("Right");
-            Assert.Equal("CALL TO RIGHT", view.Panel.AcceptText);
-            Assert.Equal("CALL HERE", view.Aar.Stations[3].Status);
-            view.Aar.SelectStation("Boom");
-            Assert.Equal(("CALL TO RIGHT", "HORNET1 cannot use BOOM now"), (view.Panel.AcceptText, view.Panel.Status));
+            Assert.Equal(["CALL HORNET1", "", "CALL HORNET1", "CALL HORNET1"], view.Panel.Stations.Select(item => item.Detail)); // a probe does not fit the boom
+            Assert.Equal(WebAarPanel.Changed, WebAarPanel.Execute(view.Aar, "select-station:Right:another"));
         }
 
         await fleet.SendAsync("tanker", "ACCEPT_REQUEST", new { requestId = fleet.Requests["hornet1"] });
@@ -66,6 +63,7 @@ public sealed class AarSeveralReceiversTests
         {
             Assert.Equal(("CLEAR ASTERN HORNET1", "MOVE TO RIGHT", true), (view.Panel.StepText, view.Panel.MoveStationText, view.Panel.HasNext));
             Assert.Equal("HAS TO WAIT", view.Panel.AcceptText); // the boom is not used with a hose
+            Assert.Equal("CALL HORNET2", view.Aar.Stations[3].Status); // the first one in the queue that fits
             Assert.Null(WebAarPanel.Execute(view.Aar, "select-request:" + fleet.Requests["hornet2"]));
             Assert.Equal("CALL TO RIGHT", view.Panel.AcceptText);
         }

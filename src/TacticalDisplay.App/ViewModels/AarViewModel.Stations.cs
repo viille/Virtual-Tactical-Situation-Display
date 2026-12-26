@@ -8,7 +8,6 @@ namespace TacticalDisplay.App.ViewModels;
 public sealed partial class AarViewModel
 {
     private string? _selectedOperationId;
-    private string? _chosenStation;
 
     public RelayCommand BreakawayOneCommand { get; private set; } = null!;
     public RelayCommand MoveStationCommand { get; private set; } = null!;
@@ -64,32 +63,34 @@ public sealed partial class AarViewModel
 
     private AarOperationState? CurrentOperation => _activeOperationId is { } id ? _client.State.Operations.GetValueOrDefault(id) : null;
 
-    internal void SelectStation(string station)
+    /// <summary>Shows the receiver of the tile, or calls the one that is offered there.</summary>
+    internal Task PressStationAsync(AarStationTile tile)
     {
-        if (OpenOperations.FirstOrDefault(operation => operation.Station == station) is { } operation)
+        if (OpenOperations.FirstOrDefault(operation => operation.Station == tile.Station) is { } operation)
         {
             _selectedOperationId = operation.OperationId;
             UpdateSelection(_client.State);
             Raise(nameof(HasAarOperation));
             Raise(nameof(HasAarCommittedNext));
             RaiseOperationCommandStates();
+            UpdatePanel();
+            return Task.CompletedTask;
         }
-        else if (SelectedAarRequest is { } request)
-        {
-            if (GetFreeStations(request.RequestId).Contains(station)) _chosenStation = station;
-            else AarStatusText = $"{request.Callsign} cannot use {AarPanelText.GetStation(station)} now";
-        }
-        UpdatePanel();
+
+        if (FindNextFor(tile.Station) is not { } next) return Task.CompletedTask;
+        // A planned amount was typed for the selected request.
+        var isSelected = next == SelectedAarRequest;
+        SelectedAarRequest = next;
+        return RespondAsync(true, tile.Station, usePlan: isSelected);
     }
 
     private IReadOnlyList<string> GetFreeStations(string requestId) => _client.State.Proposals.GetValueOrDefault(requestId) ?? [];
+    private string? FindStationFor(string requestId) => GetFreeStations(requestId).FirstOrDefault();
 
-    /// <summary>The place that the tanker has chosen, or the first one that the server offers.</summary>
-    private string? FindStationFor(string requestId)
-    {
-        var free = GetFreeStations(requestId);
-        return _chosenStation is { } chosen && free.Contains(chosen) ? chosen : free.FirstOrDefault();
-    }
+    /// <summary>The selected request, or else the first one in the queue that fits this place.</summary>
+    private AarPendingRequestDisplay? FindNextFor(string station) =>
+        SelectedAarRequest is { } selected && GetFreeStations(selected.RequestId).Contains(station) ? selected
+            : _pendingRequests.FirstOrDefault(request => GetFreeStations(request.RequestId).Contains(station));
 
     private bool IsBreakawayForAll => HasSeveralReceivers && OpenOperations.Length > 1;
 
@@ -113,6 +114,13 @@ public sealed partial class AarViewModel
         return _client.State.Stations.Any(station => station is { State: "Free" } && station.Station == other) ? other : null;
     }
 
+    private AarStationTile CreateTile(string station)
+    {
+        AarStationTile? tile = null;
+        // The receiver on the tile may have changed just before the click.
+        return tile = new AarStationTile(station, Command(() => tile!.HasJustChanged ? Task.CompletedTask : PressStationAsync(tile)));
+    }
+
     private void UpdateStations(AarOperationState? operation, DateTimeOffset now)
     {
         var state = _client.State;
@@ -134,7 +142,7 @@ public sealed partial class AarViewModel
         AcceptText = place is not null ? $"CALL TO {AarPanelText.GetShortStation(place)}" : SelectedAarRequest is null ? "CALL" : "HAS TO WAIT";
 
         if (!Stations.Select(tile => tile.Station).SequenceEqual(state.Stations.Select(station => station.Station)))
-            Stations = [.. state.Stations.Select(station => new AarStationTile(station.Station, new RelayCommand(() => SelectStation(station.Station))))];
+            Stations = [.. state.Stations.Select(station => CreateTile(station.Station))];
         var open = OpenOperations;
         foreach (var tile in Stations)
         {
@@ -143,7 +151,9 @@ public sealed partial class AarViewModel
             {
                 var isBlocked = state.Stations.First(station => station.Station == tile.Station).State == "Blocked" && open.Length > 0;
                 tile.Callsign = isBlocked ? "---" : "FREE";
-                tile.Status = isBlocked ? AarPanelText.GetBlockedText(open.Select(item => item.Station)) : _chosenStation == tile.Station && place == tile.Station ? "CALL HERE" : string.Empty;
+                var next = isBlocked ? null : FindNextFor(tile.Station);
+                tile.Status = isBlocked ? AarPanelText.GetBlockedText(open.Select(item => item.Station)) : next is null ? string.Empty : $"CALL {next.Callsign}";
+                tile.ActionId = $"{tile.Station}:{next?.RequestId}";
                 tile.Detail = string.Empty;
                 (tile.Light, tile.IsFlashing, tile.IsSelected, tile.NeedsTanker) = (AarLight.None, false, false, false);
                 continue;
@@ -152,6 +162,7 @@ public sealed partial class AarViewModel
             var callsign = CallsignOf(receiver.ReceiverParticipantId);
             var signal = AarPanelText.GetSignal(receiver, true, receiver.TransferredKg > 0, callsign);
             tile.Callsign = callsign;
+            tile.ActionId = $"{tile.Station}:{receiver.OperationId}";
             tile.Status = signal.Title;
             tile.Detail = receiver.Phase == AarOperationPhase.Accepted && receiver.ReceiverParticipantId is { } id ? GetApproachText(id, now)
                 : receiver.TransferMode == global::TacticalDisplay.App.TacticalLink.AarTransferMode.DryHookup ? "DRY" : $"{FormatAmount(receiver.TransferredKg)} {_unit}";
