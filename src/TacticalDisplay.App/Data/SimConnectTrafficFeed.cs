@@ -35,6 +35,9 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
     private readonly CommBusMessageAssembler _aarBridgeResponse = new();
     private NativeSimConnectApi? _activeSimConnectApi;
     private IntPtr _activeSimConnectHandle;
+    private volatile string? _aircraftFile;
+    /// <summary>The file of the loaded aircraft as MSFS names it, or null when it is not known.</summary>
+    public string? AircraftFile => _aircraftFile;
     /// <summary>The user has loaded another aircraft.</summary>
     public event EventHandler? AircraftLoaded;
     private CancellationTokenSource? _loopCts;
@@ -267,6 +270,9 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             api.SubscribeToSystemEvent(simHandle, (uint)SystemEventId.ObjectAdded, "ObjectAdded");
             api.SubscribeToSystemEvent(simHandle, (uint)SystemEventId.ObjectRemoved, "ObjectRemoved");
             api.SubscribeToSystemEvent(simHandle, (uint)SystemEventId.AircraftLoaded, "AircraftLoaded");
+            // The event comes only for the next aircraft, so the current one is asked for.
+            _aircraftFile = null;
+            api.RequestSystemState?.Invoke(simHandle, (uint)SystemEventId.AircraftLoaded, "AircraftLoaded");
             ConfigureDataDefinitions(api, simHandle);
             SetConnected(true);
 
@@ -425,8 +431,13 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                     return false;
                 case SimConnectRecvId.EventFilename:
                     // AircraftLoaded is the only event with a file name that this feed subscribes to.
-                    DataSourceDebugLog.Info(LogSource, "Aircraft loaded");
+                    _aircraftFile = ReadFileName(pData, cbData);
+                    DataSourceDebugLog.Info(LogSource, $"Aircraft loaded | file={_aircraftFile}");
                     AircraftLoaded?.Invoke(this, EventArgs.Empty);
+                    break;
+                case SimConnectRecvId.SystemState:
+                    _aircraftFile = ReadFileName(pData, cbData);
+                    DataSourceDebugLog.Info(LogSource, $"Current aircraft | file={_aircraftFile}");
                     break;
                 case SimConnectRecvId.EventObjectAddRemove:
                     HandleObjectAddRemove(pData);
@@ -467,6 +478,16 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         {
             DataSourceDebugLog.Warn(LogSource, $"Invalid AAR bridge CommBus response: {ex.Message}");
         }
+    }
+
+    /// <summary>In SIMCONNECT_RECV_EVENT_FILENAME and SIMCONNECT_RECV_SYSTEM_STATE the text follows after three header and three other values.</summary>
+    private static string? ReadFileName(IntPtr data, uint size)
+    {
+        const int offset = 6 * sizeof(uint);
+        if (size <= offset) return null;
+        var text = Marshal.PtrToStringAnsi(IntPtr.Add(data, offset), (int)Math.Min(size - offset, 260));
+        var end = text.IndexOf('\0');
+        return end >= 0 ? text[..end] : text;
     }
 
     private void FailPendingAarBridgeRequests(Exception error)
@@ -958,6 +979,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         public SimConnectRequestDataOnSimObjectTypeDelegate RequestDataOnSimObjectType { get; }
         public SimConnectGetNextDispatchDelegate GetNextDispatch { get; }
         public SimConnectSubscribeToSystemEventDelegate SubscribeToSystemEvent { get; }
+        public SimConnectSubscribeToSystemEventDelegate? RequestSystemState { get; }
         public SimConnectCallCommBusEventDelegate? CallCommBusEvent { get; }
         public SimConnectSubscribeToCommBusEventDelegate? SubscribeToCommBusEvent { get; }
 
@@ -970,6 +992,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             SimConnectRequestDataOnSimObjectTypeDelegate requestByType,
             SimConnectGetNextDispatchDelegate getNextDispatch,
             SimConnectSubscribeToSystemEventDelegate subscribeToSystemEvent,
+            SimConnectSubscribeToSystemEventDelegate? requestSystemState,
             SimConnectCallCommBusEventDelegate? callCommBusEvent,
             SimConnectSubscribeToCommBusEventDelegate? subscribeToCommBusEvent)
         {
@@ -981,6 +1004,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             RequestDataOnSimObjectType = requestByType;
             GetNextDispatch = getNextDispatch;
             SubscribeToSystemEvent = subscribeToSystemEvent;
+            RequestSystemState = requestSystemState;
             CallCommBusEvent = callCommBusEvent;
             SubscribeToCommBusEvent = subscribeToCommBusEvent;
         }
@@ -998,12 +1022,13 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                 var requestByType = GetDelegate<SimConnectRequestDataOnSimObjectTypeDelegate>(handle, "SimConnect_RequestDataOnSimObjectType");
                 var getNextDispatch = GetDelegate<SimConnectGetNextDispatchDelegate>(handle, "SimConnect_GetNextDispatch");
                 var subscribeToSystemEvent = GetDelegate<SimConnectSubscribeToSystemEventDelegate>(handle, "SimConnect_SubscribeToSystemEvent");
+                var requestSystemState = TryGetDelegate<SimConnectSubscribeToSystemEventDelegate>(handle, "SimConnect_RequestSystemState");
                 var callCommBusEvent = TryGetDelegate<SimConnectCallCommBusEventDelegate>(handle, "SimConnect_CallCommBusEvent");
                 var subscribeToCommBusEvent = TryGetDelegate<SimConnectSubscribeToCommBusEventDelegate>(handle, "SimConnect_SubscribeToCommBusEvent");
                 DataSourceDebugLog.Info(LogSource,
                     $"Loaded SimConnect API | path={dllPath} commBusCall={callCommBusEvent is not null} commBusSubscribe={subscribeToCommBusEvent is not null}");
                 return new NativeSimConnectApi(handle, open, close, addToDef, requestOnObject, requestByType, getNextDispatch, subscribeToSystemEvent,
-                    callCommBusEvent, subscribeToCommBusEvent);
+                    requestSystemState, callCommBusEvent, subscribeToCommBusEvent);
             }
             catch (Exception ex)
             {
@@ -1192,6 +1217,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         EventFrame = 7,
         SimobjectData = 8,
         SimobjectDataByType = 9,
+        SystemState = 15,
         CommBus = 43
     }
 

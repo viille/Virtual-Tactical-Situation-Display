@@ -16,6 +16,7 @@ struct Aircraft {
     std::map<int, std::pair<double, double>> modern; // index -> quantity, capacity in gallons
     bool acceptsWrites = true;
     bool readable = true;
+    bool sumsLegacyTanks = false;
     int refusedLVarWrites = 0;
 } aircraft;
 
@@ -54,9 +55,9 @@ rapidjson::Document Send(const std::string& body) {
     return document;
 }
 
-rapidjson::Document Apply(const std::string& id, double kg, const char* method = "modern", double validSeconds = 35) {
+rapidjson::Document Apply(const std::string& id, double kg, const char* method = "modern", double validSeconds = 35, const std::string& extra = "") {
     return Send("\"action\":\"APPLY_FUEL_DELTA\",\"protocolVersion\":2,\"operationId\":\"" + id + "\",\"deltaKg\":" + std::to_string(kg) +
-        ",\"durationMs\":1000,\"expiresAtUnixMs\":" + std::to_string(UnixMilliseconds() + validSeconds * 1000) + ",\"writeMethod\":\"" + method + "\"");
+        ",\"durationMs\":1000,\"expiresAtUnixMs\":" + std::to_string(UnixMilliseconds() + validSeconds * 1000) + ",\"writeMethod\":\"" + method + "\"" + extra);
 }
 
 rapidjson::Document Query(const std::string& id) {
@@ -88,7 +89,7 @@ void Load(const std::map<int, std::pair<double, double>>& modern, bool flag = tr
     g_readFailures = 0;
     g_probe = {};
     g_native = {};
-    g_aliasLayout.clear();
+    g_airbusLayout.clear();
     module_init();
 }
 
@@ -246,6 +247,38 @@ void TestAircraftChangeStopsTheFlow() {
     Check(StateOf(Query("a")) == "Stopped" && Near(ModernTotal(), before), "another aircraft is not written");
 }
 
+void TestTankPriorities() {
+    // A centre tank and two wing tanks, as in flight_model.cfg: the wings are filled first and emptied last.
+    const std::string order = ",\"tankPriorities\":{\"tank-1\":1,\"tank-2\":2,\"tank-3\":2}";
+    Load({ { 1, { 50, 500 } }, { 2, { 90, 100 } }, { 3, { 90, 100 } } });
+    Apply("a", 15 * kGallon, "modern", 35, order);
+    Run(1.1);
+    Check(Near(aircraft.modern[1].first, 50) && Near(aircraft.modern[2].first, 97.5), "the tanks with the highest priority are filled first");
+    Apply("b", 15 * kGallon, "modern", 35, order);
+    Run(1.1);
+    Check(Near(aircraft.modern[1].first, 60) && Near(aircraft.modern[2].first, 100) && Near(aircraft.modern[3].first, 100), "then the next ones");
+    Apply("c", -70 * kGallon, "modern", 35, order);
+    Run(1.1);
+    Check(Near(aircraft.modern[1].first, 0) && Near(aircraft.modern[2].first, 95), "the tanks with the lowest priority are emptied first");
+    Load({ { 1, { 50, 100 } }, { 2, { 0, 50 } } });
+    Apply("d", 50 * kGallon, "modern", 35, ",\"tankPriorities\":{\"tank-1\":1}");
+    Run(1.1);
+    Check(Near(aircraft.modern[1].first, 75) && Near(aircraft.modern[2].first, 25), "an incomplete order is ignored");
+
+    Load({}, false);
+    aircraft.values["FUEL TOTAL QUANTITY"] = 60;
+    aircraft.values["FUEL TOTAL CAPACITY"] = 300;
+    for (const char* name : { "CENTER", "LEFT MAIN", "RIGHT MAIN" }) {
+        aircraft.values[std::string("FUEL TANK ") + name + " QUANTITY"] = 20;
+        aircraft.values[std::string("FUEL TANK ") + name + " CAPACITY"] = 100;
+    }
+    Capabilities();
+    aircraft.sumsLegacyTanks = true;
+    Apply("e", 40 * kGallon, "legacy");
+    Run(1.1);
+    Check(Near(aircraft.values["FUEL TANK CENTER QUANTITY"], 20) && Near(aircraft.values["FUEL TANK LEFT MAIN QUANTITY"], 40), "named wing tanks are filled before the centre tank");
+}
+
 void TestAirbusController() {
     std::map<int, std::pair<double, double>> tanks;
     static constexpr const char* names5[] = { "CENTER", "LEFT MAIN", "RIGHT MAIN", "LEFT AUX", "RIGHT AUX" };
@@ -259,43 +292,61 @@ void TestAirbusController() {
     }
     auto& started = aircraft.values["L:A32NX_REFUEL_STARTED_BY_USR"] = 0;
     auto& rate = aircraft.values["L:A32NX_EFB_REFUEL_RATE_SETTING"] = 1;
-    const auto reach = [&](double share) {
+    // What A32NX_Refuel.update does at the instant rate: set the tanks, and end when they already are at the targets.
+    double burnGallons = 0;
+    int steps = 0;
+    const auto aircraftUpdate = [&] {
+        if (started == 0) { for (auto& tank : aircraft.modern) tank.second.first -= burnGallons; return; }
+        if (rate != 2) return;
+        bool done = true;
         for (int i = 0; i < 5; ++i) {
-            auto& quantity = aircraft.modern[i + 1].first;
-            quantity += (aircraft.values[std::string("L:A32NX_FUEL_") + desired[i] + "_DESIRED"] - quantity) * share;
+            const double target = aircraft.values[std::string("L:A32NX_FUEL_") + desired[i] + "_DESIRED"];
+            done = done && static_cast<int>(aircraft.modern[i + 1].first) == static_cast<int>(target);
+            aircraft.modern[i + 1].first = aircraft.values[std::string("FUEL TANK ") + names5[i] + " QUANTITY"] = target;
         }
+        if (done) started = 0;
+        else ++steps;
     };
+    const auto fly = [&](double seconds) { for (double t = 0; t < seconds; t += 1.0 / 30) { module_post_sim_systems_update(1.0f / 30); aircraftUpdate(); } };
 
     const auto capabilities = Capabilities();
-    Check(MethodCount(capabilities) == 1 && FirstMethod(capabilities) == "a32nx-native", "the aircraft controller is the only method");
-    Check(StateOf(Apply("a", 50, "a32nx-native")) == "Running" && rate == 2, "the aircraft controller is started");
-    reach(0.98);
-    Run(0.2);
-    Check(StateOf(Query("a")) == "Running", "a target that is almost reached is not the end");
-    Check(FirstMethod(Fuel()) == "a32nx-native", "a lagging named variable does not change the method");
-    reach(1);
-    Run(0.3);
-    Check(StateOf(Query("a")) == "Running" && started == 1 && rate == 2, "the controller stays on until the aircraft has taken the new quantities");
+    Check(MethodCount(capabilities) == 1 && FirstMethod(capabilities) == "a32nx-native", "the aircraft's own refueling is the only method");
+    const double before = ModernTotal();
+    Apply("a", 200, "a32nx-native");
+    fly(0.55);
+    const double half = (ModernTotal() - before) * kGallon;
+    Check(half > 60 && half < 120 && rate == 2, "about half of the fuel has flowed after half of the time");
+    Check(Near(aircraft.modern[1].first, 100) && Near(aircraft.modern[2].first, 100) && aircraft.modern[4].first > 110, "the outer tanks are filled first");
+    fly(0.6);
+    Check(StateOf(Query("a")) == "Running" && rate == 2, "the refueling stays on until the engine control has seen the new quantities");
+    fly(0.6);
+    Check(StateOf(Query("a")) == "Completed" && Near((ModernTotal() - before) * kGallon, 200) && steps >= 4, "the whole portion arrives in several steps");
+    Check(rate == 1 && started == 0, "the crew's rate returns");
+
+    burnGallons = 0.005;
+    Apply("burn", -100, "a32nx-native");
+    fly(2);
+    Check(StateOf(Query("burn")) == "Completed" && Near(Query("burn")["operation"]["writtenKg"].GetDouble(), -100), "burned fuel does not disturb the transfer");
+    burnGallons = 0;
+
+    Apply("restore", 50, "a32nx-native");
+    fly(1.45);
     aircraft.refusedLVarWrites = 2;
-    Run(0.5);
-    Check(StateOf(Query("a")) == "Completed" && rate == 2, "the operation completes although the rate could not be restored");
-    Run(1.2);
+    fly(0.4);
+    Check(StateOf(Query("restore")) == "Completed" && rate == 2, "the operation completes although the rate could not be restored");
+    fly(1.2);
     Check(rate == 1 && started == 0, "the crew's rate is restored with the next attempt");
 
-    Apply("burn", 50, "a32nx-native");
-    reach(0.9);
-    Run(1.5);
-    Check(StateOf(Query("burn")) == "Completed" && rate == 1, "a controller that has stopped moving fuel is finished");
-
     Apply("b", 50, "a32nx-native");
-    Run(16);
-    Check(StateOf(Query("b")) == "Stopped" && rate == 1, "a controller that does nothing is ended in time");
+    Run(7);
+    Check(StateOf(Query("b")) == "Stopped" && rate == 1, "a refueling that does nothing is ended in time");
     const auto state = Fuel();
-    Check(MethodCount(state) == 3 && FirstMethod(state) == "aliases", "and the confirmed methods are offered first");
-    for (int i = 0; i < 5; ++i) aircraft.values[std::string("FUEL TANK ") + names5[i] + " QUANTITY"] = aircraft.modern[i + 1].first;
+    Check(MethodCount(state) == 2 && FirstMethod(state) == "modern", "and the confirmed method is offered first");
     Check(FirstMethod(Capabilities()) == "a32nx-native", "until the aircraft is checked again");
 
     Apply("c", 50, "a32nx-native");
+    Run(0.4);
+    Check(rate == 2, "the refueling has started");
     module_deinit();
     Check(rate == 1 && started == 0, "unloading the bridge restores the crew's rate");
 }
@@ -313,6 +364,12 @@ FsVarError fsVarsAVarGet(FsAVarId id, FsUnitId, FsVarParamArray params, double* 
     const auto& name = names[static_cast<size_t>(id)];
     if (params.size == 0) {
         const auto found = aircraft.values.find(name);
+        if (aircraft.sumsLegacyTanks && name == "FUEL TOTAL QUANTITY") {
+            *value = 0;
+            for (const auto& item : aircraft.values)
+                if (item.first.rfind("FUEL TANK ", 0) == 0 && item.first.find(" QUANTITY") != std::string::npos) *value += item.second;
+            return FS_VAR_ERROR_NONE;
+        }
         *value = found == aircraft.values.end() ? 0 : found->second;
         return FS_VAR_ERROR_NONE;
     }
@@ -349,6 +406,7 @@ int main() {
     TestWrongFuelSystemFlag();
     TestUnwritableAircraft();
     TestAircraftChangeStopsTheFlow();
+    TestTankPriorities();
     TestAirbusController();
     TestLateRequestsAndResults();
     TestShortReadFailures();

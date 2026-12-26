@@ -21,7 +21,8 @@ public sealed record AarBridgeRequest(
     [property: JsonPropertyName("writeMethod")] string? WriteMethod = null,
     [property: JsonPropertyName("operationId")] string? OperationId = null,
     [property: JsonPropertyName("durationMs")] int? DurationMs = null,
-    [property: JsonPropertyName("expiresAtUnixMs")] long? ExpiresAtUnixMs = null);
+    [property: JsonPropertyName("expiresAtUnixMs")] long? ExpiresAtUnixMs = null,
+    [property: JsonPropertyName("tankPriorities")] IReadOnlyDictionary<string, int>? TankPriorities = null);
 
 public sealed record AarBridgeResponse
 {

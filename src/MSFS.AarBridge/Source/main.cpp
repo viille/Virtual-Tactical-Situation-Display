@@ -42,23 +42,24 @@ constexpr double kMaximumOperationLifetimeSeconds = 40;
 constexpr int kMaximumReadFailures = 5;
 constexpr double kWriteProbeRetrySeconds = 10;
 
-constexpr double kNativeRefuelTimeoutSeconds = 15;
-constexpr double kNativeRefuelSettledSeconds = 1;
+// Coarser than the normal flow: while the aircraft's own refueling runs, its engines burn no fuel.
+constexpr double kNativeStepSeconds = 0.25;
+constexpr double kNativeMinimumStepKg = 2;
+constexpr double kNativeStepTimeoutSeconds = 5;
 constexpr double kNativeRefuelHoldSeconds = 0.5;
 constexpr double kNativeRestoreRetrySeconds = 1;
 constexpr int kNativeRestoreAttempts = 10;
 constexpr double kNativeInstantRate = 2;
 
 enum class FuelSystem { Unknown, Legacy, Modern };
-enum class TankVariable { Own, Alias };
 
 struct Tank {
     std::string id;
     int index = 0; // 0 for the named tanks of a legacy fuel system.
     FsAVarId quantityVar = 0;
-    FsAVarId aliasVar = 0;
     double quantityGallons = 0;
     double capacityGallons = 0;
+    int priority = 0; // As in flight_model.cfg: a higher value is filled first and emptied last.
 };
 
 using TankLayout = std::vector<std::pair<std::string, double>>;
@@ -68,15 +69,16 @@ struct FuelState {
     double kgPerGallon = 0;
     double totalKg = 0;
     double capacityKg = 0;
-    bool hasAliases = false;
+    bool isAirbus = false; // The five tanks of the A32NX family.
     std::vector<Tank> tanks;
 };
+
+using TankPriorities = std::vector<std::pair<std::string, int>>;
 
 // What writing the current values back has shown for one tank layout.
 struct WriteProbe {
     TankLayout layout;
-    bool own = false;
-    bool alias = false;
+    bool writable = false;
     SteadyClock::time_point at{};
     std::string reason;
     std::vector<std::string> lines;
@@ -89,13 +91,15 @@ struct Operation {
     std::string state = "Running";
     std::string reason;
     TankLayout layout;
+    TankPriorities priorities;
+    std::vector<double> nativeTargets; // Gallons that the aircraft was asked for and has not reached yet.
+    double nativeStepKg = 0;
     double requestedKg = 0;
     double writtenKg = 0;
-    double startKg = 0;
     double flowSeconds = 0;
     double elapsedSeconds = 0;
     double sinceStepSeconds = 0;
-    double settledSeconds = 0;
+    double waitedSeconds = 0;
     double lifetimeSeconds = 0;
     int readFailures = 0;
     SteadyClock::time_point startedAt{};
@@ -109,6 +113,7 @@ struct NativeRefuel {
     double crewRate = 0;
     FsLVarId started = FS_VAR_INVALID_ID;
     FsLVarId rate = FS_VAR_INVALID_ID;
+    std::array<FsLVarId, 5> targets{};
     int restoreAttempts = 0;
     double sinceRestoreSeconds = 0;
     bool hadNoEffect = false;
@@ -118,6 +123,7 @@ struct NamedTank {
     const char* id;
     const char* quantityName;
     const char* capacityName;
+    int priority = 2; // Used when the order of the aircraft is not known: the wings are filled before the fuselage.
     FsAVarId quantityVar = 0;
     FsAVarId capacityVar = 0;
 };
@@ -140,17 +146,17 @@ FuelSystem g_fuelSystem = FuelSystem::Unknown;
 int g_readFailures = 0;
 std::string g_readDiagnostic = "fuel state has not been checked";
 WriteProbe g_probe;
-TankLayout g_aliasLayout; // The tanks that the named variables were found to match.
+TankLayout g_airbusLayout; // The tanks that were found to match the named variables.
 NativeRefuel g_native;
 std::deque<Operation> g_operations;
 bool g_operationRunning = false; // The running operation is always the last one.
 
 NamedTank g_namedTanks[] = {
-    { "center", "FUEL TANK CENTER QUANTITY", "FUEL TANK CENTER CAPACITY" },
-    { "center2", "FUEL TANK CENTER2 QUANTITY", "FUEL TANK CENTER2 CAPACITY" },
-    { "center3", "FUEL TANK CENTER3 QUANTITY", "FUEL TANK CENTER3 CAPACITY" },
-    { "external1", "FUEL TANK EXTERNAL1 QUANTITY", "FUEL TANK EXTERNAL1 CAPACITY" },
-    { "external2", "FUEL TANK EXTERNAL2 QUANTITY", "FUEL TANK EXTERNAL2 CAPACITY" },
+    { "center", "FUEL TANK CENTER QUANTITY", "FUEL TANK CENTER CAPACITY", 1 },
+    { "center2", "FUEL TANK CENTER2 QUANTITY", "FUEL TANK CENTER2 CAPACITY", 1 },
+    { "center3", "FUEL TANK CENTER3 QUANTITY", "FUEL TANK CENTER3 CAPACITY", 1 },
+    { "external1", "FUEL TANK EXTERNAL1 QUANTITY", "FUEL TANK EXTERNAL1 CAPACITY", 1 },
+    { "external2", "FUEL TANK EXTERNAL2 QUANTITY", "FUEL TANK EXTERNAL2 CAPACITY", 1 },
     { "left-aux", "FUEL TANK LEFT AUX QUANTITY", "FUEL TANK LEFT AUX CAPACITY" },
     { "left-main", "FUEL TANK LEFT MAIN QUANTITY", "FUEL TANK LEFT MAIN CAPACITY" },
     { "left-tip", "FUEL TANK LEFT TIP QUANTITY", "FUEL TANK LEFT TIP CAPACITY" },
@@ -161,6 +167,7 @@ NamedTank g_namedTanks[] = {
 
 // The A330 and A32NX families have these five tanks in this order.
 constexpr std::array<const char*, 5> kAirbusTankIds{ "center", "left-main", "right-main", "left-aux", "right-aux" };
+constexpr std::array<int, 5> kAirbusPriorities{ 1, 2, 2, 3, 3 };
 constexpr std::array<const char*, 5> kAirbusTargetVars{ "A32NX_FUEL_CENTER_DESIRED", "A32NX_FUEL_LEFT_MAIN_DESIRED",
     "A32NX_FUEL_RIGHT_MAIN_DESIRED", "A32NX_FUEL_LEFT_AUX_DESIRED", "A32NX_FUEL_RIGHT_AUX_DESIRED" };
 
@@ -219,26 +226,23 @@ bool ReadVar(FsAVarId id, FsUnitId unit, int index, double& value, const char* n
 
 enum class WriteResult { Confirmed, NotConfirmed, Refused };
 
-WriteResult WriteTank(const Tank& tank, TankVariable variable, double gallons, double& readBack, std::string& diagnostic) {
-    const bool alias = variable == TankVariable::Alias;
-    const auto id = alias ? tank.aliasVar : tank.quantityVar;
-    if (id == 0 || g_gallonsUnit < 0) {
+WriteResult WriteTank(const Tank& tank, double gallons, double& readBack, std::string& diagnostic) {
+    if (tank.quantityVar == 0 || g_gallonsUnit < 0) {
         diagnostic = "the tank variable is unavailable: " + tank.id;
         return WriteResult::Refused;
     }
     FsVarError error = FS_VAR_ERROR_NONE;
     {
-        ParamArray params(alias ? 0 : tank.index);
-        error = fsVarsAVarSet(id, g_gallonsUnit, params.value, gallons, FS_OBJECT_ID_USER_AIRCRAFT);
+        ParamArray params(tank.index);
+        error = fsVarsAVarSet(tank.quantityVar, g_gallonsUnit, params.value, gallons, FS_OBJECT_ID_USER_AIRCRAFT);
     }
     if (error != FS_VAR_ERROR_NONE) {
-        diagnostic = Format("write refused: tank=%s alias=%d error=%u", tank.id.c_str(), alias ? 1 : 0, static_cast<unsigned int>(error));
+        diagnostic = Format("write refused: tank=%s error=%u", tank.id.c_str(), static_cast<unsigned int>(error));
         return WriteResult::Refused;
     }
-    // Always read the tank itself, so that an alias that changes something else is noticed.
     if (!ReadVar(tank.quantityVar, g_gallonsUnit, tank.index, readBack, tank.id.c_str(), diagnostic)) return WriteResult::NotConfirmed;
     if (std::abs(readBack - gallons) <= 0.01) return WriteResult::Confirmed;
-    diagnostic = Format("read-back differed: tank=%s alias=%d writtenGal=%.4f readBackGal=%.4f", tank.id.c_str(), alias ? 1 : 0, gallons, readBack);
+    diagnostic = Format("read-back differed: tank=%s writtenGal=%.4f readBackGal=%.4f", tank.id.c_str(), gallons, readBack);
     return WriteResult::NotConfirmed;
 }
 
@@ -289,7 +293,7 @@ bool ReadLegacyTanks(FuelState& state, std::string& diagnostic) {
             if (firstIssue.empty()) firstIssue = issue;
             continue;
         }
-        if (capacity > kEpsilon && !AddTank(state, { named.id, 0, named.quantityVar, 0, quantity, capacity }, diagnostic)) return false;
+        if (capacity > kEpsilon && !AddTank(state, { named.id, 0, named.quantityVar, quantity, capacity, named.priority }, diagnostic)) return false;
     }
     // A tank that was not found would otherwise be missing from the transferred amount.
     const double foundGallons = state.totalKg / state.kgPerGallon;
@@ -320,7 +324,7 @@ bool ScanModernTanks(FuelState& state, bool singleTanksOnly, std::string& diagno
         misses = 0;
         // A tank that exists but cannot be read must not be left out silently.
         if (!ReadVar(g_tankQuantity, g_gallonsUnit, index, quantity, "FUELSYSTEM TANK QUANTITY", diagnostic) ||
-            !AddTank(state, { "tank-" + std::to_string(index), index, g_tankQuantity, 0, quantity, capacity }, diagnostic)) return false;
+            !AddTank(state, { "tank-" + std::to_string(index), index, g_tankQuantity, quantity, capacity, 0 }, diagnostic)) return false;
     }
     if (state.tanks.empty()) diagnostic = firstIssue.empty() ? "no tank has a positive usable capacity" : firstIssue;
     return !state.tanks.empty();
@@ -354,14 +358,13 @@ const NamedTank* FindNamedTank(const char* id) {
     return nullptr;
 }
 
-// The A330 family accepts writes only through the named tank variables, although it has a modern fuel system.
-void AttachAirbusAliases(FuelState& state) {
+// The A32NX family has a modern fuel system, but its own refueling works on the named tank variables. Both must show the same tanks.
+void RecognizeAirbus(FuelState& state) {
     if (state.system != FuelSystem::Modern || state.tanks.size() != kAirbusTankIds.size()) return;
     // Once matched they stay so: during a transfer the two values may differ for a frame.
     const auto layout = LayoutOf(state);
-    const bool matchedBefore = SameLayout(g_aliasLayout, layout);
-    std::array<FsAVarId, kAirbusTankIds.size()> aliases{};
-    for (size_t i = 0; i < aliases.size(); ++i) {
+    const bool matchedBefore = SameLayout(g_airbusLayout, layout);
+    for (size_t i = 0; i < kAirbusTankIds.size(); ++i) {
         const auto* named = FindNamedTank(kAirbusTankIds[i]);
         double quantity = 0;
         double capacity = 0;
@@ -370,11 +373,10 @@ void AttachAirbusAliases(FuelState& state) {
             !ReadVar(named->capacityVar, g_gallonsUnit, 0, capacity, named->capacityName, diagnostic) ||
             std::abs(capacity - state.tanks[i].capacityGallons) > 0.1 ||
             (!matchedBefore && std::abs(quantity - state.tanks[i].quantityGallons) > 0.1)) return;
-        aliases[i] = named->quantityVar;
     }
-    for (size_t i = 0; i < aliases.size(); ++i) state.tanks[i].aliasVar = aliases[i];
-    state.hasAliases = true;
-    g_aliasLayout = layout;
+    for (size_t i = 0; i < kAirbusPriorities.size(); ++i) state.tanks[i].priority = kAirbusPriorities[i];
+    state.isAirbus = true;
+    g_airbusLayout = layout;
 }
 
 bool ReadFuelSystem(FuelSystem system, FuelState& state, std::string& diagnostic) {
@@ -388,7 +390,7 @@ bool ReadFuelSystem(FuelSystem system, FuelState& state, std::string& diagnostic
     }
     state.kgPerGallon = poundsPerGallon * kPoundsToKg;
     if (system == FuelSystem::Legacy ? !ReadLegacyTanks(state, diagnostic) : !ReadModernTanks(state, diagnostic)) return false;
-    AttachAirbusAliases(state);
+    RecognizeAirbus(state);
     return true;
 }
 
@@ -423,28 +425,21 @@ bool ReadFuelState(FuelState& state) {
     return true;
 }
 
-bool ProbeTanks(const FuelState& state, TankVariable variable) {
-    bool confirmed = true;
-    for (const auto& tank : state.tanks) {
-        double readBack = tank.quantityGallons;
-        std::string diagnostic;
-        const bool tankConfirmed = WriteTank(tank, variable, tank.quantityGallons, readBack, diagnostic) == WriteResult::Confirmed;
-        confirmed = confirmed && tankConfirmed;
-        g_probe.lines.push_back(Format("tank=%s alias=%d beforeGal=%.4f readBackGal=%.4f writable=%s detail=%s", tank.id.c_str(),
-            variable == TankVariable::Alias ? 1 : 0, tank.quantityGallons, readBack, tankConfirmed ? "true" : "false", diagnostic.empty() ? "none" : diagnostic.c_str()));
-        if (!tankConfirmed && g_probe.reason.empty()) g_probe.reason = diagnostic;
-    }
-    return confirmed;
-}
-
-/// Writes every tank's current value back to learn which variables the aircraft accepts.
+/// Writes every tank's current value back to learn whether the aircraft accepts them.
 void ProbeWrites(const FuelState& state) {
     g_probe = {};
     g_probe.layout = LayoutOf(state);
     g_probe.at = SteadyClock::now();
-    if (state.hasAliases) g_probe.alias = ProbeTanks(state, TankVariable::Alias);
-    g_probe.own = ProbeTanks(state, TankVariable::Own);
-    if (g_probe.own || g_probe.alias) g_probe.reason.clear();
+    g_probe.writable = true;
+    for (const auto& tank : state.tanks) {
+        double readBack = tank.quantityGallons;
+        std::string diagnostic;
+        const bool confirmed = WriteTank(tank, tank.quantityGallons, readBack, diagnostic) == WriteResult::Confirmed;
+        g_probe.writable = g_probe.writable && confirmed;
+        g_probe.lines.push_back(Format("tank=%s beforeGal=%.4f readBackGal=%.4f writable=%s detail=%s", tank.id.c_str(), tank.quantityGallons, readBack,
+            confirmed ? "true" : "false", diagnostic.empty() ? "none" : diagnostic.c_str()));
+        if (!confirmed && g_probe.reason.empty()) g_probe.reason = diagnostic;
+    }
 }
 
 void EnsureProbed(const FuelState& state) {
@@ -452,13 +447,13 @@ void EnsureProbed(const FuelState& state) {
     const bool newLayout = !SameLayout(g_probe.layout, LayoutOf(state));
     if (newLayout) g_native.hadNoEffect = false;
     // A probe that failed may only mean that the aircraft was still loading.
-    if (newLayout || (!g_probe.own && !g_probe.alias && SecondsSince(g_probe.at) >= kWriteProbeRetrySeconds)) ProbeWrites(state);
+    if (newLayout || (!g_probe.writable && SecondsSince(g_probe.at) >= kWriteProbeRetrySeconds)) ProbeWrites(state);
 }
 
 // ---- A32NX family
 
 bool HasAirbusRefuelController(const FuelState& state) {
-    if (!state.hasAliases || fsVarsGetLVarId("A32NX_REFUEL_STARTED_BY_USR") == FS_VAR_INVALID_ID ||
+    if (!state.isAirbus || fsVarsGetLVarId("A32NX_REFUEL_STARTED_BY_USR") == FS_VAR_INVALID_ID ||
         fsVarsGetLVarId("A32NX_EFB_REFUEL_RATE_SETTING") == FS_VAR_INVALID_ID) return false;
     return std::all_of(kAirbusTargetVars.begin(), kAirbusTargetVars.end(), [](const char* name) { return fsVarsGetLVarId(name) != FS_VAR_INVALID_ID; });
 }
@@ -474,7 +469,8 @@ bool EndNativeRefuel() {
     return stopped && restored;
 }
 
-bool StartNativeRefuel(const std::vector<double>& targetGallons, std::string& error) {
+/// Takes over the refueling of the aircraft. The first targets start it.
+bool BorrowNativeRefuel(std::string& error) {
     // The stored rate of an unfinished refueling is the crew's own; reading it now would store the instant rate instead.
     if (!EndNativeRefuel()) {
         error = "could not end the previous A32NX refueling";
@@ -482,35 +478,24 @@ bool StartNativeRefuel(const std::vector<double>& targetGallons, std::string& er
     }
     g_native.started = fsVarsGetLVarId("A32NX_REFUEL_STARTED_BY_USR");
     g_native.rate = fsVarsGetLVarId("A32NX_EFB_REFUEL_RATE_SETTING");
-    std::array<FsLVarId, kAirbusTargetVars.size()> targets{};
-    std::array<double, kAirbusTargetVars.size()> previous{};
+    for (size_t i = 0; i < kAirbusTargetVars.size(); ++i) g_native.targets[i] = fsVarsGetLVarId(kAirbusTargetVars[i]);
     double crewRate = 0;
-    if (g_boolUnit < 0 || g_numberUnit < 0 || targetGallons.size() != targets.size() ||
-        fsVarsLVarGet(g_native.rate, g_numberUnit, &crewRate) != FS_VAR_ERROR_NONE || !std::isfinite(crewRate)) {
+    if (g_boolUnit < 0 || g_numberUnit < 0 || fsVarsLVarGet(g_native.rate, g_numberUnit, &crewRate) != FS_VAR_ERROR_NONE || !std::isfinite(crewRate)) {
         error = "could not read the A32NX refuel settings";
         return false;
     }
-    for (size_t i = 0; i < targets.size(); ++i) {
-        targets[i] = fsVarsGetLVarId(kAirbusTargetVars[i]);
-        if (fsVarsLVarGet(targets[i], g_numberUnit, &previous[i]) != FS_VAR_ERROR_NONE || !std::isfinite(previous[i])) {
-            error = "could not read the A32NX fuel targets";
-            return false;
-        }
-    }
-    bool accepted = true;
-    for (size_t i = 0; accepted && i < targets.size(); ++i) accepted = fsVarsLVarSet(targets[i], g_numberUnit, targetGallons[i]) == FS_VAR_ERROR_NONE;
-    if (accepted) {
-        g_native.borrowed = true;
-        g_native.crewRate = crewRate;
-        g_native.restoreAttempts = 0;
-        accepted = fsVarsLVarSet(g_native.rate, g_numberUnit, kNativeInstantRate) == FS_VAR_ERROR_NONE &&
-            fsVarsLVarSet(g_native.started, g_boolUnit, 1) == FS_VAR_ERROR_NONE;
-    }
-    if (accepted) return true;
-    EndNativeRefuel();
-    for (size_t i = 0; i < targets.size(); ++i) fsVarsLVarSet(targets[i], g_numberUnit, previous[i]);
-    error = "the A32NX refuel controller did not accept the fuel targets";
-    return false;
+    g_native.borrowed = true;
+    g_native.crewRate = crewRate;
+    g_native.restoreAttempts = 0;
+    return true;
+}
+
+/// The aircraft ends its refueling whenever the targets are reached, so every step starts it again.
+bool SetNativeTargets(const std::vector<double>& gallons) {
+    bool accepted = gallons.size() == g_native.targets.size();
+    for (size_t i = 0; accepted && i < gallons.size(); ++i) accepted = fsVarsLVarSet(g_native.targets[i], g_numberUnit, gallons[i]) == FS_VAR_ERROR_NONE;
+    return accepted && fsVarsLVarSet(g_native.rate, g_numberUnit, kNativeInstantRate) == FS_VAR_ERROR_NONE &&
+        fsVarsLVarSet(g_native.started, g_boolUnit, 1) == FS_VAR_ERROR_NONE;
 }
 
 // ---- Operations
@@ -526,26 +511,51 @@ std::vector<std::string> WriteMethods(const FuelState& state, std::string& reaso
     // The A32NX family reverts direct writes at once, so its own controller is the only choice. Its variables can also be left
     // over from an earlier flight with such an aircraft; then the controller does nothing and the other methods come first.
     if (native && !g_native.hadNoEffect) return { "a32nx-native" };
-    if (g_probe.alias) methods.emplace_back("aliases");
-    if (g_probe.own) methods.emplace_back(state.system == FuelSystem::Legacy ? "legacy" : "modern");
+    if (g_probe.writable) methods.emplace_back(state.system == FuelSystem::Legacy ? "legacy" : "modern");
     if (native) methods.emplace_back("a32nx-native");
     if (methods.empty()) reason = g_probe.reason.empty() ? "the aircraft did not accept the fuel write probe" : g_probe.reason;
     return methods;
 }
 
-/// Shares the fuel by free space when filling and by content when emptying. Returns false at the full or empty boundary.
+/// Uses the order that VTSD read from flight_model.cfg, but only when it names every tank.
+void ApplyPriorities(FuelState& state, const TankPriorities& priorities) {
+    std::vector<int> found;
+    for (const auto& tank : state.tanks)
+        for (const auto& item : priorities)
+            if (item.first == tank.id) {
+                found.push_back(item.second);
+                break;
+            }
+    if (found.size() != state.tanks.size()) return;
+    for (size_t i = 0; i < found.size(); ++i) state.tanks[i].priority = found[i];
+}
+
+/// Fills the tanks with the highest priority first and empties those with the lowest first. Tanks with the same priority share
+/// the fuel by free space or content. Returns false at the full or empty boundary.
 bool DistributeFuel(const FuelState& state, double deltaKg, std::vector<double>& targetGallons) {
-    std::vector<double> room;
-    double totalRoom = 0;
-    for (const auto& tank : state.tanks) {
-        room.push_back(std::max(0.0, deltaKg > 0 ? tank.capacityGallons - tank.quantityGallons : tank.quantityGallons));
-        totalRoom += room.back();
-    }
-    const double share = totalRoom > kEpsilon ? std::min(1.0, std::abs(deltaKg) / state.kgPerGallon / totalRoom) : 0;
     targetGallons.clear();
-    for (size_t i = 0; i < room.size(); ++i)
-        targetGallons.push_back(state.tanks[i].quantityGallons + (deltaKg > 0 ? 1 : -1) * room[i] * share);
-    return share > 0;
+    std::vector<int> order;
+    for (const auto& tank : state.tanks) {
+        targetGallons.push_back(tank.quantityGallons);
+        order.push_back(tank.priority);
+    }
+    std::sort(order.begin(), order.end());
+    order.erase(std::unique(order.begin(), order.end()), order.end());
+    if (deltaKg > 0) std::reverse(order.begin(), order.end());
+    const auto roomOf = [deltaKg](const Tank& tank) { return std::max(0.0, deltaKg > 0 ? tank.capacityGallons - tank.quantityGallons : tank.quantityGallons); };
+    double left = std::abs(deltaKg) / state.kgPerGallon;
+    bool changed = false;
+    for (const int priority : order) {
+        double room = 0;
+        for (const auto& tank : state.tanks) if (tank.priority == priority) room += roomOf(tank);
+        if (room <= kEpsilon || left <= 0) continue;
+        const double share = std::min(1.0, left / room);
+        for (size_t i = 0; i < state.tanks.size(); ++i)
+            if (state.tanks[i].priority == priority) targetGallons[i] += (deltaKg > 0 ? 1 : -1) * roomOf(state.tanks[i]) * share;
+        left -= room * share;
+        changed = true;
+    }
+    return changed;
 }
 
 Operation* FindOperation(const std::string& id) {
@@ -571,7 +581,8 @@ void ExpireOperation() {
 }
 
 /// Returns the operation, or nullptr with the reason when nothing was started.
-const Operation* StartOperation(const std::string& id, double requestedKg, const std::string& method, double flowSeconds, double lifetimeSeconds, std::string& error) {
+const Operation* StartOperation(const std::string& id, double requestedKg, const std::string& method, double flowSeconds, double lifetimeSeconds,
+    const TankPriorities& priorities, std::string& error) {
     if (id.empty() || id.size() > 64 || !std::isfinite(requestedKg) || std::abs(requestedKg) < kEpsilon || !std::isfinite(flowSeconds)) {
         error = "An operation needs an ID, a finite non-zero amount and a duration.";
         return nullptr;
@@ -596,6 +607,7 @@ const Operation* StartOperation(const std::string& id, double requestedKg, const
         error = g_readDiagnostic;
         return nullptr;
     }
+    ApplyPriorities(state, priorities);
     EnsureProbed(state);
     const auto methods = WriteMethods(state, error);
     if (methods.empty()) return nullptr;
@@ -608,14 +620,14 @@ const Operation* StartOperation(const std::string& id, double requestedKg, const
         error = "Fuel capacity or empty boundary reached.";
         return nullptr;
     }
-    if (method == "a32nx-native" && !StartNativeRefuel(targets, error)) return nullptr;
+    if (method == "a32nx-native" && !BorrowNativeRefuel(error)) return nullptr;
 
     Operation operation;
     operation.id = id;
     operation.method = method;
     operation.layout = LayoutOf(state);
     operation.requestedKg = requestedKg;
-    operation.startKg = state.totalKg;
+    operation.priorities = priorities;
     operation.flowSeconds = std::max(0.0, std::min(flowSeconds, kMaximumFlowSeconds));
     operation.lifetimeSeconds = std::min(lifetimeSeconds, kMaximumOperationLifetimeSeconds);
     operation.startedAt = SteadyClock::now();
@@ -626,33 +638,45 @@ const Operation* StartOperation(const std::string& id, double requestedKg, const
     return &g_operations.back();
 }
 
+/// Moves the targets of the aircraft's own refueling in steps. Each step waits until the aircraft has reached the previous one.
 void AdvanceNative(Operation& operation, const FuelState& state, double seconds) {
-    const double writtenKg = state.totalKg - operation.startKg;
-    const double direction = operation.requestedKg > 0 ? 1 : -1;
-    // Burned fuel can keep the total below the target for good, so the end is also recognised by the fuel no longer moving.
-    const bool moving = (writtenKg - operation.writtenKg) * direction > 0.01;
-    operation.settledSeconds = moving ? 0 : operation.settledSeconds + seconds;
-    operation.writtenKg = writtenKg;
-    const double reachedKg = writtenKg * direction;
-    const double requestedKg = std::abs(operation.requestedKg);
-    const bool hadEffect = reachedKg >= requestedKg * 0.5;
-    // The engine control must see the new quantities before the refueling ends, or it puts the previous ones back.
-    if ((std::abs(reachedKg - requestedKg) <= std::max(0.25, requestedKg * 0.002) && operation.settledSeconds >= kNativeRefuelHoldSeconds) ||
-        (hadEffect && operation.settledSeconds >= kNativeRefuelSettledSeconds)) {
+    operation.waitedSeconds += seconds;
+    if (!operation.nativeTargets.empty()) {
+        double missingKg = 0;
+        for (size_t i = 0; i < state.tanks.size(); ++i) missingKg += std::abs(operation.nativeTargets[i] - state.tanks[i].quantityGallons) * state.kgPerGallon;
+        // The aircraft sets all tanks at once. What is missing after that was burned by the engines.
+        if (missingKg > std::abs(operation.nativeStepKg) * 0.5) {
+            if (operation.waitedSeconds < kNativeStepTimeoutSeconds) return;
+            g_native.hadNoEffect = operation.writtenKg == 0;
+            EndOperation(operation, "Stopped", "the A32NX refueling did not reach its target in time");
+            return;
+        }
+        operation.writtenKg += operation.nativeStepKg;
+        operation.nativeTargets.clear();
         g_native.hadNoEffect = false;
-        EndOperation(operation, "Completed");
     }
-    else if (operation.elapsedSeconds >= kNativeRefuelTimeoutSeconds) {
-        g_native.hadNoEffect = reachedKg < requestedKg * 0.05;
-        EndOperation(operation, "Stopped", "the A32NX refuel controller did not reach the target in time");
+    const bool lastStep = operation.elapsedSeconds >= operation.flowSeconds;
+    const double dueKg = operation.requestedKg * (lastStep ? 1.0 : operation.elapsedSeconds / operation.flowSeconds) - operation.writtenKg;
+    std::vector<double> targets;
+    const bool due = dueKg * operation.requestedKg > 0 && std::abs(dueKg) / state.kgPerGallon > kEpsilon;
+    if (due && DistributeFuel(state, dueKg, targets)) {
+        if (!lastStep && (operation.waitedSeconds < kNativeStepSeconds || std::abs(dueKg) < kNativeMinimumStepKg)) return;
+        operation.nativeStepKg = 0;
+        for (size_t i = 0; i < targets.size(); ++i) operation.nativeStepKg += (targets[i] - state.tanks[i].quantityGallons) * state.kgPerGallon;
+        operation.nativeTargets = targets;
+        operation.waitedSeconds = 0;
+        if (!SetNativeTargets(targets)) EndOperation(operation, "Failed", "the A32NX refueling did not accept the fuel targets");
+        return;
     }
+    // The engine control must see the new quantities before the refueling ends, or it puts the previous ones back.
+    if ((due || lastStep) && operation.waitedSeconds >= kNativeRefuelHoldSeconds)
+        EndOperation(operation, "Completed", due ? "fuel capacity or empty boundary reached" : "");
 }
 
 void AdvanceFlow(Operation& operation, const FuelState& state) {
     const bool lastStep = operation.elapsedSeconds >= operation.flowSeconds;
     const double dueKg = operation.requestedKg * (lastStep ? 1.0 : operation.elapsedSeconds / operation.flowSeconds) - operation.writtenKg;
     if (dueKg * operation.requestedKg > 0 && std::abs(dueKg) / state.kgPerGallon > kEpsilon) {
-        const auto variable = operation.method == "aliases" ? TankVariable::Alias : TankVariable::Own;
         std::vector<double> targets;
         if (!DistributeFuel(state, dueKg, targets)) {
             EndOperation(operation, "Completed", "fuel capacity or empty boundary reached");
@@ -664,7 +688,7 @@ void AdvanceFlow(Operation& operation, const FuelState& state) {
             if (targets[i] == before) continue;
             double readBack = before;
             std::string diagnostic;
-            const auto result = WriteTank(state.tanks[i], variable, targets[i], readBack, diagnostic);
+            const auto result = WriteTank(state.tanks[i], targets[i], readBack, diagnostic);
             if (result == WriteResult::Refused) {
                 EndOperation(operation, "Failed", diagnostic);
                 return;
@@ -697,10 +721,10 @@ void AdvanceFuel(double seconds) {
         return;
     }
     operation->readFailures = 0;
+    ApplyPriorities(state, operation->priorities);
     if (!SameLayout(operation->layout, LayoutOf(state))) EndOperation(*operation, "Stopped", "the aircraft or its tanks changed");
     else if (IsFuelUnlimited()) EndOperation(*operation, "Stopped", "unlimited fuel was switched on");
     else if (operation->method == "a32nx-native") AdvanceNative(*operation, state, stepSeconds);
-    else if (operation->method == "aliases" && !state.hasAliases) EndOperation(*operation, "Stopped", "the named tank variables no longer match the tanks");
     else AdvanceFlow(*operation, state);
 }
 
@@ -782,7 +806,7 @@ std::string HandleRequest(const rapidjson::Document& request, const std::string&
         if (!g_operationRunning) {
             g_fuelSystem = FuelSystem::Unknown;
             g_readFailures = 0;
-            g_aliasLayout.clear();
+            g_airbusLayout.clear();
             g_native.hadNoEffect = false;
         }
         if (ReadFuelState(state)) {
@@ -808,8 +832,13 @@ std::string HandleRequest(const rapidjson::Document& request, const std::string&
     }
     if (action == "APPLY_FUEL_DELTA") {
         std::string error;
+        TankPriorities priorities;
+        const auto member = request.FindMember("tankPriorities");
+        if (member != request.MemberEnd() && member->value.IsObject())
+            for (const auto& item : member->value.GetObject())
+                if (item.value.IsInt()) priorities.emplace_back(std::string(item.name.GetString(), item.name.GetStringLength()), item.value.GetInt());
         const auto* operation = StartOperation(ReadString(request, "operationId"), ReadNumber(request, "deltaKg"), ReadString(request, "writeMethod"),
-            ReadNumber(request, "durationMs") / 1000, (ReadNumber(request, "expiresAtUnixMs") - UnixMilliseconds()) / 1000, error);
+            ReadNumber(request, "durationMs") / 1000, (ReadNumber(request, "expiresAtUnixMs") - UnixMilliseconds()) / 1000, priorities, error);
         if (operation != nullptr) AddOperation(response, *operation);
         return error;
     }

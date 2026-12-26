@@ -22,6 +22,18 @@ public sealed class MsfsAarFlowTests
     }
 
     [Fact]
+    public async Task TankOrderOfTheAircraftIsSentWithThePortion()
+    {
+        var bridge = new FlowBridge();
+        var adapter = new MsfsAarFuelAdapter(bridge, tankPriorities: fuel => fuel.Tanks.ToDictionary(tank => tank.TankId, _ => 3));
+        await adapter.ConnectAsync(CancellationToken.None);
+
+        await adapter.ApplyFuelDeltaKgAsync(20, CancellationToken.None);
+
+        Assert.Equal(new Dictionary<string, int> { ["tank-1"] = 3 }, Assert.Single(bridge.Requests, request => request.Action == "APPLY_FUEL_DELTA").TankPriorities);
+    }
+
+    [Fact]
     public async Task LostStartAnswerRepeatsTheSameOperationAndWritesOnce()
     {
         var bridge = new FlowBridge { LostAnswers = { ["APPLY_FUEL_DELTA"] = 1 } };
@@ -50,13 +62,13 @@ public sealed class MsfsAarFlowTests
     [Fact]
     public async Task OtherWriteMethodIsTriedOnlyWhenTheBridgeRejectedTheFirst()
     {
-        var bridge = new FlowBridge { RejectsMethod = "aliases" };
+        var bridge = new FlowBridge { WriteMethods = ["a32nx-native", "modern"], RejectsMethod = "a32nx-native" };
         var adapter = await ConnectAsync(bridge);
 
         var result = await adapter.ApplyFuelDeltaKgAsync(20, CancellationToken.None);
 
         Assert.Equal((AarFuelApplyStatus.Success, 120d), (result.Status, bridge.FuelKg));
-        Assert.Equal(["aliases", "modern"], bridge.Requests.Where(request => request.Action == "APPLY_FUEL_DELTA").Select(request => request.WriteMethod!));
+        Assert.Equal(["a32nx-native", "modern"], bridge.Requests.Where(request => request.Action == "APPLY_FUEL_DELTA").Select(request => request.WriteMethod!));
     }
 
     [Fact]
@@ -128,6 +140,7 @@ public sealed class MsfsAarFlowTests
     {
         private readonly Dictionary<string, double> _operations = [];
         public bool IsConnected { get; private set; } = true;
+        public string[] WriteMethods { get; init; } = ["modern"];
         public string? RejectsMethod { get; init; }
         public string? ReadOnlyReason { get; set; }
         public bool ForgetsOperations { get; init; }
@@ -170,7 +183,7 @@ public sealed class MsfsAarFlowTests
                 Status = "Success",
                 Operation = operation,
                 Capabilities = ["fuel.read", "fuel.write"],
-                Diagnostics = new AarBridgeDiagnostics { WriteMethods = ReadOnlyReason is null ? ["aliases", "modern"] : [], FuelReadOnlyReason = ReadOnlyReason },
+                Diagnostics = new AarBridgeDiagnostics { WriteMethods = ReadOnlyReason is null ? WriteMethods : [], FuelReadOnlyReason = ReadOnlyReason },
                 FuelState = new AarBridgeFuelState
                 {
                     SampledAtUtc = DateTimeOffset.UtcNow,

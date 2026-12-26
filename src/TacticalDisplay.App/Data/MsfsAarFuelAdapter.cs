@@ -4,7 +4,8 @@ using TacticalDisplay.App.Services;
 
 namespace TacticalDisplay.App.Data;
 
-public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvider? timeProvider = null) : IAarFuelAdapter
+public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvider? timeProvider = null,
+    Func<AarBridgeFuelState, IReadOnlyDictionary<string, int>?>? tankPriorities = null) : IAarFuelAdapter
 {
     private const string LogSource = "MSFS-AAR";
     private const int ProtocolVersion = 2;
@@ -186,6 +187,7 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
                 }
                 preferredMethod = _preferredWriteMethod;
             }
+            var priorities = tankPriorities?.Invoke(before);
             var configuredMethods = _writeMethods;
             IReadOnlyList<string> methods = preferredMethod is null ? configuredMethods :
                 new[] { preferredMethod }.Concat(configuredMethods.Where(method => method != preferredMethod)).ToArray();
@@ -217,7 +219,7 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
                 try
                 {
                     // From here on fuel may have moved. Cancelling must not lose the result, so only the bridge timeout ends these requests.
-                    (requestError, resultUnclear) = await RunFlowAsync(deltaKg, method, baselineTimestamp).ConfigureAwait(false);
+                    (requestError, resultUnclear) = await RunFlowAsync(deltaKg, method, baselineTimestamp, priorities).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -338,7 +340,8 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
     /// Lets the bridge write the fuel over time and waits until it has finished. A repeated request with the same ID never
     /// writes twice, so a lost answer can simply be asked for again. The result is unclear when the bridge did not report the end.
     /// </summary>
-    private async Task<(string? Error, bool Unclear)> RunFlowAsync(double deltaKg, string method, long startedAt)
+    private async Task<(string? Error, bool Unclear)> RunFlowAsync(double deltaKg, string method, long startedAt,
+        IReadOnlyDictionary<string, int>? priorities)
     {
         var flowTime = FlowTime(_lastFlowStartedAt is { } previous ? _clock.GetElapsedTime(previous, startedAt) : null);
         _lastFlowStartedAt = startedAt;
@@ -353,7 +356,7 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
                 response = accepted
                     ? await SendAsync("GET_OPERATION", CancellationToken.None, operationId: operationId).ConfigureAwait(false)
                     : await SendAsync("APPLY_FUEL_DELTA", CancellationToken.None, deltaKg, allowFailedResponse: true, writeMethod: method,
-                        operationId: operationId, durationMs: (int)flowTime.TotalMilliseconds, expiresAtUnixMs: expiresAt).ConfigureAwait(false);
+                        operationId: operationId, durationMs: (int)flowTime.TotalMilliseconds, expiresAtUnixMs: expiresAt, priorities: priorities).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && transport.IsConnected && _clock.GetElapsedTime(startedAt) < ResultTimeout)
             {
@@ -390,10 +393,10 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
     }
 
     private async Task<AarBridgeResponse> SendAsync(string action, CancellationToken cancellationToken, double? deltaKg = null,
-        bool allowFailedResponse = false, string? writeMethod = null, string? operationId = null, int? durationMs = null, long? expiresAtUnixMs = null)
+        bool allowFailedResponse = false, string? writeMethod = null, string? operationId = null, int? durationMs = null, long? expiresAtUnixMs = null, IReadOnlyDictionary<string, int>? priorities = null)
     {
         if (!transport.IsConnected) throw new IOException("Microsoft Flight Simulator is not connected.");
-        var request = new AarBridgeRequest(Guid.NewGuid().ToString("N"), action, ProtocolVersion, deltaKg, writeMethod, operationId, durationMs, expiresAtUnixMs);
+        var request = new AarBridgeRequest(Guid.NewGuid().ToString("N"), action, ProtocolVersion, deltaKg, writeMethod, operationId, durationMs, expiresAtUnixMs, priorities);
         var timer = Stopwatch.StartNew();
         DataSourceDebugLog.Debug(LogSource, $"Request | action={action} requestId={request.RequestId}{(deltaKg.HasValue ? $" requestedKg={deltaKg.Value:0.00}" : string.Empty)}");
         AarBridgeResponse response;
