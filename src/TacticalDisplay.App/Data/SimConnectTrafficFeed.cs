@@ -385,6 +385,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         // The ID that the program which drew the aircraft gave to it. It may be the callsign.
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "ATC ID", string.Empty, (uint)SimConnectDataType.String32, 0, 17);
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "ATC MODEL", string.Empty, (uint)SimConnectDataType.String32, 0, 18);
+        // The scan also returns the user's own aircraft, with an object ID that varies.
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "IS USER SIM", "bool", (uint)SimConnectDataType.Float64, 0, 19);
     }
 
     private bool DrainDispatch(NativeSimConnectApi api, IntPtr simHandle)
@@ -587,10 +589,10 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                     GroundTrackDeg: GeoMath.NormalizeDegrees(trafficRaw.GroundTrackDeg), AircraftType: AircraftTypeMatcher.Normalize(trafficRaw.AtcModel), SimulatorId: simulatorId);
                 _lastTrafficSampleAt = now;
                 _hasReceivedTrafficThisSession = true;
-                if (_ownshipMirrors.Observe(recv.dwObjectID, _latestOwnship, contact))
+                if (_ownshipMirrors.Observe(recv.dwObjectID, _latestOwnship, contact, isUserAircraft: trafficRaw.IsUserSim != 0))
                 {
                     if (_latestTraffic.Remove(recv.dwObjectID))
-                        DataSourceDebugLog.Debug(LogSource, $"Suppressing likely ownship mirror | objectId={recv.dwObjectID}");
+                        DataSourceDebugLog.Debug(LogSource, $"Suppressing ownship in traffic | objectId={recv.dwObjectID} isUserSim={trafficRaw.IsUserSim != 0}");
                     _contactGenerations.Remove(recv.dwObjectID);
                     _lastTrafficIdentitySamples.Remove(recv.dwObjectID);
                     return;
@@ -1188,6 +1190,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         public string AtcId;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
         public string AtcModel;
+        public double IsUserSim;
     }
 
     private enum SimConnectRecvId : uint
