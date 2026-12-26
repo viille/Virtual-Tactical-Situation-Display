@@ -37,7 +37,13 @@ public sealed class TacticalLinkTankerModeTests
         var sequence = 0;
         void Receive(string kind, string availability) => link.HandleMessage(JsonSerializer.Serialize(new
         {
-            protocolVersion = 1, type = "MODULE_EVENT", module = "aar", moduleProtocolVersion = 1, transportSequence = ++sequence, kind, payload = new { availability }
+            protocolVersion = 1,
+            type = "MODULE_EVENT",
+            module = "aar",
+            moduleProtocolVersion = 1,
+            transportSequence = ++sequence,
+            kind,
+            payload = new { availability }
         }));
         Receive("TANKER_MODE_JOINED", "Unavailable");
         Assert.True(aar is { IsTankerJoined: true, IsTankerAvailable: false });
