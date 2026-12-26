@@ -519,6 +519,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             if (!CanSwitchAirRefueling) return;
             Settings.AirRefueling = value;
+            Raise(nameof(HasMsfsAarBridgeNotice));
             OnFunctionSwitched();
         }
     }
@@ -985,7 +986,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             Raise(nameof(HasMsfsAarBridgeNotice));
         }
     }
-    public bool HasMsfsAarBridgeNotice => MsfsAarBridgeNoticeText.Length > 0;
+    public bool HasMsfsAarBridgeNotice => Settings.AirRefueling && MsfsAarBridgeNoticeText.Length > 0;
     public string MsfsAarBridgeStatusText { get => _msfsAarBridgeStatusText; private set => SetField(ref _msfsAarBridgeStatusText, value); }
     public bool IsTacticalLinkConnected => _tacticalLink.ConnectionState == TacticalLinkConnectionState.Connected;
 
