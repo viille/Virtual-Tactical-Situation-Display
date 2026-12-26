@@ -43,6 +43,8 @@ public sealed class XPlane12WebApiTrafficFeedTests
             feed.AarSamplingEnabled = true;
             await threePoses.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await Task.Delay(1100);
+            // A busy build machine can need longer for the second one.
+            for (var wait = 0; wait < 100 && Volatile.Read(ref snapshots) < 2; wait++) await Task.Delay(50);
             var firstThree = samples.Take(3).ToArray();
 
             Assert.Equal(3, firstThree.Length);

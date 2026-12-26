@@ -18,6 +18,10 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
     private OwnshipState? _previousOwnship;
     private bool _disposed;
 
+    /// <summary>Repairs the picture if an event was lost.</summary>
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(5);
+    private long? _refreshedAt;
+
     public AarClient(TacticalLinkClient transport, CancellationToken applicationToken)
     {
         _transport = transport;
@@ -345,8 +349,19 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
 
     private void OnTransportStateChanged(object? sender, EventArgs args)
     {
-        if (_transport.ConnectionState == TacticalLinkConnectionState.Connected)
-            _ = RefreshStateSafelyAsync();
+        // This event also comes with every message and once a second. An answer must not lead to the next question.
+        var now = Environment.TickCount64;
+        lock (_stateLock)
+        {
+            if (_transport.ConnectionState != TacticalLinkConnectionState.Connected)
+            {
+                _refreshedAt = null;
+                return;
+            }
+            if (_refreshedAt is { } last && now - last < RefreshInterval.TotalMilliseconds) return;
+            _refreshedAt = now;
+        }
+        _ = RefreshStateSafelyAsync();
     }
 
     private async Task RefreshStateSafelyAsync()
