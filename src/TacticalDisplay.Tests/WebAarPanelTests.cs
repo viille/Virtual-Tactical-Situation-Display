@@ -132,8 +132,8 @@ public sealed class WebAarPanelTests : IDisposable
         var panel = WebAarPanel.Create(aar);
         // 21 NM ahead to the north. The magnetic variation is 12 degrees and the wind needs 10 degrees of drift correction.
         Assert.True(panel.ShowTacan);
-        Assert.Equal("348M", panel.TacanBearing);
-        Assert.Equal("21 NM", panel.TacanDistance);
+        Assert.Equal("BRG 348M", panel.TacanBearing);
+        Assert.Equal("0210", panel.TacanMiles);
         Assert.Equal(350, panel.TacanNeedle!.Value, 1);
         Assert.Equal("HDG 358M", panel.JoinTitle);
         Assert.Matches(@"^JOIN IN (11:5|12:0)\d\n", panel.JoinDetail); // 20 NM to gain with 100 kt

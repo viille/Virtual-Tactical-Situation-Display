@@ -16,7 +16,8 @@ public sealed partial class AarViewModel
     /// <summary>The channel this aircraft would use. It is for the radio: the simulator's own TACAN does not receive it.</summary>
     public string TacanChannel { get; private set; } = string.Empty;
     public string TacanBearing { get; private set; } = string.Empty;
-    public string TacanDistance { get; private set; } = string.Empty;
+    /// <summary>Four digits for the drums of the indicator, the last one is tenths.</summary>
+    public string TacanMiles { get; private set; } = string.Empty;
     /// <summary>The nose of the aircraft on the compass card.</summary>
     public double TacanCardDeg { get; private set; }
     /// <summary>The tanker from the nose, clockwise. Null without a signal.</summary>
@@ -58,16 +59,16 @@ public sealed partial class AarViewModel
         var tanker = FindTelemetry(tankerId);
         if (tanker is null || AarRendezvous.Calculate(AarMover.From(own), AarMover.From(tanker), now) is not { } way)
         {
-            TacanBearing = "---";
-            TacanDistance = "--- NM";
+            TacanBearing = "BRG ---";
+            TacanMiles = string.Empty;
             JoinTitle = "NO POSITION";
             JoinDetail = "The tanker is out of range or not sending";
             JoinAltitude = string.Empty;
             return;
         }
 
-        TacanBearing = FormatDirection(way.BearingToTankerDeg, own);
-        TacanDistance = AarPanelText.FormatDistance(way.DistanceNm);
+        TacanBearing = "BRG " + FormatDirection(way.BearingToTankerDeg, own);
+        TacanMiles = Math.Min(9999, Math.Round(way.DistanceNm * 10)).ToString("0000", CultureInfo.InvariantCulture);
         TacanNeedleDeg = GeoMath.NormalizeDegrees(way.BearingToTankerDeg - own.HeadingDeg);
         if (way is { MeetLatitudeDeg: { } latitude, MeetLongitudeDeg: { } longitude }) JoinPoint = new(latitude, longitude);
         // The wind moves the track away from the nose. On the right track, the difference is exact.

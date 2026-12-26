@@ -164,7 +164,7 @@ public sealed partial class AarViewModel
         nameof(CanChangeOperationMode), nameof(ShowPanelStep), nameof(OperationModeButtonText), nameof(IsDryOperation), nameof(PartnerTitle), nameof(PartnerDetail),
         nameof(GiveLeftText), nameof(SignalTitle), nameof(SignalDetail), nameof(CallText), nameof(SignalLight), nameof(IsSignalFlashing), nameof(FuelMovedText), nameof(FuelMovedLabel),
         nameof(FuelRateText), nameof(FuelThirdText), nameof(FuelThirdLabel), nameof(FuelProgress), nameof(PanelStepText),
-        nameof(ShowTacan), nameof(TacanChannel), nameof(TacanBearing), nameof(TacanDistance), nameof(TacanCardDeg), nameof(TacanNeedleDeg), nameof(JoinTitle), nameof(JoinDetail),
+        nameof(ShowTacan), nameof(TacanChannel), nameof(TacanBearing), nameof(TacanMiles), nameof(TacanCardDeg), nameof(TacanNeedleDeg), nameof(JoinTitle), nameof(JoinDetail),
         nameof(JoinAltitude), nameof(IsJoinAltitudeWrong), nameof(JoinPoint), nameof(ArrivalText)
     ];
 }

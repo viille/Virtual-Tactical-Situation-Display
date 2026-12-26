@@ -52,7 +52,7 @@ public sealed record WebAarPanel
     public bool ShowTacan { get; init; }
     public string TacanChannel { get; init; } = "";
     public string TacanBearing { get; init; } = "";
-    public string TacanDistance { get; init; } = "";
+    public string TacanMiles { get; init; } = "";
     public double TacanCard { get; init; }
     public double? TacanNeedle { get; init; }
     public string JoinTitle { get; init; } = "";
@@ -113,7 +113,7 @@ public sealed record WebAarPanel
         ShowTacan = aar.ShowTacan,
         TacanChannel = aar.TacanChannel,
         TacanBearing = aar.TacanBearing,
-        TacanDistance = aar.TacanDistance,
+        TacanMiles = aar.TacanMiles,
         TacanCard = aar.TacanCardDeg,
         TacanNeedle = aar.TacanNeedleDeg,
         JoinTitle = aar.JoinTitle,

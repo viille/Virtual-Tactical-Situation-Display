@@ -306,16 +306,14 @@
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,8" Visibility="{Binding ShowTacan, Converter={StaticResource Visible}}">
-                        <StackPanel DockPanel.Dock="Left" Width="96" Margin="0,0,8,0" ToolTip="Bearing and distance to the tanker over TacticalLink. The channel is for the radio; the TACAN of your aircraft does not receive it.">
-                            <TextBlock HorizontalAlignment="Center" Style="{StaticResource Caption}"><Run Text="TACAN" /> <Run Text="{Binding TacanChannel, Mode=OneWay}" /></TextBlock>
-                            <local:TacanDial Width="92" Height="92" Margin="0,2" CardDeg="{Binding TacanCardDeg, Mode=OneWay}" NeedleDeg="{Binding TacanNeedleDeg, Mode=OneWay}" />
-                            <TextBlock Text="{Binding TacanBearing}" HorizontalAlignment="Center" FontWeight="Bold" />
-                        </StackPanel>
+                        <local:TacanDial DockPanel.Dock="Left" Width="140" Height="168" Margin="0,0,8,0" CardDeg="{Binding TacanCardDeg, Mode=OneWay}" NeedleDeg="{Binding TacanNeedleDeg, Mode=OneWay}"
+                                         Miles="{Binding TacanMiles, Mode=OneWay}" Channel="{Binding TacanChannel, Mode=OneWay}"
+                                         ToolTip="Bearing and distance to the tanker over TacticalLink. The channel is for the radio; the TACAN of your aircraft does not receive it." />
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{Binding TacanDistance}" FontSize="19" FontWeight="Bold" />
+                            <TextBlock Text="{Binding TacanBearing}" FontWeight="Bold" />
                             <TextBlock Text="{Binding JoinTitle}" FontSize="16" FontWeight="Bold" Foreground="#83F2D0" TextWrapping="Wrap" Margin="0,4,0,0" />
                             <TextBlock Text="{Binding JoinDetail}" Style="{StaticResource Caption}" />
-                            <TextBlock Text="{Binding JoinAltitude}" FontWeight="Bold" Margin="0,4,0,0" ToolTip="Join 1000 FT below the tanker">
+                            <TextBlock Text="{Binding JoinAltitude}" FontWeight="Bold" TextWrapping="Wrap" Margin="0,4,0,0" ToolTip="Join 1000 FT below the tanker">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Style.Triggers>
