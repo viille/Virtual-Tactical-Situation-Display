@@ -142,6 +142,8 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
                 _operationRevisions[operationId] = revision;
                 PruneOperationRevisions();
             }
+            if (message.Kind is "TANKER_MODE_JOINED" or "TANKER_MODE_LEFT" or "TANKER_AVAILABILITY_UPDATED" && StringValue(message.Payload, "availability", out var reported))
+                _transport.SetLocalOperationalState("tankerAvailability", reported!);
             _state = Reduce(_state, message);
             updated = _state;
         }

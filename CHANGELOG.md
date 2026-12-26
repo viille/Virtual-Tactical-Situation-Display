@@ -17,6 +17,9 @@ All changes since 0.16.2, the previous final version. The release candidate sect
 - Cloud: send usage events only with consent, follow the owner's offline setting, and keep syncing when one collection fails.
 - Releases: run the tests, and check the bridge package, release notes, and changelog before publishing.
 
+## 0.16.4-rc.8 - 2026-12-26
+- AAR: notice joining and leaving tanker mode. The server answered `JOIN_AS_TANKER` but never sent the new operational state to the tanker itself, so `AarClient.IsTankerJoined` stayed false. The app now takes it from the answer (`TacticalLinkClient.SetLocalOperationalState`), which also works with the present server, and the server sends `CAPABILITY_UPDATED`.
+
 ## 0.16.4-rc.7 - 2026-12-25
 - Draw open center sectors (`_CTR`, `_FSS`) as a thicker blue outline with a narrow, dim inner band on the scope and tablet. The fill tinted the whole map inside a large sector such as `EFIN_CTR`.
 - Draw open approach areas with a thin outline and a wide band that fades inwards (`AtcSector.IsApproach`), including towers with radar service such as `EFRO_R_TWR`. The areas come from the latest release of the SimAware TRACON Project and are cached for a week. Without them, approach is shown only at its airport.

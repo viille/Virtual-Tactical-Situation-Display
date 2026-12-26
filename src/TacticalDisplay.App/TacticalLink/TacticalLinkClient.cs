@@ -708,6 +708,9 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>An older server answers the command, but does not send the new state.</summary>
+    internal void SetLocalOperationalState(string name, string value) => _localOperationalStates = new(_localOperationalStates) { [name] = value };
+
     private void UpdateLocalCapabilities(JsonElement root)
     {
         if (root.TryGetProperty("capabilities", out var capabilities) && capabilities.ValueKind == JsonValueKind.Array)
