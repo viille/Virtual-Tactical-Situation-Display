@@ -1,11 +1,10 @@
+using System.Windows.Media.Imaging;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Text.Json;
 using Microsoft.Win32;
 using System.Windows;
-using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using TacticalDisplay.App.Commands;
@@ -21,7 +20,7 @@ using KneepadPage = TacticalDisplay.Core.Models.KneepadPage;
 
 namespace TacticalDisplay.App.ViewModels;
 
-public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
+public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 {
     private static readonly TimeSpan CommandRefreshThreshold = TimeSpan.FromMilliseconds(1500);
     private static readonly TimeSpan CommandRefreshThrottle = TimeSpan.FromSeconds(1);
@@ -33,6 +32,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private readonly TacticalLinkClient _tacticalLink;
     private readonly AarClient _aarClient;
     private readonly CallsignSharingClient _callsignSharing;
+    private readonly PushNumberClient _pushNumbers;
     private readonly AarFuelTransferCoordinator _aarFuelTransferCoordinator;
     private AarViewModel? _aarViewModel;
     public AarViewModel Aar => _aarViewModel!;
@@ -77,6 +77,29 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private static readonly TimeSpan MsfsConnectionPatience = TimeSpan.FromSeconds(90);
     private string _connectionText = "Waiting for simulator";
     private string _connectionGuidance = string.Empty;
+    private readonly AdizMonitor _adizMonitor = new();
+    private readonly AreaMonitor _areaMonitor = new();
+    private readonly AlertSoundPolicy _alertSoundPolicy = new();
+    private readonly AlertSoundPlayer _alertSoundPlayer = new();
+    private readonly AlertSoundQueue _alertSoundQueue = new();
+    private readonly AarSoundTracker _aarSoundTracker = new();
+    private bool _aarPanelOpen;
+    private bool _wasAarPanelShown;
+    private bool _wasTankerJoined;
+    private bool _wasRefueling;
+    private (string Unit, string Track) _savedAarOptions;
+    private bool _atcListOpenWithAar;
+    private readonly PdfBriefing _pdfBriefing = new(WindowsPdf.OpenAsync);
+    private (string Path, int Number)? _pdfRequest;
+    private string? _pdfShownPath;
+    private CancellationTokenSource? _pdfCancellation;
+    private bool _hasAdizClearance;
+    private string _alertText = string.Empty;
+    private bool _isAlertUrgent;
+    private bool _canClearAdiz;
+    private bool _showsAck;
+    private bool _needsAck;
+    private long _adizClearanceChangedAt;
     private bool _msfsRunning;
     private DateTimeOffset _msfsCheckedAt = DateTimeOffset.MinValue;
     private string _simConnectText = "N/A";
@@ -130,6 +153,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             Raise(nameof(DataSourceDebugLoggingEnabled));
         };
         Settings.AarFuelUnit = string.Equals(Settings.AarFuelUnit, "LB", StringComparison.OrdinalIgnoreCase) ? "LB" : "KG";
+        _savedAarOptions = (Settings.AarFuelUnit, Settings.AarTrack);
         Settings.Msfs2024CommunityFolder = _msfsPackagePathResolver.ResolveCommunity2024(Settings.Msfs2024CommunityFolder) ?? Settings.Msfs2024CommunityFolder;
         RefreshMsfsAarBridgeStatus();
         _classification = _configStore.LoadClassification();
@@ -143,15 +167,32 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _tacticalLink = new TacticalLinkClient(CloudBootstrapper.Provider.GetRequiredService<VtsdCloudClient>());
         _aarClient = new AarClient(_tacticalLink, _runCts.Token);
         _callsignSharing = new CallsignSharingClient(_tacticalLink, _runCts.Token);
+        _pushNumbers = new PushNumberClient(_tacticalLink, _runCts.Token);
         _tacticalLink.StateChanged += OnTacticalLinkStateChanged;
         _feed = TrafficFeedFactory.Create(Settings, () => _tacticalLink.NearbyPeers, _callsignSharing);
         _aarFuelTransferCoordinator = new AarFuelTransferCoordinator(_aarClient, () => _feed as IAarFuelAdapter,
             () => _aarViewModel?.ProtectedReserveKg ?? 0, _runCts.Token);
         _aarViewModel = new AarViewModel(_aarClient, _aarFuelTransferCoordinator, _tacticalLink, Settings,
-            () => _feed as IAarFuelAdapter, () => TacticalLinkPeers, () => _tacticalLink.LocalCapabilities.Contains("aar.tanker"),
+            () => _feed as IAarFuelAdapter, () => TacticalLinkPeers, () => _repository.Ownship, () => _tacticalLink.LocalCapabilities.Contains("aar.tanker"),
             () => _tacticalLink.LocalCapabilities.Contains("aar.receiver"), () => IsTacticalLinkConnected,
             UpdateAarSampling, _runCts.Token);
         _aarViewModel.PropertyChanged += OnAarViewModelPropertyChanged;
+        Buttons = new ScopeButtons(Settings, id => id switch
+        {
+            "DCLR" => Settings.Declutter,
+            "INT" => InterceptModeActive,
+            "KNEE" => ShowKneepad,
+            "TAC" => ShowTacticalLinkMenu,
+            _ => false
+        }, SaveSettings);
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(Settings) or nameof(InterceptModeActive) or nameof(ShowKneepad) or nameof(ShowTacticalLinkMenu)) Buttons.Refresh();
+        };
+        Bingo = new BingoViewModel(Settings, () => _repository.Ownship, () => (_feed as IOwnFuelSource)?.ReadOwnFuel(), _aarViewModel,
+            _atcService.GetCatalogAsync, SaveSettings, _runCts.Token);
+        Flights = CreateFlightLog();
+        _aarClient.EventReceived += OnAarEventReceived;
         _feed.ConnectionChanged += OnConnectionChanged;
         _feed.SnapshotReceived += OnSnapshotReceived;
         if (_feed is IAarPoseSource initialPoseSource) initialPoseSource.AarPoseSampled += OnAarPoseSampled;
@@ -176,6 +217,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         SwitchMapCommand = CreateUiCommand(nameof(SwitchMapCommand), SwitchMap);
         ToggleAirspaceCommand = CreateUiCommand(nameof(ToggleAirspaceCommand), ToggleAirspace);
         ToggleControlledAirspaceCommand = CreateUiCommand(nameof(ToggleControlledAirspaceCommand), ToggleControlledAirspace);
+        AcknowledgeAlertCommand = CreateUiCommand(nameof(AcknowledgeAlertCommand), AcknowledgeAlert);
+        TestAlertSoundCommand = CreateUiCommand(nameof(TestAlertSoundCommand), TestAlertSound);
+        ToggleAdizClearanceCommand = CreateUiCommand(nameof(ToggleAdizClearanceCommand), ToggleAdizClearance);
+        ToggleAarPanelCommand = CreateUiCommand(nameof(ToggleAarPanelCommand), () => SetAarPanelOpen(!ShowAarPanel));
         ToggleAtcSectorsCommand = CreateUiCommand(nameof(ToggleAtcSectorsCommand), ToggleAtcSectors);
         ToggleLabelsCommand = CreateUiCommand(nameof(ToggleLabelsCommand), ToggleLabels);
         ToggleTrailsCommand = CreateUiCommand(nameof(ToggleTrailsCommand), ToggleTrails);
@@ -184,7 +229,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         ApplyBullseyeCommand = CreateUiCommand(nameof(ApplyBullseyeCommand), ApplyBullseye);
         ClearBullseyeCommand = CreateUiCommand(nameof(ClearBullseyeCommand), ClearBullseye);
         CancelBullseyeCommand = CreateUiCommand(nameof(CancelBullseyeCommand), CancelBullseye);
-        SaveSettingsCommand = CreateUiCommand(nameof(SaveSettingsCommand), () => SaveSettings());
         ApplyDataSourceCommand = CreateUiCommand(nameof(ApplyDataSourceCommand), ApplyDataSource);
         ToggleSettingsCommand = CreateUiCommand(nameof(ToggleSettingsCommand), ToggleSettingsPanel);
         ToggleTacticalLinkMenuCommand = CreateUiCommand(nameof(ToggleTacticalLinkMenuCommand), ToggleTacticalLinkMenu);
@@ -203,6 +247,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         DeleteKneepadPageCommand = CreateUiCommand(nameof(DeleteKneepadPageCommand), DeleteKneepadPage);
         SetKneepadMissionPageCommand = CreateUiCommand(nameof(SetKneepadMissionPageCommand), SetKneepadMissionPage);
         SetKneepadImagePageCommand = CreateUiCommand(nameof(SetKneepadImagePageCommand), SetKneepadImagePage);
+        SetKneepadPdfPageCommand = CreateUiCommand(nameof(SetKneepadPdfPageCommand), SetKneepadPdfPage);
+        ImportKneepadPdfCommand = CreateUiCommand(nameof(ImportKneepadPdfCommand), ImportKneepadPdf);
+        PreviousPdfPageCommand = CreateUiCommand(nameof(PreviousPdfPageCommand), () => TurnPdfPage(-1));
+        NextPdfPageCommand = CreateUiCommand(nameof(NextPdfPageCommand), () => TurnPdfPage(1));
         SetKneepadUrlPageCommand = CreateUiCommand(nameof(SetKneepadUrlPageCommand), SetKneepadUrlPage);
         ImportKneepadImageCommand = CreateUiCommand(nameof(ImportKneepadImageCommand), ImportKneepadImage);
         ClearKneepadImageCommand = CreateUiCommand(nameof(ClearKneepadImageCommand), ClearKneepadImage);
@@ -216,6 +264,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 NotifyHotkeyBindingsChanged)));
         AirspaceRegionOptions = new ObservableCollection<AirspaceRegionOptionViewModel>(
             CreateAirspaceRegionOptions());
+        HotkeyBindingViewModel.FindConflicts(HotkeyRows);
 
         // At a lower priority, frames come unevenly and a turn looks jerky.
         _renderTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = SteadyFrameInterval };
@@ -252,6 +301,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public TacticalDisplaySettings Settings { get; }
     public bool SuppressModalDialogs { get; set; }
     public event EventHandler? HotkeyBindingsChanged;
+    /// <summary>Opens the settings window or brings it to the front.</summary>
+    public event EventHandler? SettingsRequested;
 
     public TacticalPicture? Picture
     {
@@ -284,6 +335,61 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public bool HasConnectionGuidance => ConnectionGuidanceText.Length > 0;
     public bool IsDemo => !DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode);
     public string DemoBannerText => ConnectionGuidance.DemoBanner;
+
+    public BingoViewModel Bingo { get; }
+    public ScopeButtons Buttons { get; }
+
+    /// <summary>Not saved: the pilot has to ask for a clearance on every flight.</summary>
+    public bool HasAdizClearance
+    {
+        get => _hasAdizClearance;
+        private set => SetField(ref _hasAdizClearance, value);
+    }
+
+    public string AlertText
+    {
+        get => _alertText;
+        private set => SetField(ref _alertText, value);
+    }
+    public bool IsAlertUrgent
+    {
+        get => _isAlertUrgent;
+        private set => SetField(ref _isAlertUrgent, value);
+    }
+    /// <summary>The ACK button in the warning. After a press it stays in its place, so that a double click cannot press the button beside it.</summary>
+    public bool ShowsAck
+    {
+        get => _showsAck;
+        private set => SetField(ref _showsAck, value);
+    }
+    public bool NeedsAck
+    {
+        get => _needsAck;
+        private set => SetField(ref _needsAck, value);
+    }
+
+    /// <summary>An alert can sound until it is acknowledged, but there is no key for that.</summary>
+    public bool HasAckHotkeyNotice => Settings.AckHotkeyReminder && Settings.AlertSounds != AlertSoundMode.Off && (Settings.AdizWarnings || Settings.BingoFuel) &&
+        !EnsureHotkeyBinding("ack").IsUsable();
+
+    public bool AckHotkeyReminder
+    {
+        get => Settings.AckHotkeyReminder;
+        set
+        {
+            if (Settings.AckHotkeyReminder == value) return;
+            Settings.AckHotkeyReminder = value;
+            SaveSettings();
+            Raise();
+            Raise(nameof(HasAckHotkeyNotice));
+        }
+    }
+
+    public bool CanClearAdiz
+    {
+        get => _canClearAdiz;
+        private set => SetField(ref _canClearAdiz, value);
+    }
 
     public string TrafficText
     {
@@ -324,8 +430,15 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public IReadOnlyList<AtcListGroup> AtcList
     {
         get => _atcList;
-        private set => SetField(ref _atcList, value);
+        private set
+        {
+            SetField(ref _atcList, value);
+            Raise(nameof(HasPushNumbers));
+        }
     }
+
+    /// <summary>Then ATIS, which has no number, keeps the column empty.</summary>
+    public bool HasPushNumbers => AtcList.Any(group => group.Positions.Any(position => position.PushNumber is not null));
 
     /// <summary>Tells why the list is empty. Without it, a failed download would look like no open ATC.</summary>
     public string AtcListNote
@@ -338,14 +451,66 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public bool ShowAtcPanel => Settings.ShowAtcSectors;
     public bool AtcListExpanded
     {
-        get => !Settings.AtcListCollapsed;
+        get => ShowAarPanel ? _atcListOpenWithAar : !Settings.AtcListCollapsed;
         set
         {
+            if (ShowAarPanel)
+            {
+                SetField(ref _atcListOpenWithAar, value);
+                return;
+            }
+
             if (Settings.AtcListCollapsed == !value) return;
             Settings.AtcListCollapsed = !value;
             SaveSettings();
             Raise(nameof(AtcListExpanded));
         }
+    }
+
+    /// <summary>The panel stays while a refueling goes on, also without a connection.</summary>
+    public bool ShowAarPanel => _aarPanelOpen && CanShowAarPanel;
+    public bool CanShowAarPanel => _aarViewModel is { } aar && (Settings.AirRefueling && aar.CanUseAar || aar.HasShownOperation);
+    /// <summary>Without the panel, the breakaway button is beside the radar.</summary>
+    public bool ShowBreakawayButton => !ShowAarPanel && _aarViewModel?.HasAarOperation == true;
+
+    /// <summary>Only with the panel open: a single tanker is selected without being asked for.</summary>
+    public AarJoinPoint? AarJoinPoint => ShowAarPanel ? _aarViewModel?.JoinPoint : null;
+
+    /// <summary>The own track always, the others only with the panel open.</summary>
+    public IReadOnlyList<AarTrackLine> AarTracks => _aarViewModel is not { } aar ? [] : ShowAarPanel ? aar.Tracks : [.. aar.Tracks.Where(track => track.IsOwn)];
+
+    public void SetAarPanelOpen(bool isOpen)
+    {
+        _aarPanelOpen = isOpen;
+        UpdateAarPanel();
+    }
+
+    public void CloseUtilityPanel()
+    {
+        ShowTacticalLinkMenu = false;
+        Raise(nameof(ShowUtilityPanel));
+    }
+
+    private void UpdateAarPanel()
+    {
+        if (_aarViewModel is not { } aar) return;
+        var isRefueling = aar.HasShownOperation;
+        // Joining as tanker and a new refueling open the panel. Leaving the tanker role closes it.
+        if ((aar.IsLocalTankerJoined && !_wasTankerJoined) || (isRefueling && !_wasRefueling)) _aarPanelOpen = true;
+        else if (!aar.IsLocalTankerJoined && _wasTankerJoined && !isRefueling) _aarPanelOpen = false;
+        _wasTankerJoined = aar.IsLocalTankerJoined;
+        _wasRefueling = isRefueling;
+        Raise(nameof(CanShowAarPanel));
+        Raise(nameof(CanSwitchAirRefueling));
+        Raise(nameof(ShowBreakawayButton));
+        Raise(nameof(AarJoinPoint));
+        Raise(nameof(AarTracks));
+        if (ShowAarPanel == _wasAarPanelShown) return;
+        _wasAarPanelShown = ShowAarPanel;
+        // The frequency list needs the same space, so it folds until the panel closes.
+        _atcListOpenWithAar = false;
+        Raise(nameof(ShowAarPanel));
+        Raise(nameof(AtcListExpanded));
     }
 
     public string AtcToolTipText => $"Open VATSIM ATC positions and their frequencies\n{AtcText}";
@@ -364,6 +529,135 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         get => _airspaceText;
         private set => SetField(ref _airspaceText, value);
+    }
+
+    // The switches of the Functions tab.
+    public bool AdizWarnings
+    {
+        get => Settings.AdizWarnings;
+        set
+        {
+            Settings.AdizWarnings = value;
+            _adizMonitor.Reset();
+            HasAdizClearance = false;
+            OnFunctionSwitched();
+        }
+    }
+
+    public bool AreaAlerts
+    {
+        get => Settings.AreaAlerts;
+        set
+        {
+            Settings.AreaAlerts = value;
+            _areaMonitor.Reset();
+            OnFunctionSwitched();
+        }
+    }
+
+    public bool BingoFuel
+    {
+        get => Settings.BingoFuel;
+        set
+        {
+            Settings.BingoFuel = value;
+            if (!value) Bingo.TurnOff();
+            OnFunctionSwitched();
+        }
+    }
+
+    public bool PushNumbers
+    {
+        get => Settings.PushNumbers;
+        set
+        {
+            Settings.PushNumbers = value;
+            OnFunctionSwitched();
+            UpdateAtcSectors();
+        }
+    }
+
+    public bool AirRefueling
+    {
+        get => Settings.AirRefueling;
+        set
+        {
+            if (!CanSwitchAirRefueling) return;
+            Settings.AirRefueling = value;
+            Raise(nameof(HasMsfsAarBridgeNotice));
+            OnFunctionSwitched();
+        }
+    }
+
+    /// <summary>Other crews count on a tanker and on a refueling that goes on, so these end in the panel first.</summary>
+    public bool CanSwitchAirRefueling => _aarViewModel is not { } aar || !aar.IsLocalTankerJoined && !aar.HasShownOperation;
+
+    public bool TankerGuidance { get => Settings.TankerGuidance; set { Settings.TankerGuidance = value; OnFunctionSwitched(); } }
+    public bool TankerTracks { get => Settings.TankerTracks; set { Settings.TankerTracks = value; OnFunctionSwitched(); } }
+    public bool RefuelingSounds { get => Settings.RefuelingSounds; set { Settings.RefuelingSounds = value; OnFunctionSwitched(); } }
+
+    public bool FlightReports { get => Settings.FlightReports; set { Settings.FlightReports = value; Flights.OnSwitched(); Buttons.Refresh(); OnFunctionSwitched(); } }
+    public bool RecordFlights { get => Settings.RecordFlights; set { Settings.RecordFlights = value; Flights.OnSwitched(); OnFunctionSwitched(); } }
+
+    private void OnFunctionSwitched([System.Runtime.CompilerServices.CallerMemberName] string? name = null)
+    {
+        SaveSettings();
+        Raise(name);
+        Raise(nameof(HasAckHotkeyNotice));
+        _aarViewModel?.NotifyContextChanged();
+        UpdateAarPanel();
+        UpdateAlerts();
+    }
+
+    public IReadOnlyList<string> AlertSoundOptions { get; } = ["Off", "Tone only", "Tone and voice"];
+
+    /// <summary>The place in <see cref="AlertSoundOptions"/>, in the order of <see cref="AlertSoundMode"/>.</summary>
+    public int AlertSoundIndex
+    {
+        get => (int)Settings.AlertSounds;
+        set
+        {
+            if (value < 0 || Settings.AlertSounds == (AlertSoundMode)value) return;
+            Settings.AlertSounds = (AlertSoundMode)value;
+            if (Settings.AlertSounds == AlertSoundMode.Off) _alertSoundPlayer.Stop();
+            SaveSettings();
+            Raise();
+            Raise(nameof(HasAckHotkeyNotice));
+        }
+    }
+
+    public double AlertVolumePercent
+    {
+        get => Math.Round(Settings.AlertVolume * 100);
+        set
+        {
+            var volume = Math.Clamp(value / 100, 0, 1);
+            if (Math.Abs(Settings.AlertVolume - volume) < 0.001) return;
+            Settings.AlertVolume = volume;
+            SaveSettings();
+            Raise();
+            Raise(nameof(AlertVolumeText));
+        }
+    }
+    public string AlertVolumeText => $"Volume {AlertVolumePercent:0}%";
+
+    private const string DefaultAlertDevice = "Windows default";
+
+    /// <summary>A chosen device stays in the list while it is unplugged. Until it is back, the Windows default is used.</summary>
+    public IReadOnlyList<string> AlertDevices =>
+        new[] { DefaultAlertDevice }.Concat(AlertSoundPlayer.GetDevices()).Append(SelectedAlertDevice!).Distinct().ToArray();
+
+    public string? SelectedAlertDevice
+    {
+        get => Settings.AlertOutputDevice.Length == 0 ? DefaultAlertDevice : Settings.AlertOutputDevice;
+        set
+        {
+            // The list box clears its selection while the list is read again.
+            if (value is null || value == SelectedAlertDevice) return;
+            Settings.AlertOutputDevice = value == DefaultAlertDevice ? string.Empty : value;
+            SaveSettings();
+            Raise();
+        }
     }
 
     public bool ShowUpcomingAirspaceBookings
@@ -393,6 +687,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             Settings.AirspaceOpacity = opacity;
             Raise();
             Raise(nameof(AirspaceOpacityText));
+            Raise(nameof(ColorPreviewSettings));
             Raise(nameof(Settings));
         }
     }
@@ -718,11 +1013,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public bool ShowSettings
     {
         get => _showSettings;
-        private set
-        {
-            SetField(ref _showSettings, value);
-            Raise(nameof(SettingsToggleText));
-        }
+        private set => SetField(ref _showSettings, value);
     }
 
     public bool ShowTacticalLinkMenu
@@ -730,7 +1021,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         get => _showTacticalLinkMenu;
         private set => SetField(ref _showTacticalLinkMenu, value);
     }
-    public bool ShowUtilityPanel => ShowSettings || ShowTacticalLinkMenu;
+    public bool ShowUtilityPanel => ShowTacticalLinkMenu;
     public string TacticalLinkStatusText => _tacticalLink.ConnectionState switch
     {
         TacticalLinkConnectionState.Connected => "TL CONNECTED",
@@ -765,7 +1056,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             Raise(nameof(HasMsfsAarBridgeNotice));
         }
     }
-    public bool HasMsfsAarBridgeNotice => MsfsAarBridgeNoticeText.Length > 0;
+    public bool HasMsfsAarBridgeNotice => Settings.AirRefueling && MsfsAarBridgeNoticeText.Length > 0;
     public string MsfsAarBridgeStatusText { get => _msfsAarBridgeStatusText; private set => SetField(ref _msfsAarBridgeStatusText, value); }
     public bool IsTacticalLinkConnected => _tacticalLink.ConnectionState == TacticalLinkConnectionState.Connected;
 
@@ -803,7 +1094,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Settings.BullseyeLatitudeDeg.HasValue &&
         Settings.BullseyeLongitudeDeg.HasValue;
 
-    public string SettingsToggleText => ShowSettings ? "Hide Settings" : "Show Settings";
     public string TopMostToggleText => IsAlwaysOnTop ? "Unpin Window" : "Pin On Top";
     public string KneepadToggleText => ShowKneepad ? "KNEE ON" : "KNEE";
     public string AppVersionText { get; set; } = "ver unknown";
@@ -866,12 +1156,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     [
         "TRUE",
         "MAG"
-    ];
-    public ObservableCollection<string> AvailableKneepadContentModes { get; } =
-    [
-        "Mission",
-        "Image",
-        "Url"
     ];
     public ObservableCollection<CloudKneepadPageViewModel> CloudKneepadPages { get; } = [];
 
@@ -984,7 +1268,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         !ShowKneepadPageChooser &&
         !ShowKneepadMission &&
         !string.Equals(SelectedKneepadContentMode, "Image", StringComparison.Ordinal) &&
-        !string.Equals(SelectedKneepadContentMode, "Url", StringComparison.Ordinal);
+        !string.Equals(SelectedKneepadContentMode, "Url", StringComparison.Ordinal) &&
+        !string.Equals(SelectedKneepadContentMode, "Pdf", StringComparison.Ordinal);
 
     public string KneepadPlaceholderText =>
         SelectedKneepadContentMode switch
@@ -996,6 +1281,13 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     public string KneepadPageText => $"Page {Settings.SelectedKneepadPageIndex + 1}/{Settings.KneepadPages.Count}";
     public string KneepadImagePath => CurrentKneepadPage.ImagePath;
+
+    /// <summary>The PDF page on the kneepad, or null while there is none. The tablet gets the same image.</summary>
+    public PdfPageImage? KneepadPdf { get; private set; }
+    public BitmapSource? KneepadPdfImage { get; private set; }
+    /// <summary>Why there is no page, or empty.</summary>
+    public string KneepadPdfMessage { get; private set; } = string.Empty;
+    public string KneepadPdfPageText => KneepadPdf is { } pdf ? $"{pdf.PageNumber}/{pdf.PageCount}" : "-";
 
     public string SelectedDirectionReference
     {
@@ -1031,7 +1323,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand SwitchMapCommand { get; }
     public RelayCommand ToggleAirspaceCommand { get; }
     public RelayCommand ToggleControlledAirspaceCommand { get; }
+    public RelayCommand AcknowledgeAlertCommand { get; }
+    public RelayCommand TestAlertSoundCommand { get; }
+    public RelayCommand ToggleAdizClearanceCommand { get; }
     public RelayCommand ToggleAtcSectorsCommand { get; }
+    public RelayCommand ToggleAarPanelCommand { get; }
     public RelayCommand ToggleLabelsCommand { get; }
     public RelayCommand ToggleTrailsCommand { get; }
     public RelayCommand ToggleBullseyeCommand { get; }
@@ -1039,7 +1335,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand ApplyBullseyeCommand { get; }
     public RelayCommand ClearBullseyeCommand { get; }
     public RelayCommand CancelBullseyeCommand { get; }
-    public RelayCommand SaveSettingsCommand { get; }
     public RelayCommand ApplyDataSourceCommand { get; }
     public RelayCommand ToggleSettingsCommand { get; }
     public RelayCommand ToggleTacticalLinkMenuCommand { get; }
@@ -1059,6 +1354,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand SetKneepadMissionPageCommand { get; }
     public RelayCommand SetKneepadImagePageCommand { get; }
     public RelayCommand SetKneepadUrlPageCommand { get; }
+    public RelayCommand SetKneepadPdfPageCommand { get; }
+    public RelayCommand ImportKneepadPdfCommand { get; }
+    public RelayCommand PreviousPdfPageCommand { get; }
+    public RelayCommand NextPdfPageCommand { get; }
     public RelayCommand ImportKneepadImageCommand { get; }
     public RelayCommand ClearKneepadImageCommand { get; }
     public RelayCommand OpenDebugLogFolderCommand { get; }
@@ -1104,10 +1403,14 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             _airspaceTimer.Stop();
             _atcTimer.Stop();
             _runCts.Cancel();
+            _alertSoundPlayer.Dispose();
+            Flights.Close();
+            _flightPlans.Dispose();
             Aar.Dispose();
             _aarFuelTransferCoordinator.Dispose();
             _aarClient.Dispose();
             _callsignSharing.Dispose();
+            _pushNumbers.Dispose();
             await _tacticalLink.DisposeAsync();
             await _feed.StopAsync();
             if (_feed is IAarBridgeRuntimeStatusSource bridgeStatus) bridgeStatus.BridgeRuntimeStateChanged -= OnAarBridgeRuntimeStateChanged;
@@ -1162,6 +1465,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             case "atc":
                 ToggleAtcSectorsCommand.Execute(null);
                 return true;
+            case "ack":
+                AcknowledgeAlertCommand.Execute(null);
+                return true;
             case "pin":
                 ToggleAlwaysOnTopCommand.Execute(null);
                 return true;
@@ -1175,10 +1481,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 ToggleKneepadCommand.Execute(null);
                 return true;
             case "kneepad-prev":
-                PreviousKneepadPageCommand.Execute(null);
+                StepKneepad(-1);
                 return true;
             case "kneepad-next":
-                NextKneepadPageCommand.Execute(null);
+                StepKneepad(1);
                 return true;
             default:
                 DataSourceDebugLog.Warn("Input", $"Unknown hotkey action | action={action}");
@@ -1218,6 +1524,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void NotifyHotkeyBindingsChanged()
     {
+        HotkeyBindingViewModel.FindConflicts(HotkeyRows);
+        Raise(nameof(HasAckHotkeyNotice));
         SaveSettings();
         HotkeyBindingsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -1317,7 +1625,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(Settings));
     }
 
-    private bool HasUnsavedSettings => _settingsSaveFailed || _manualTargetsSaveFailed;
+    private bool HasUnsavedSettings => _settingsSaveFailed || _manualTargetsSaveFailed || _callsignListsSaveFailed;
 
     private void SaveSettings() => TrySave(ref _settingsSaveFailed, "display.json", () => _configStore.SaveDisplaySettings(Settings));
 
@@ -1357,6 +1665,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _lastSaveRetryAt = DateTimeOffset.UtcNow;
         if (_settingsSaveFailed) SaveSettings();
         if (_manualTargetsSaveFailed) SaveManualTargets();
+        if (_callsignListsSaveFailed) SaveCallsignLists();
     }
 
     private RelayCommand CreateUiCommand(string name, Action execute) =>
@@ -1376,7 +1685,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(HeaderText));
         Raise(nameof(Settings));
         Raise(nameof(SimulatorFooterText));
-        Raise(nameof(SettingsToggleText));
         Raise(nameof(TopMostToggleText));
         RaiseKneepadState();
     }
@@ -1387,6 +1695,107 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(MapButtonText));
         Raise(nameof(Settings));
     }
+
+    private void ToggleAdizClearance()
+    {
+        // The mark that turns the clearance off appears where the button was, so a double click must not press both.
+        if (_adizClearanceChangedAt != 0 && Stopwatch.GetElapsedTime(_adizClearanceChangedAt) < TimeSpan.FromMilliseconds(700)) return;
+        _adizClearanceChangedAt = Stopwatch.GetTimestamp();
+        HasAdizClearance = !HasAdizClearance;
+        _adizMonitor.Reset();
+        if (_alertSoundQueue.Silence(sound => sound is AlertSound.AdizAhead or AlertSound.AdizTurnAway, DateTimeOffset.UtcNow)) _alertSoundPlayer.Stop();
+        UpdateAlerts();
+    }
+
+    /// <summary>One warning at a time: the ADIZ and the border come before the training areas.</summary>
+    private void UpdateAlerts()
+    {
+        var now = DateTimeOffset.UtcNow;
+        PlayNextSound(now);
+        var ownship = _repository.Ownship;
+        var warning = ownship is null || !Settings.AdizWarnings ? null : _adizMonitor.Update(ownship, Airspaces, HasAdizClearance, now);
+        AreaWarning? areaWarning = null;
+        var areaSounds = false;
+        if (warning is null && ownship is not null && Settings.AreaAlerts)
+            areaWarning = _areaMonitor.Update(ownship, Airspaces, now, out areaSounds);
+        var bingoSound = Bingo.Update(now);
+        var bingoText = Bingo.AlertText;
+        IsAlertUrgent = warning?.IsUrgent == true || warning is null && bingoText.Length > 0 && Bingo.IsWarning;
+        CanClearAdiz = warning?.CanBeCleared == true;
+        AlertText = warning?.Text ?? (bingoText.Length > 0 ? bingoText : areaWarning?.Text ?? string.Empty);
+        // Without new data the position is old, and nobody can turn the aircraft away.
+        if ((warning is not null || areaWarning is not null || bingoSound is not null) && Picture?.OutdatedText is not null)
+        {
+            ShowsAck = false;
+            return;
+        }
+
+        if (bingoSound is { } bingo) PlayAlert(bingo);
+        if (_alertSoundPolicy.Update(warning?.Level, now) is { } level)
+        {
+            PlayAlert(level switch
+            {
+                AdizWarningLevel.ApproachingAdiz => AlertSound.AdizAhead,
+                AdizWarningLevel.InsideAdiz => AlertSound.AdizTurnAway,
+                AdizWarningLevel.ApproachingBorder => AlertSound.BorderTurnAway,
+                _ => AlertSound.TurnAway
+            });
+        }
+        else if (areaSounds && areaWarning is not null)
+        {
+            PlayAlert(areaWarning.Kind switch
+            {
+                AreaWarningKind.Entering => AlertSound.AreaAhead,
+                AreaWarningKind.LeavingSide => AlertSound.AreaLimit,
+                AreaWarningKind.LeavingLevel => AlertSound.Altitude,
+                _ => areaWarning.IsLastClosingCall ? AlertSound.AreaClosing5 : AlertSound.AreaClosing15
+            });
+        }
+
+        // The calls for training areas sound only once. Without sound, only the bingo message has something to acknowledge.
+        Flights.NoteWarning(warning?.Level.ToString() ?? (bingoText.Length > 0 ? "Bingo" : areaWarning is null ? string.Empty : $"{areaWarning.Kind}{areaWarning.Area}"), AlertText);
+        var hasSound = warning is not null && Settings.AlertSounds != AlertSoundMode.Off;
+        var isBingo = warning is null && bingoText.Length > 0;
+        NeedsAck = isBingo || hasSound && (_alertSoundPolicy.NeedsAcknowledgement || bingoText.Length > 0);
+        ShowsAck = isBingo || hasSound;
+    }
+
+    private void PlayAlert(AlertSound alert)
+    {
+        var now = DateTimeOffset.UtcNow;
+        _alertSoundQueue.Offer(alert, now);
+        PlayNextSound(now);
+    }
+
+    private void PlayNextSound(DateTimeOffset now)
+    {
+        if (_alertSoundQueue.Next(now, sound => AlertSoundPlayer.GetLength(sound, Settings.AlertSounds == AlertSoundMode.ToneOnly ? AlertSoundMode.ToneOnly : AlertSoundMode.ToneAndVoice)) is { } next)
+            _alertSoundPlayer.Play(next, Settings.AlertSounds, Settings.AlertVolume, Settings.AlertOutputDevice);
+    }
+
+    // Events come one at a time from the connection, in their order.
+    private void OnAarEventReceived(object? sender, TacticalLinkModuleEvent message)
+    {
+        if (_aarSoundTracker.Update(_aarClient.State, message, _tacticalLink.LocalParticipantId) is not { } sound) return;
+        _ = Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (Settings.RefuelingSounds) PlayAlert(sound);
+        });
+    }
+
+    private void AcknowledgeAlert()
+    {
+        var now = DateTimeOffset.UtcNow;
+        _alertSoundPolicy.Acknowledge(now);
+        Bingo.Acknowledge();
+        // The refueling calls that wait have not been heard yet.
+        _alertSoundQueue.Silence(sound => !AlertSoundQueue.IsRefueling(sound), now);
+        _alertSoundPlayer.Stop();
+        UpdateAlerts();
+    }
+
+    private void TestAlertSound() => _alertSoundPlayer.Play(AlertSound.AdizTurnAway,
+        Settings.AlertSounds == AlertSoundMode.Off ? AlertSoundMode.ToneAndVoice : Settings.AlertSounds, Settings.AlertVolume, Settings.AlertOutputDevice);
 
     private void ToggleAtcSectors()
     {
@@ -1426,7 +1835,16 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             return;
         }
 
-        SetAtcList(AtcSectorLayout.List(_openAtcSectors, ownship.LatitudeDeg, ownship.LongitudeDeg, Settings.SelectedRangeNm));
+        // The airport of the demo is not real, so it is not sent to the others.
+        var usesPushNumbers = Settings.PushNumbers && !IsDemo;
+        var list = AtcSectorLayout.List(_openAtcSectors, ownship.LatitudeDeg, ownship.LongitudeDeg,
+            usesPushNumbers && _pushNumbers.HasNumbers ? Math.Max(PushNumberClient.ListRangeNm, Settings.SelectedRangeNm) : Settings.SelectedRangeNm);
+        if (usesPushNumbers)
+        {
+            _pushNumbers.Ask(list);
+            list = _pushNumbers.AddNumbers(list);
+        }
+        SetAtcList(list);
         AtcListNote = AtcList.Count > 0 ? string.Empty :
             _atcFailed ? "VATSIM data unavailable" :
             _atcLoading && _openAtcSectors.Count == 0 ? "Loading" : "No open ATC in range";
@@ -1444,7 +1862,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         if (Describe(list) != Describe(AtcList)) AtcList = list;
 
         static string Describe(IReadOnlyList<AtcListGroup> groups) =>
-            string.Join("\n", groups.Select(group => $"{group.Title}|{string.Join("|", group.Positions.Select(position => position.Label))}"));
+            string.Join("\n", groups.Select(group => $"{group.Title}|{string.Join("|", group.Positions.Select(position => $"{position.PushNumber} {position.Label}"))}"));
     }
 
     private async Task LoadAtcAsync()
@@ -1532,9 +1950,18 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void ToggleSettingsPanel()
     {
-        ShowTacticalLinkMenu = false;
-        ShowSettings = !ShowSettings;
-        Raise(nameof(ShowUtilityPanel));
+        // A headset may have been plugged in since the last time.
+        if (!ShowSettings) Raise(nameof(AlertDevices));
+        ShowSettings = true;
+        // The gear button turns itself off when it is pressed again.
+        Raise(nameof(ShowSettings));
+        SettingsRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void OnSettingsClosed()
+    {
+        ShowSettings = false;
+        SaveSettings();
     }
 
     private void ToggleAlwaysOnTop() => IsAlwaysOnTop = !IsAlwaysOnTop;
@@ -1718,11 +2145,128 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(KneepadPlaceholderText));
         Raise(nameof(ShowCloudKneepad));
         Raise(nameof(ShowLocalKneepad));
+        _ = UpdateKneepadPdfAsync();
+    }
+
+    /// <summary>The hotkeys turn the pages of a PDF first, and go on to the next kneepad page after its last one.</summary>
+    public void StepKneepad(int step)
+    {
+        if (!HasActiveCloudKneepad && CurrentKneepadPage.ContentMode == "Pdf" && TurnPdfPage(step)) return;
+        (step < 0 ? PreviousKneepadPageCommand : NextKneepadPageCommand).Execute(null);
+    }
+
+    private bool TurnPdfPage(int step)
+    {
+        var page = CurrentKneepadPage;
+        if (!ShowKneepad || page.ContentMode != "Pdf" || KneepadPdf is not { } pdf) return false;
+        var target = page.PdfPageNumber + step;
+        if (target < 1 || target > pdf.PageCount) return false;
+        page.PdfPageNumber = target;
+        _ = UpdateKneepadPdfAsync();
+        return true;
+    }
+
+    private void SetKneepadPdfPage()
+    {
+        CurrentKneepadPage.ContentMode = "Pdf";
+        SyncLegacyKneepadSettings();
+        Raise(nameof(SelectedKneepadContentMode));
+        RaiseKneepadState();
+    }
+
+    private void ImportKneepadPdf()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Select briefing PDF",
+            Filter = "PDF files|*.pdf|All files|*.*",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        var page = CurrentKneepadPage;
+        page.PdfPath = dialog.FileName;
+        page.PdfPageNumber = 1;
+        page.ContentMode = "Pdf";
+        _pdfRequest = null;
+        SyncLegacyKneepadSettings();
+        SaveSettings();
+        RaiseKneepadState();
+    }
+
+    /// <summary>Draws the page that the kneepad should show, if it is not there already.</summary>
+    private async Task UpdateKneepadPdfAsync()
+    {
+        var page = CurrentKneepadPage;
+        // Opening the kneepad again looks at the file again, since the briefing may have changed.
+        if (!ShowKneepad) _pdfRequest = null;
+        if (!ShowKneepad || page.ContentMode != "Pdf") return;
+        var request = (Path: page.PdfPath, Number: page.PdfPageNumber);
+        if (_pdfRequest == request) return;
+
+        var isSameFile = _pdfShownPath == request.Path;
+        _pdfRequest = request;
+        _pdfCancellation?.Cancel();
+        if (string.IsNullOrWhiteSpace(request.Path))
+        {
+            ShowPdf(null, null, "No PDF selected");
+            return;
+        }
+
+        var cancellation = _pdfCancellation = new CancellationTokenSource();
+        // The page before stays until the next one is ready.
+        if (!isSameFile || KneepadPdf is null) ShowPdf(null, null, "Opening the PDF");
+        _pdfShownPath = request.Path;
+        try
+        {
+            var (pdf, image) = await Task.Run(async () =>
+            {
+                var result = await _pdfBriefing.GetPageAsync(request.Path, request.Number, cancellation.Token);
+                return (result, DecodeImage(result.Png));
+            }, cancellation.Token);
+            if (cancellation.IsCancellationRequested) return;
+            // A newer briefing can be shorter.
+            if (pdf.PageNumber != request.Number)
+            {
+                page.PdfPageNumber = pdf.PageNumber;
+                _pdfRequest = (request.Path, pdf.PageNumber);
+            }
+
+            ShowPdf(pdf, image, string.Empty);
+        }
+        catch (Exception ex)
+        {
+            if (cancellation.IsCancellationRequested) return;
+            DataSourceDebugLog.Warn("App", $"Kneepad PDF could not be shown | {ex.GetType().Name} 0x{ex.HResult:X8}");
+            ShowPdf(null, null, PdfBriefing.Describe(ex));
+        }
+    }
+
+    private void ShowPdf(PdfPageImage? pdf, BitmapSource? image, string message)
+    {
+        (KneepadPdf, KneepadPdfImage, KneepadPdfMessage) = (pdf, image, message);
+        Raise(nameof(KneepadPdfImage));
+        Raise(nameof(KneepadPdfMessage));
+        Raise(nameof(KneepadPdfPageText));
+    }
+
+    private static BitmapSource DecodeImage(byte[] png)
+    {
+        using var stream = new MemoryStream(png);
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.StreamSource = stream;
+        image.EndInit();
+        image.Freeze();
+        return image;
     }
 
     private static string NormalizeKneepadContentMode(string? mode) =>
         string.Equals(mode, "Image", StringComparison.OrdinalIgnoreCase) ? "Image" :
         string.Equals(mode, "Url", StringComparison.OrdinalIgnoreCase) ? "Url" :
+        string.Equals(mode, "Pdf", StringComparison.OrdinalIgnoreCase) ? "Pdf" :
         string.Equals(mode, "Empty", StringComparison.OrdinalIgnoreCase) ? "Empty" :
         "Mission";
 
@@ -1774,6 +2318,12 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         XPlane12ApiBaseUrlText = Settings.XPlane12ApiBaseUrl;
         SaveSettings();
         _ = SwitchDataSourceAsync(SelectedDataSource, forceRestart: true);
+    }
+
+    public Task UseSimulatorAsync(string mode)
+    {
+        SelectedDataSource = mode;
+        return SwitchDataSourceAsync(mode, forceRestart: false);
     }
 
     private static string NormalizeXPlane12ApiBaseUrl(string value)
@@ -1961,9 +2511,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
             MessageBox.Show(
                 deleted
-                    ? "WebView cookies cleared. Restart the app if a page still shows an existing session."
+                    ? "You are signed out of the web pages in the kneepad. Restart the app if a page still shows an existing session."
                     : "No WebView cookies were found.",
-                "Clear WebView Cookies",
+                "Sign Out of Kneepad Pages",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
         }
@@ -1971,7 +2521,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             MessageBox.Show(
                 $"Could not clear WebView cookies.\n\nClose any active WebView page and try again.\n\n{ex.Message}",
-                "Clear WebView Cookies",
+                "Sign Out of Kneepad Pages",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
         }
@@ -1986,6 +2536,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         SimConnected = connected;
+        if (!connected) Flights.OnDisconnected();
         Raise(nameof(XPlane12AarStatusText));
         Aar.NotifyContextChanged();
         ConnectionText = ConnectionGuidance.DescribeStatus(Settings.DataSourceMode, connected);
@@ -2066,12 +2617,19 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         if (_feed is IAarBridgeRuntimeStatusSource oldBridgeStatus) oldBridgeStatus.BridgeRuntimeStateChanged -= OnAarBridgeRuntimeStateChanged;
         await _feed.StopAsync();
         await _feed.DisposeAsync();
+        // The new source reports only when it connects, so the state of the old one would stay.
+        SimConnected = false;
 
         if (DataSourceModes.IsMsfs(source) && !DataSourceModes.IsMsfs(Settings.DataSourceMode)) TargetMarks.ForgetMsfsTargets(_manualTargetMetadata);
         Settings.DataSourceMode = source;
         _repository = new TrafficRepository();
         _latestOwnship = null;
         Picture = null;
+        _adizMonitor.Reset();
+        _areaMonitor.Reset();
+        Bingo.Reset();
+        Flights.Stop();
+        UpdateAlerts();
         TrafficText = "0 contacts";
         _refreshCounter = 0;
         _rateWindowStart = DateTimeOffset.UtcNow;
@@ -2089,6 +2647,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         await _feed.StartAsync(_runCts.Token);
 
         UpdateSourceState(Settings.DataSourceMode);
+        SaveSettings();
     }
 
     private async Task SelectMsfsExeAndReconnectAsync()
@@ -2207,19 +2766,19 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
         var text = ConnectionGuidance.Describe(Settings.DataSourceMode, SimConnected, Picture is not null, _msfsRunning) ?? string.Empty;
         if (text != ConnectionGuidanceText) ConnectionGuidanceText = text;
+    }
 
-        static bool IsProcessRunning(string name)
+    internal static bool IsProcessRunning(string name)
+    {
+        try
         {
-            try
-            {
-                var processes = System.Diagnostics.Process.GetProcessesByName(name);
-                foreach (var process in processes) process.Dispose();
-                return processes.Length > 0;
-            }
-            catch (InvalidOperationException)
-            {
-                return false;
-            }
+            var processes = System.Diagnostics.Process.GetProcessesByName(name);
+            foreach (var process in processes) process.Dispose();
+            return processes.Length > 0;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
         }
     }
 
@@ -2236,10 +2795,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _latestOwnship = snapshot.Ownship;
         if (DataSourceModes.IsMsfs(Settings.DataSourceMode))
         {
-            LogMsfsClosureDiagnostics(snapshot);
+            LogMsfsClosureDiagnostics();
         }
         TrafficText = $"{_repository.Count} contacts";
         _refreshCounter++;
+        UpdateFlightLog(snapshot.Ownship);
     }
 
     private void OnTacticalLinkStateChanged(object? sender, EventArgs e)
@@ -2293,7 +2853,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void ToggleTacticalLinkMenu()
     {
-        ShowSettings = false;
         ShowTacticalLinkMenu = !ShowTacticalLinkMenu;
         Raise(nameof(ShowUtilityPanel));
         Raise(nameof(TacticalLinkIdentityText));
@@ -2335,7 +2894,12 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void OnAarViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(AarViewModel.AarFuelUnit)) SaveSettings();
+        if (e.PropertyName is nameof(AarViewModel.AarFuelUnit) or nameof(AarViewModel.HasOwnTrack) && _savedAarOptions != (Settings.AarFuelUnit, Settings.AarTrack))
+        {
+            _savedAarOptions = (Settings.AarFuelUnit, Settings.AarTrack);
+            SaveSettings();
+        }
+        if (e.PropertyName is nameof(AarViewModel.PanelStepText) or nameof(AarViewModel.CanUseAar) or nameof(AarViewModel.JoinPoint)) UpdateAarPanel();
         Raise($"Aar.{e.PropertyName}");
     }
     private void SelectMsfs2024CommunityFolder()
@@ -2508,7 +3072,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _ = _tacticalLink.PublishTelemetryAsync(ownship, _runCts.Token);
     }
 
-    private void LogMsfsClosureDiagnostics(TrafficSnapshot snapshot)
+    private void LogMsfsClosureDiagnostics()
     {
         // The picture is calculated only for the log.
         if (!DataSourceDebugLog.IsEnabled) return;
@@ -2579,6 +3143,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Picture = basePicture with { Targets = mappedTargets, Ownship = ownship with { HeadingDeg = heading } };
         _hasNewData = false;
         _calculatedAt = Stopwatch.GetTimestamp();
+        UpdateAlerts();
         Raise(nameof(HeaderText));
         UpdateRefreshRate();
     }
@@ -2677,7 +3242,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             yield return new AirspaceRegionOptionViewModel(
                 firCode,
-                firCode.ToUpperInvariant(),
+                firCode == "efin" ? "Finland" : "Estonia",
                 selected.Contains(firCode),
                 SetAirspaceRegionEnabled);
         }
@@ -2709,30 +3274,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(Settings));
         _ = LoadAirspacesAsync();
         return true;
-    }
-
-    public void CycleTargetAffiliation(string targetId)
-    {
-        var shown = Picture?.Targets.FirstOrDefault(target => string.Equals(target.Id, targetId, StringComparison.OrdinalIgnoreCase))?.Category ?? TargetCategory.Unknown;
-        SetTargetMark(targetId, TargetMarks.Next(TargetMarks.Apply(shown, GetTargetMark(targetId))));
-    }
-
-    /// <summary><see cref="ManualAffiliation.Neutral"/> when VTSD chooses the symbol itself.</summary>
-    public ManualAffiliation GetTargetMark(string targetId) =>
-        _manualTargetMetadata.TryGetValue(targetId, out var metadata) ? metadata.Affiliation : ManualAffiliation.Neutral;
-
-    public void SetTargetMark(string targetId, ManualAffiliation mark)
-    {
-        if (!_manualTargetMetadata.TryGetValue(targetId, out var metadata))
-        {
-            metadata = new ManualTargetMetadata { Id = targetId };
-            _manualTargetMetadata[targetId] = metadata;
-        }
-
-        metadata.Affiliation = mark;
-        SaveManualTargets();
-        Raise(nameof(ManualTargetMetadata));
-        RefreshPicture();
     }
 
     public bool TrySelectInterceptTarget(string targetId)
@@ -2834,7 +3375,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         Settings.DataSourceMode = DataSourceModes.Normalize(sourceMode);
         SelectedDataSource = Settings.DataSourceMode;
-        SourceText = $"Source: {Settings.DataSourceMode}";
+        SourceText = $"In use: {Settings.DataSourceMode}";
         ConnectionText = ConnectionGuidance.DescribeStatus(Settings.DataSourceMode, connected: false);
         Raise(nameof(IsDemo));
         UpdateDemoAreas();

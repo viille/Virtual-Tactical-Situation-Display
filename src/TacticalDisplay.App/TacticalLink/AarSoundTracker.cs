@@ -1,0 +1,62 @@
+using System.Text.Json;
+using TacticalDisplay.Core.Models;
+
+namespace TacticalDisplay.App.TacticalLink;
+
+/// <summary>Finds the sound for each change of a refueling. The phases are compared, since the server tells the same change more than once.
+/// The tanker leads the refueling and hears every step. The receiver hears only a breakaway.</summary>
+internal sealed class AarSoundTracker
+{
+    private const int MaxOperations = 256;
+
+    private readonly Dictionary<string, AarOperationPhase> _phases = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _asTanker = new(StringComparer.Ordinal);
+    private string? _lastRequestId;
+
+    /// <param name="state">The state after the event.</param>
+    /// <returns>The sound to play, or null.</returns>
+    public AlertSound? Update(AarState state, TacticalLinkModuleEvent message, string? localParticipantId)
+    {
+        AlertSound? sound = null;
+        foreach (var operation in state.Operations.Values)
+        {
+            // Only what the server sends to the tanker names the crews.
+            if (localParticipantId is not null && operation.TankerParticipantId == localParticipantId) _asTanker.Add(operation.OperationId);
+            // Some events have no phase.
+            if (operation.Phase == AarOperationPhase.Unknown) continue;
+            // The aircraft are still in contact during a gap in the fuel data.
+            if (operation.PausedFrom is not null) continue;
+            var isKnown = _phases.TryGetValue(operation.OperationId, out var previous);
+            _phases[operation.OperationId] = operation.Phase;
+            if (isKnown && previous != operation.Phase) sound = ForChange(previous, operation.Phase, _asTanker.Contains(operation.OperationId)) ?? sound;
+            else if (!isKnown && message.Kind == "BREAKAWAY" && message.OperationId == operation.OperationId) sound = AlertSound.Breakaway;
+        }
+
+        // Ended operations stay a while, because their last events can still arrive.
+        if (_phases.Count > MaxOperations)
+            foreach (var id in _phases.Keys.Where(id => !state.Operations.ContainsKey(id)).ToArray()) { _phases.Remove(id); _asTanker.Remove(id); }
+
+        if (message.Kind == "PLANNED_AMOUNT_REACHED" && message.OperationId is { } completed && _asTanker.Contains(completed)) return AlertSound.RefuelingComplete;
+        // The receiver gets the same event as the answer to its own request.
+        if (message.Kind == "REQUEST_QUEUED" && localParticipantId is not null && Text(message.Payload, "tankerParticipantId") == localParticipantId &&
+            Text(message.Payload, "requestId") is { } requestId && requestId != _lastRequestId)
+        {
+            _lastRequestId = requestId;
+            return sound ?? AlertSound.RefuelingRequest;
+        }
+
+        return sound;
+    }
+
+    private static AlertSound? ForChange(AarOperationPhase from, AarOperationPhase to, bool isTanker) =>
+        to == AarOperationPhase.Breakaway ? AlertSound.Breakaway
+        : !isTanker || IsInContact(to) == IsInContact(from) ? null
+        : IsInContact(to) ? AlertSound.Contact
+        // Also when the contact is lost with the connection.
+        : AlertSound.Disconnect;
+
+    private static bool IsInContact(AarOperationPhase phase) => phase is AarOperationPhase.Contact or AarOperationPhase.Refueling;
+
+    private static string? Text(JsonElement node, string name) =>
+        node.ValueKind == JsonValueKind.Object && node.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+}

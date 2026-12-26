@@ -41,6 +41,8 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
 
     public Task<string> JoinTankerAsync(CancellationToken token) => SendAsync("JOIN_AS_TANKER", null, new { }, token);
     public Task<string> LeaveTankerAsync(CancellationToken token) => SendAsync("LEAVE_TANKER_MODE", null, new { }, token);
+    /// <summary>Null takes the track away.</summary>
+    public Task<string> SetTrackAsync(string? track, CancellationToken token) => SendAsync("SET_TANKER_TRACK", null, new { track }, token);
     public Task<string> SetProtectedReserveAsync(double reserveKg, CancellationToken token) =>
         SendAsync("SET_PROTECTED_RESERVE", null, new { protectedReserveKg = reserveKg }, token);
 
@@ -158,9 +160,13 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
         var pending = state.PendingQueue;
         var committedNext = state.CommittedNext;
         var ownPending = state.OwnPendingRequestId;
+        var ownTanker = state.OwnTankerParticipantId;
         var fuel = state.FuelSummary;
         var transferMode = state.TransferMode;
         var lastError = message.Kind == "MODULE_ERROR" && StringValue(payload, "message", out var errorText) ? errorText : null;
+        // The only command that a server before 0.17 does not know.
+        if (message.Kind == "MODULE_ERROR" && StringValue(payload, "code", out var errorCode) && errorCode == "UNKNOWN_AAR_COMMAND")
+            lastError = "The TacticalLink server cannot share tracks yet";
         double? maxAllowedKg = message.Kind == "MODULE_ERROR" && NumberValue(payload, "maxAllowedKg", out var maximum) ? maximum : null;
 
         if (message.Kind == "AAR_STATE")
@@ -202,10 +208,19 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
                 operations[operation.OperationId] = operation;
         }
 
+        foreach (var operation in operations.Values.Where(item => item.Phase == AarOperationPhase.Suspended).ToArray())
+            if (state.Operations.GetValueOrDefault(operation.OperationId) is { } before)
+                operations[operation.OperationId] = operation with
+                {
+                    PausedFrom = before.Phase == AarOperationPhase.Suspended ? before.PausedFrom
+                        : message.Kind == "OPERATION_SUSPENDED" && StringValue(payload, "reason", out var cause) && FuelPauses.Contains(cause!) ? before.Phase
+                        : null
+                };
+
         if (message.Kind == "REQUEST_QUEUED" && TryReadQueueEntry(payload) is { } queued && queued.ReceiverParticipantId == _transport.LocalParticipantId)
-            ownPending = queued.RequestId;
+            (ownPending, ownTanker) = (queued.RequestId, queued.TankerParticipantId);
         if (message.Kind is "TANKER_ADDED_RECEIVER" or "REQUEST_PENDING" && TryReadQueueEntry(payload) is { } added && added.ReceiverParticipantId == _transport.LocalParticipantId)
-            ownPending = added.RequestId;
+            (ownPending, ownTanker) = (added.RequestId, added.TankerParticipantId);
         if (message.Kind is "REQUEST_ACCEPTED" or "REQUEST_CANCELLED" or "REQUEST_REJECTED" &&
             payload.TryGetProperty("requestId", out var endedRequest) && endedRequest.ValueKind == JsonValueKind.String && endedRequest.GetString() == ownPending)
             ownPending = null;
@@ -246,9 +261,21 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
             LastEventKind = message.Kind,
             LastError = lastError,
             MaxAllowedKg = maxAllowedKg,
+            OwnTankerParticipantId = ownTanker,
+            SharedTrack = message.Kind switch
+            {
+                "TANKER_TRACK_UPDATED" => StringValue(payload, "track", out var track) ? track : null,
+                "TANKER_MODE_JOINED" or "TANKER_MODE_LEFT" => null,
+                "AAR_STATE" => _transport.LocalOperationalStates.GetValueOrDefault("tankerTrack"),
+                _ => state.SharedTrack
+            },
             LastReason = StringValue(payload, "reason", out var reason) ? reason : null
         };
     }
+
+    /// <summary>The server continues by itself after these; see FuelRecoveryTime there.</summary>
+    private static readonly HashSet<string> FuelPauses = new(StringComparer.Ordinal)
+        { "FUEL_ADAPTER_UNAVAILABLE", "TRANSFER_ACK_TIMEOUT", "FUEL_STATE_UNAVAILABLE", "FUEL_STATUS_TIMEOUT" };
 
     private string CurrentAvailability => _transport.LocalOperationalStates.TryGetValue("tankerAvailability", out var value) ? value : "Off";
 

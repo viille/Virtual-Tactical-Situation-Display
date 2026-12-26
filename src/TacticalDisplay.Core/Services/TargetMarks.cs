@@ -2,7 +2,7 @@ using TacticalDisplay.Core.Models;
 
 namespace TacticalDisplay.Core.Services;
 
-/// <summary>What the user has marked a target as.</summary>
+/// <summary>What the user has marked a target as, over what VTSD knows from the callsign lists.</summary>
 public static class TargetMarks
 {
     /// <summary>The mark after a click on a target that is shown as <paramref name="shown"/>.</summary>
@@ -30,4 +30,13 @@ public static class TargetMarks
         ManualAffiliation.Unknown when automatic != TargetCategory.Stale => TargetCategory.Unknown,
         _ => automatic
     };
+
+    /// <summary>Callsigns as the user typed them, separated by commas, spaces, or lines.</summary>
+    public static IReadOnlyList<string> ParseCallsigns(string? text) =>
+        (text ?? string.Empty)
+            .Split(new[] { ',', ';', ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(static callsign => callsign.ToUpperInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
 }

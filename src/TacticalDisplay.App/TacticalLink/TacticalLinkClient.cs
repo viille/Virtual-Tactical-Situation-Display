@@ -1,5 +1,4 @@
 using System.Net.WebSockets;
-using System.Net.Http;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -31,12 +30,10 @@ public sealed class TacticalLinkClient : IAsyncDisposable
     private ClientWebSocket? _socket;
     private CancellationTokenSource? _connectionCts;
     private Task? _receiveTask;
-    private Task? _ageRefreshTask;
     private long _sequence;
     private long _moduleTransportSequence;
     private string? _participantId;
     private string? _callsign;
-    private DateTimeOffset _authExpiresAt;
     private CancellationToken _applicationToken;
     private CancellationTokenSource? _reconnectCts;
     private Task? _reconnectTask;
@@ -121,7 +118,6 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         await socket.ConnectAsync(_serverUri, connectToken).ConfigureAwait(false);
         if (_explicitDisconnectRequested) throw new OperationCanceledException("TacticalLink was disconnected while connecting.");
         _callsign = token.Callsign;
-        _authExpiresAt = token.ExpiresAt;
         _connectionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         SetState(TacticalLinkConnectionState.Connected);
         LocalAircraftType = token.AircraftType;
@@ -133,7 +129,7 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         _clockWarningLogged = false;
         _receiveTask = ReceiveLoopAsync(socket, _connectionCts.Token);
         _ = LivenessLoopAsync(socket, _connectionCts.Token);
-        _ageRefreshTask = RefreshPeerAgeLoopAsync(_connectionCts.Token);
+        _ = RefreshPeerAgeLoopAsync(_connectionCts.Token);
         _ = AuthRefreshLoopAsync(_connectionCts.Token);
     }
 
@@ -166,10 +162,10 @@ public sealed class TacticalLinkClient : IAsyncDisposable
             longitudeDeg = ownship.LongitudeDeg,
             altitudeFt = ownship.AltitudeFt,
             headingDeg = ownship.HeadingDeg,
+            pitchDeg = ownship.PitchDeg is >= -90 and <= 90 ? ownship.PitchDeg : null,
+            bankDeg = ownship.BankDeg is >= -180 and <= 180 ? ownship.BankDeg : null,
             groundTrackDeg = ownship.GroundTrackDeg,
             speedKt = ownship.SpeedKt,
-            pitchDeg = (double?)null,
-            bankDeg = (double?)null,
             verticalSpeedFpm,
             velocityNorthMps = horizontalSpeedMps is { } northSpeed ? northSpeed * System.Math.Cos(trackRadians) : (double?)null,
             velocityEastMps = horizontalSpeedMps is { } eastSpeed ? eastSpeed * System.Math.Sin(trackRadians) : (double?)null,
@@ -424,7 +420,6 @@ public sealed class TacticalLinkClient : IAsyncDisposable
             {
                 var token = await _cloud.CreateTacticalLinkTokenAsync(cancellationToken).ConfigureAwait(false);
                 await SendAsync(new { type = "AUTH_REFRESH", token = token.Token }, cancellationToken).ConfigureAwait(false);
-                _authExpiresAt = token.ExpiresAt;
                 retryDelay = TimeSpan.FromSeconds(5);
                 var remaining = token.ExpiresAt - DateTimeOffset.UtcNow;
                 var refreshIn = remaining - TimeSpan.FromSeconds(Random.Shared.Next(60, 91));
@@ -504,8 +499,6 @@ public sealed class TacticalLinkClient : IAsyncDisposable
             if (root.TryGetProperty("callsign", out var refreshedCallsign)) _callsign = refreshedCallsign.GetString() ?? _callsign;
             if (root.TryGetProperty("aircraftType", out var aircraftType)) LocalAircraftType = aircraftType.GetString();
             UpdateLocalCapabilities(root);
-            if (root.TryGetProperty("expiresAt", out var expiresAt) && expiresAt.TryGetDateTimeOffset(out var refreshedExpiry))
-                _authExpiresAt = refreshedExpiry;
         }
         else if (type == "PONG")
         {

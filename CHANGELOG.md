@@ -2,7 +2,53 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
-## 0.16.4 (Unreleased)
+## Unreleased
+- Remove code that nothing used: the `TacticalDisplay.Rendering` project, `CsvCacheService`, the plaintext `FileFallbackTokenStore`, `AarBridgeFuelDistributionPolicy`, two diagnostic methods of `VatsimCallsignMatcher`, and unused members, parameters, styles, and usings.
+- Remove `src/SimConnect.dll`, a copy of `src/TacticalDisplay.App/simconnect/SimConnect.dll`.
+- Store `ADIZ.geojson` with six decimals and one area per line. It shrinks from 2.3 MB to 0.5 MB, and no point moves more than 10 cm.
+- Update the setting names in `config/display.json`: `TrailLengthSeconds` instead of `TrailLengthSamples`, and no `RenderRateFps`.
+
+## 0.17.0 (Unreleased)
+- ADIZ warning on the scope and tablet (`AdizMonitor`): when the ground track reaches the ADIZ within two minutes, or closer than 5 NM and closing by at least 20 kt, and `ADIZ - TURN AWAY` inside it. There are no warnings below 40 kt, because some airfields are inside the ADIZ.
+- The warning has a `CLEARANCE` button on the scope and tablet. It silences the ADIZ but not the Russian border, and is not saved. An `ADIZ CLEARED` mark shows that it is on, and turns it off.
+- Sounds for these warnings (`AlertSoundPolicy`, `AlertSoundPlayer`): a tone and a voice, repeated every 10 to 15 seconds until acknowledged. The voice is made in advance with Kokoro-82M (`af_kore`, speed 0.88, Apache 2.0). They are played with NAudio.WinMM (MIT).
+- A general `ack` action: a hotkey without a default key, or a click or tap on the warning. It silences the current alert until it gets worse; across the border for a minute.
+- An `ACK` button in the warning, on the scope and tablet, and a reminder in the status bar while the `ack` hotkey has no key (`AckHotkeyReminder`). The status bar goes on to a second line in a narrow window.
+- A Sound tab in the settings: off, tone only, or tone and voice, volume, output device, and a test.
+- Add a refueling panel to the right of the scope (`AarPanel`) for the tanker or the receiver, in place of the controls in the TacticalLink menu. It has signal lights, measured fuel rate, distance and closure, one large button for the next step, the radio call for each phase in the vFiAF phraseology, and `BREAKAWAY` at the bottom. While it is closed during a refueling, `BREAKAWAY` is beside the scope. No server change is needed.
+- Show the same refueling panel on the tablet (`WebAarPanel`). It opens and closes separately from the computer. Each tap names the button text or the request it was for, so a late or double tap cannot give another clearance.
+- Guide the receiver to the tanker (`AarRendezvous`): an air-to-air TACAN drawn as a cockpit instrument (`TacanDial`), the heading and time to the join point 1 NM behind and 1000 ft below, the altitude difference, and an overrun warning. The meeting point is on the map. The tanker sees the distance and arrival time of each receiver. It uses the positions from TacticalLink and needs no server change.
+- Share the racetrack of a tanker (`TankerTrack`, `SET_TANKER_TRACK`): anchor point, inbound course, legs, side, flight level, and ground speed. It is on the map of the tanker and, with the refueling panel open, of everyone nearby, with the time to the next turn. Join and arrival times follow the track through its turns. The TacticalLink server must be updated first; until then only the tanker sees it.
+- Open the settings in their own window (`SettingsWindow`) beside the scope. It keeps its place and size, follows the pin, and saves changes without a button.
+- Bingo fuel (`BingoMonitor`, `FuelUseMeter`) for an airport from the VAT-Spy data or an available tanker: the fuel and time to leave on the scope and tablet, with calls five minutes before, at bingo, and when the destination is out of reach. The use is measured for each mile over the ground, without fuel that is transferred. MSFS fuel comes from SimConnect, so the AAR Bridge is not needed.
+- Add a `Functions` tab to the settings: ADIZ and border warnings, TSA and TRA calls, bingo fuel, air refueling, refueling calls, tanker guidance, and tanker tracks can each be turned off.
+- Number the open ATC stations (`PushNumberClient`, server module `push-numbers`), so that a flight can call "push 4". A number belongs to its station and is the same for everyone. It stays for 15 minutes after the station was last seen, and is used again only more than 1000 NM away. ATIS has no number. The server must be updated for this; with an older one the list has no numbers.
+- Choose the buttons beside the radar (`ScopeButtons`) in the `Functions` tab and the first-start guide: all, only the essential ones, or each separately. The tablet follows. Hotkeys still work, and a hidden `DCLR`, `INT`, `KNEE`, or `TAC` comes back while it is on.
+- Flight report (`FlightTracker`, `FlightReportWindow`): finds the takeoff and landing from `SIM ON GROUND` (MSFS) or `onground_any` (X-Plane 12), and otherwise from speed and height. Block and flight times, the own VATSIM flight plan, fuel used, given, and received, distance, highest altitude, and time in active TSA and TRA areas, with a copy button for each field. The last 30 flights are kept in `flights.json`.
+- Record flights as Tacview files (`TacviewWriter`, `FlightRecorder`), off by default: own aircraft, traffic with names and symbols, warnings, and refueling steps. Aircraft within 3 NM are recorded up to five times a second and others once a second.
+- Read bank and pitch of the own aircraft and the traffic in MSFS and X-Plane 12, and share the own ones over TacticalLink in the fields that were empty until now.
+- Ask about extended telemetry in the first-start guide instead of a separate box.
+- Show a first-start guide (`FirstStartWindow`) on a new installation: simulator, VATSIM sign-in, and connection test. It opens again from the settings under Simulator. The test asks the TacticalLink server for `/healthz` and does not connect, so it does not share the position.
+- Do not show a new simulator as connected because the previous source was. With XPUIPC this never corrected itself.
+- Save a changed simulator at once, not only when the settings close.
+- Choose the colors of active reservations, upcoming reservations, and open ATC (`MapColors`) in the settings under Colors, with a live preview, for the scope and the tablet, with a button for the defaults. There are six ready colors, and sliders for any other. Red is not offered, because it means the ADIZ and danger.
+- List the hotkeys directly in the settings, without a second window. A key or button that two actions share is marked, and Delete now also removes a gamepad or joystick button.
+- Edit the callsigns that always get a symbol in the settings under Traffic.
+- Show unknown targets as a white dot instead of a red one, which looked like an enemy.
+- Use plainer words in the settings, and show the AAR Bridge only when MSFS is chosen.
+- Choose fuel or dry-hookup for a request with two buttons. The first request in the queue is selected.
+- Play refueling (AAR) calls: the tanker hears a new request, contact, disconnect, and refueling complete, and both crews hear a breakaway. Lost contact also calls when the connection is the reason. One sound plays at a time, and breakaway interrupts all others. No change to the TacticalLink server is needed.
+- Show a briefing PDF on a kneepad page, on the desktop and the tablet, with page turning, zoom by wheel, buttons, or pinching, and dragging. The page that was open is remembered. The kneepad hotkeys turn the pages of the PDF before they go to the next kneepad page. The file is drawn by Windows and stays on the computer.
+- Warn about active TSA, TRA, and Local TRA areas and free-form bookings (`AreaMonitor`): 60 seconds before entering, 30 seconds before leaving at the side or the altitude limit, and 15 and 5 minutes before the reservation ends. Areas side by side count as one. Flight levels are compared with the pressure altitude of MSFS and X-Plane 12. Each call sounds once.
+- Show the Russian side of the border as a forbidden area (`AdizAirspace.CreateForbiddenArea`). It is made from the border in the outline of EFD400. Its other sides, in the Gulf of Finland and inland, are approximate and are drawn without a line.
+- AAR: MSFS AAR Bridge 1.2.0 with protocol 2 spreads each portion over one to three seconds (`module_post_sim_systems_update`) and never writes a repeated operation twice. It finds tanks after index gaps, tries both fuel systems, and offers only confirmed write methods. Protocol 1 is removed: VTSD asks for the update when an older bridge is installed.
+- AAR: MSFS AAR Bridge 1.2.0 ends every operation before VTSD stops waiting for it (`expiresAtUnixMs`), tolerates short read failures, accepts aircraft with unusable fuel, retries giving back the A32NX refuel rate, and parses requests without recursion.
+- AAR: fill and empty the tanks in the aircraft's own order. `MsfsTankPriorityReader` reads `Priority` from `flight_model.cfg`. The A32NX family is refueled in steps instead of all at once, and the `aliases` write method is removed.
+- AAR: leave out the tiny engine supply tanks of the FlyByWire A380X, so that its fuel tanks can be refueled.
+- AAR: measure the tanks after a lost bridge answer instead of reporting zero or trying another write method. A result that cannot be measured is `Unknown` and is not acknowledged.
+- AAR: the TacticalLink server evens out partial writes with the next portion and continues by itself after a fuel interruption (`RecoverFromFuelInterruption`). The server must be updated for this.
+
+## 0.16.4 - 2026-12-25
 All changes since 0.16.2, the previous final version. The release candidate sections below have the details.
 - Display: turn the map, compass, and scope together at 60 Hz (`TurnRateHz` replaces `RenderRateFps`), and draw less for each frame (`ScopeTextCache`, `TrailThinner`, `OutlineSimplifier`).
 - Airspace: always draw the ADIZ, show V-LARA bookings up to three hours ahead, and keep bookings through feed outages.

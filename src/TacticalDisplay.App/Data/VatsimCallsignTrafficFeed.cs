@@ -10,7 +10,7 @@ using TacticalDisplay.Core.Services;
 
 namespace TacticalDisplay.App.Data;
 
-public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource, IAarFuelAdapter, IAarBridgeRuntimeStatusSource, ICallsignCorrection
+public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource, IAarFuelAdapter, IOwnFuelSource, IAarBridgeRuntimeStatusSource, ICallsignCorrection
 {
     private const string LogSource = "VATSIM";
     private const int RequiredStableCallsignMatches = 2;
@@ -114,6 +114,7 @@ public sealed class VatsimCallsignTrafficFeed : ITrafficDataFeed, IAarPoseSource
     public bool IsAvailable => _inner is IAarFuelAdapter adapter && adapter.IsAvailable;
     public bool CanReadFuel => _inner is IAarFuelAdapter adapter && adapter.CanReadFuel;
     public bool CanWriteFuel => _inner is IAarFuelAdapter adapter && adapter.CanWriteFuel;
+    public AarFuelReading? ReadOwnFuel() => (_inner as IOwnFuelSource)?.ReadOwnFuel();
     public AarFuelReading? ReadFuel() => _inner is IAarFuelAdapter adapter ? adapter.ReadFuel() : null;
     public Task<AarFuelApplyResult> ApplyFuelDeltaKgAsync(double deltaKg, CancellationToken cancellationToken) => _inner is IAarFuelAdapter adapter
         ? adapter.ApplyFuelDeltaKgAsync(deltaKg, cancellationToken)

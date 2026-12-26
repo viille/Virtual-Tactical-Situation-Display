@@ -1,0 +1,704 @@
+<Window x:Class="TacticalDisplay.App.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:TacticalDisplay.App.Controls"
+        Title="VTSD Settings"
+        Icon="Assets/VTSD.png"
+        MinWidth="620"
+        MinHeight="420"
+        Topmost="{Binding IsAlwaysOnTop, Mode=OneWay}"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="#102028"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <Style TargetType="GroupBox">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GroupBox">
+                        <Border BorderBrush="#355A56" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <DockPanel>
+                                <ContentPresenter DockPanel.Dock="Top" ContentSource="Header" TextElement.FontWeight="Bold" Margin="0,0,0,6" />
+                                <ContentPresenter />
+                            </DockPanel>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#D9F2EC" />
+            <Setter Property="Background" Value="#283843" />
+            <Setter Property="BorderBrush" Value="#617480" />
+            <Setter Property="Padding" Value="12,5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="#35505C" /></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Frame" Property="Background" Value="#254840" /></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#FFFFFF" /></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Tag tells whether the color is selected. -->
+        <Style x:Key="SwatchStyle" TargetType="Button">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame" Padding="3" BorderThickness="2" BorderBrush="Transparent" Background="#071015">
+                            <Border Width="20" Height="20" Background="{TemplateBinding Background}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#607D8B" /></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#607D8B" /></Trigger>
+                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#FFFFFF" /></DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- The hues of the slider, from MapColors.MinHue to MaxHue. -->
+        <LinearGradientBrush x:Key="HueBrush" StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Offset="0" Color="#FF8000" />
+            <GradientStop Offset="0.103" Color="#FFFF00" />
+            <GradientStop Offset="0.31" Color="#00FF00" />
+            <GradientStop Offset="0.517" Color="#00FFFF" />
+            <GradientStop Offset="0.724" Color="#0000FF" />
+            <GradientStop Offset="0.931" Color="#FF00FF" />
+            <GradientStop Offset="1" Color="#FF00AA" />
+        </LinearGradientBrush>
+        <Style TargetType="TextBox">
+            <Setter Property="Foreground" Value="#D9F2EC" />
+            <Setter Property="Background" Value="#071015" />
+            <Setter Property="BorderBrush" Value="#617480" />
+            <Setter Property="CaretBrush" Value="#D9F2EC" />
+            <Setter Property="Padding" Value="4,3" />
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="10">
+        <TextBlock DockPanel.Dock="Bottom" Text="Changes are saved automatically." Foreground="#7CB9A9" Margin="0,8,0,0" />
+        <TabControl x:Name="Tabs" TabStripPlacement="Left" Background="#142830" BorderBrush="#355A56">
+            <TabControl.Resources>
+                <Style TargetType="TabItem">
+                    <Setter Property="Foreground" Value="#D9F2EC" />
+                    <Setter Property="Background" Value="#192F38" />
+                    <Setter Property="Padding" Value="14,10" />
+                    <Setter Property="MinWidth" Value="120" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="TabItem">
+                                <Border x:Name="HeaderBorder" Background="{TemplateBinding Background}"
+                                        BorderBrush="#355A56" BorderThickness="1" Margin="0,0,2,2"
+                                        Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="HeaderBorder" Property="Background" Value="#284651" />
+                                    </Trigger>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter TargetName="HeaderBorder" Property="Background" Value="#254840" />
+                                        <Setter TargetName="HeaderBorder" Property="BorderBrush" Value="#9AFAD7" />
+                                    </Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                        <Setter TargetName="HeaderBorder" Property="BorderBrush" Value="#FFFFFF" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </TabControl.Resources>
+                <TabItem Header="Functions">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="8,8,8,0">
+                            <TextBlock Text="Choose what you want in your VTSD. A function that is off shows nothing and makes no sound, also on the tablet." Foreground="#D9F2EC" TextWrapping="Wrap" Margin="0,0,0,8" />
+                            <GroupBox Header="Warnings" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <CheckBox Content="ADIZ and Russian border" IsChecked="{Binding AdizWarnings, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" />
+                                    <TextBlock Text="Warns before you reach them, and inside. The areas stay on the map." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
+                                    <CheckBox Content="Active TSA and TRA areas" IsChecked="{Binding AreaAlerts, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" />
+                                    <TextBlock Text="Tells before you fly into one, before you leave it, and before its reservation ends." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
+                                    <CheckBox Content="Bingo fuel" IsChecked="{Binding BingoFuel, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" />
+                                    <TextBlock Text="The FUEL button: when to leave for an airport or a tanker." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="ATC" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <CheckBox Content="Push numbers" IsChecked="{Binding PushNumbers, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" />
+                                    <TextBlock Text="A short number for each open frequency, the same for everyone on TacticalLink: say &quot;push 4&quot; instead of the frequency. The list then always reaches 100 NM." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="Air Refueling" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <CheckBox Content="Air refueling" IsChecked="{Binding AirRefueling, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" IsEnabled="{Binding CanSwitchAirRefueling}" />
+                                    <TextBlock Text="The AAR panel and JOIN AS TANKER. While you are a tanker or refueling, it cannot be turned off." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
+                                    <CheckBox Content="Voice calls" IsChecked="{Binding RefuelingSounds, Mode=TwoWay}" Foreground="#D9F2EC" Margin="22,10,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <TextBlock Text="The tanker hears each step. Both crews hear a breakaway." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="44,2,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <CheckBox Content="TACAN and way to the tanker" IsChecked="{Binding TankerGuidance, Mode=TwoWay}" Foreground="#D9F2EC" Margin="22,10,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <TextBlock Text="For the receiver, in the panel and on the map." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="44,2,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <CheckBox Content="Tracks of other tankers" IsChecked="{Binding TankerTracks, Mode=TwoWay}" Foreground="#D9F2EC" Margin="22,10,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <TextBlock Text="On the map while the panel is open. Your own track always shows." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="44,2,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="After the Flight" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <CheckBox Content="Flight report" IsChecked="{Binding FlightReports, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" />
+                                    <TextBlock Text="The REPORT button: times, route, and fuel of your last flights, ready to copy into the report of your group. VTSD sends it nowhere." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
+                                    <CheckBox Content="Record flights for Tacview" IsChecked="{Binding RecordFlights, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" />
+                                    <TextBlock Text="From taxi to parking: your aircraft and the traffic you see. The files have the callsigns of other pilots and stay on this computer. Delete old ones yourself." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
+                                    <Button Content="OPEN RECORDINGS" Command="{Binding Flights.OpenFolderCommand}" HorizontalAlignment="Left" Margin="22,8,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="Buttons" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="Which buttons are beside the radar, also on the tablet. A hidden button keeps its hotkey. DCLR, INT, KNEE, and TAC come back while they are on." Foreground="#7CB9A9" TextWrapping="Wrap" />
+                                    <WrapPanel Margin="0,8,0,4">
+                                        <Button Content="ESSENTIAL" Command="{Binding Buttons.ShowEssentialCommand}" ToolTip="Only the buttons that a new pilot needs" Width="110" Margin="0,0,8,0" />
+                                        <Button Content="ALL" Command="{Binding Buttons.ShowAllCommand}" ToolTip="Every button" Width="110" />
+                                    </WrapPanel>
+                                    <ItemsControl ItemsSource="{Binding Buttons.All}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding IsShown, Mode=TwoWay}" Margin="0,5,0,0" AutomationProperties.Name="{Binding Name}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding Name}" Foreground="#D9F2EC" FontFamily="Consolas" FontWeight="SemiBold" Width="70" />
+                                                        <TextBlock Text="{Binding Text}" Foreground="#7CB9A9" />
+                                                    </StackPanel>
+                                                </CheckBox>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </GroupBox>
+                            <TextBlock Text="Map layers, open ATC, and reservations are under Display. Sounds, VATSIM callsigns, and the tablet have their own switches under Sound and Online." Foreground="#7CB9A9" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem Header="Display">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="8,8,8,0">
+                            <GroupBox Header="Map and Scope" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding MapOpacityText}"
+                                               Foreground="#7CB9A9"
+                                               Margin="4,0,4,0" />
+                                    <Slider Minimum="0"
+                                            Maximum="100"
+                                            TickFrequency="10"
+                                            IsSnapToTickEnabled="True"
+                                            Value="{Binding MapOpacityPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            Margin="4,2,4,0" />
+                                    <TextBlock Text="{Binding MapLabelBackgroundOpacityText}"
+                                               Foreground="#7CB9A9"
+                                               Margin="4,8,4,0" />
+                                    <Slider Minimum="0"
+                                            Maximum="100"
+                                            TickFrequency="10"
+                                            IsSnapToTickEnabled="True"
+                                            Value="{Binding MapLabelBackgroundOpacityPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            Margin="4,2,4,0" />
+                                    <TextBlock Text="{Binding DisplayRefreshRateHz, StringFormat='Smoothness in turns: {0:0} times a second'}"
+                                               Foreground="#7CB9A9"
+                                               Margin="4,8,4,0" />
+                                    <Slider Minimum="10" Maximum="120" TickFrequency="1"
+                                            IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Smoothness in turns"
+                                            ToolTip="How often the map and scope are drawn in a turn. Lower it if the simulator or the computer slows down in turns. In straight flight the display is drawn only when there is new data."
+                                            Value="{Binding DisplayRefreshRateHz, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            Margin="4,2,4,0" />
+                                    <TextBlock Text="{Binding TrailLengthText}"
+                                               Foreground="#7CB9A9"
+                                               Margin="4,8,4,0" />
+                                    <Slider Minimum="10" Maximum="600" TickFrequency="10"
+                                            IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Trail length (seconds)"
+                                            ToolTip="How far back in time the target trails reach. Also used on the tablet."
+                                            Value="{Binding TrailLengthSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            Margin="4,2,4,0" />
+                                    <TextBlock Text="Show headings and bearings from"
+                                               Foreground="#7CB9A9"
+                                               Margin="4,8,4,0" />
+                                    <ComboBox ItemsSource="{Binding AvailableDirectionReferences}"
+                                              SelectedItem="{Binding SelectedDirectionReference, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              Width="160" HorizontalAlignment="Left" Margin="4,4,4,0">
+                                        <ComboBox.ItemTemplate><DataTemplate><TextBlock x:Name="Name" Text="{Binding}" /><DataTemplate.Triggers><DataTrigger Binding="{Binding}" Value="TRUE"><Setter TargetName="Name" Property="Text" Value="True north" /></DataTrigger><DataTrigger Binding="{Binding}" Value="MAG"><Setter TargetName="Name" Property="Text" Value="Magnetic north" /></DataTrigger></DataTemplate.Triggers></DataTemplate></ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="Open ATC (VATSIM)" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding AtcText}" Foreground="#9AFAD7" TextWrapping="Wrap" />
+                                    <TextBlock Text="The ATC button beside the scope shows the open positions and their frequencies. A sector is drawn from the controller's callsign, so it can differ from the area the controller really covers. Altitude limits are not shown."
+                                               Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                    <TextBlock Text="Sector boundaries: VAT-Spy Data Project, CC BY-SA 4.0. Approach areas: SimAware TRACON Project"
+                                               Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="Airspace Reservations (V-LARA)" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding AirspaceText}" Foreground="#9AFAD7" />
+                                    <CheckBox Content="Show upcoming reservations" IsChecked="{Binding ShowUpcomingAirspaceBookings, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="#D9F2EC" Margin="0,6,0,0" />
+                                    <TextBlock Text="Countries"
+                                               Foreground="#7CB9A9"
+                                               Margin="0,6,0,0" />
+                                    <ItemsControl ItemsSource="{Binding AirspaceRegionOptions}"
+                                                  Margin="0,2,0,0">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <CheckBox Content="{Binding DisplayName}"
+                                                          IsChecked="{Binding IsEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                          Foreground="#D9F2EC"
+                                                          Margin="0,0,12,0" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="{Binding AirspaceOpacityText}" Foreground="#7CB9A9" Margin="0,6,0,0" />
+                                    <Slider Minimum="10"
+                                            Maximum="100"
+                                            TickFrequency="10"
+                                            IsSnapToTickEnabled="True"
+                                            Value="{Binding AirspaceOpacityPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            Margin="0,2,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem Header="Colors">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="8">
+                        <StackPanel>
+                            <GroupBox Header="Map Colors" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <ItemsControl ItemsSource="{Binding MapColorChoices}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,0,0,6">
+                                                    <DockPanel HorizontalAlignment="Left">
+                                                        <TextBlock Text="{Binding Title}" Width="150" Foreground="#D9F2EC" VerticalAlignment="Center" />
+                                                        <Button DockPanel.Dock="Right" Command="{Binding SelectCustom}" Tag="{Binding IsCustom}" Background="{StaticResource HueBrush}" Style="{StaticResource SwatchStyle}"
+                                                                ToolTip="Your own color" AutomationProperties.Name="{Binding Title, StringFormat={}{0}: your own color}" Cursor="Hand" VerticalAlignment="Center" />
+                                                        <ItemsControl ItemsSource="{Binding Options}" Focusable="False">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <Button Tag="{Binding IsSelected}" Background="{Binding Brush}" Style="{StaticResource SwatchStyle}" Command="{Binding Select}" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}" Cursor="Hand" Margin="0,0,4,0" />
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </DockPanel>
+                                                    <StackPanel Margin="150,2,0,4" MaxWidth="360" HorizontalAlignment="Stretch"
+                                                                Visibility="{Binding IsCustom, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                        <DockPanel Margin="0,3,0,0">
+                                                            <TextBlock Text="Color" Width="90" Foreground="#7CB9A9" VerticalAlignment="Center" />
+                                                            <StackPanel>
+                                                                <Rectangle Height="10" Margin="5,0,5,2" Fill="{StaticResource HueBrush}" />
+                                                                <Slider Minimum="30" Maximum="320" LargeChange="5" SmallChange="5" IsMoveToPointEnabled="True" AutomationProperties.Name="Color"
+                                                                        Value="{Binding Hue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                            </StackPanel>
+                                                        </DockPanel>
+                                                        <DockPanel Margin="0,3,0,0">
+                                                            <TextBlock Text="Strength" Width="90" Foreground="#7CB9A9" VerticalAlignment="Center" />
+                                                            <Grid>
+                                                                <Slider Minimum="0" Maximum="1" LargeChange="0.05" SmallChange="0.05" IsMoveToPointEnabled="True" AutomationProperties.Name="Strength"
+                                                                        Value="{Binding Strength, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                            </Grid>
+                                                        </DockPanel>
+                                                        <DockPanel Margin="0,3,0,0">
+                                                            <TextBlock Text="Brightness" Width="90" Foreground="#7CB9A9" VerticalAlignment="Center" />
+                                                            <Grid>
+                                                                <Slider Minimum="0.5" Maximum="1" LargeChange="0.05" SmallChange="0.05" IsMoveToPointEnabled="True" AutomationProperties.Name="Brightness"
+                                                                        Value="{Binding Brightness, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                            </Grid>
+                                                        </DockPanel>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Border BorderBrush="#355A56" BorderThickness="1" Margin="0,8,0,8">
+                                        <controls:TacticalScopeControl Height="330" IsHitTestVisible="False" ClipToBounds="True"
+                                                                       AutomationProperties.Name="Preview of the map colors"
+                                                                       Picture="{Binding ColorPreviewPicture, Mode=OneTime}"
+                                                                       Airspaces="{Binding ColorPreviewAirspaces, Mode=OneTime}"
+                                                                       AtcSectors="{Binding ColorPreviewAtcSectors, Mode=OneTime}"
+                                                                       Settings="{Binding ColorPreviewSettings}" />
+                                    </Border>
+                                    <TextBlock Text="Top: an active and an upcoming reservation. Bottom: open ATC and the ADIZ." Foreground="#D9F2EC" TextWrapping="Wrap" />
+                                    <TextBlock Foreground="#D9F2EC" TextWrapping="Wrap" Margin="0,2,0,0">
+                                        <Run Text="Traffic, the same for everyone:" />
+                                        <Run Text="friend" Foreground="#78DCFF" FontWeight="Bold" />
+                                        <Run Text="package" Foreground="#50F0AA" FontWeight="Bold" />
+                                        <Run Text="support" Foreground="#F0C864" FontWeight="Bold" />
+                                        <Run Text="enemy" Foreground="#FF5F5F" FontWeight="Bold" />
+                                    </TextBlock>
+                                    <TextBlock Text="The rainbow button gives you any color except red: only the ADIZ and danger are red. The tablet uses the same colors." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                    <Button Content="DEFAULT COLORS" Command="{Binding ResetMapColorsCommand}" HorizontalAlignment="Left" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem Header="Traffic">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="8,8,8,0">
+                            <GroupBox Header="Target Symbols" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <ItemsControl ItemsSource="{Binding TargetSymbols}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel Margin="0,0,0,4">
+                                                    <Grid Width="22" Height="16"><Path Data="{Binding Shape}" Stroke="{Binding Line}" Fill="{Binding Fill}" StrokeThickness="1.5" HorizontalAlignment="Center" VerticalAlignment="Center" /></Grid>
+                                                    <TextBlock Text="{Binding Name}" Width="70" Foreground="#D9F2EC" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding Meaning}" Foreground="#7CB9A9" TextWrapping="Wrap" />
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="To change a symbol: click the target on the scope to go to the next one, or right-click it to choose from the list." Foreground="#D9F2EC" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="Always the Same Symbol" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="Targets with these callsigns get their symbol by themselves. Separate the callsigns with commas, for example HAWK11, HAWK12." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0" />
+                                    <TextBlock Text="Friend" Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                    <TextBox Text="{Binding FriendCallsignsText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Friend callsigns" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                    <TextBlock Text="Package" Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                    <TextBox Text="{Binding PackageCallsignsText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Package callsigns" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                    <TextBlock Text="Support" Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                    <TextBox Text="{Binding SupportCallsignsText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Support callsigns" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="Low Traffic" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="Hide traffic below this altitude (ft). 0 shows all." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0" />
+                                    <TextBox Text="{Binding MinTrackedAltitudeFtText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Hide traffic below (ft)"
+                                             Width="100" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem Header="Simulator">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="8,8,8,0">
+                            <GroupBox Header="Simulator" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <ComboBox Width="190" VerticalContentAlignment="Center"
+                                                  ItemsSource="{Binding AvailableDataSources}"
+                                                  SelectedItem="{Binding SelectedDataSource}">
+                                            <ComboBox.ItemTemplate><DataTemplate><TextBlock x:Name="Name" Text="{Binding}" /><DataTemplate.Triggers><DataTrigger Binding="{Binding}" Value="Demo"><Setter TargetName="Name" Property="Text" Value="Demo, without a simulator" /></DataTrigger><DataTrigger Binding="{Binding}" Value="XPlane 12"><Setter TargetName="Name" Property="Text" Value="X-Plane 12" /></DataTrigger><DataTrigger Binding="{Binding}" Value="Xplane Legacy (XPUIPC)"><Setter TargetName="Name" Property="Text" Value="X-Plane with XPUIPC" /></DataTrigger></DataTemplate.Triggers></DataTemplate></ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                        <Button Content="CONNECT"
+                                                Margin="8,0,0,0"
+                                                Command="{Binding ApplyDataSourceCommand}" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding SourceText}" Foreground="#9AFAD7" Margin="0,4,0,0" />
+                                    <Button Content="OPEN FIRST-START GUIDE" Click="OnFirstStartGuideClick" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                            ToolTip="Choose the simulator, sign in, and test the connections step by step" />
+                                    <StackPanel Margin="0,8,0,0">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ShowMsfsSettings}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+                                        <TextBlock Text="Nothing else is needed. If the connection fails, VTSD asks for the location of MSFS."
+                                                   Foreground="#7CB9A9"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,8,0,0">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ShowXPlane12Settings}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+                                        <TextBlock Text="Address of X-Plane 12 (change it only if X-Plane runs on another computer)" Foreground="#7CB9A9" />
+                                        <TextBox Text="{Binding XPlane12ApiBaseUrlText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="Default: http://localhost:8086/"
+                                                 Margin="0,4,0,0" />
+                                        <TextBlock Text="Default: http://localhost:8086/"
+                                                   Foreground="#7CB9A9"
+                                                   Margin="0,2,0,0" />
+                                        <TextBlock Text="{Binding XPlane12AarStatusText}"
+                                                   Foreground="#D9F2EC"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,6,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,8,0,0">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ShowXPlaneLegacySettings}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+                                        <TextBlock Text="For older X-Plane versions. It needs the XPUIPC plugin in X-Plane\Resources\plugins."
+                                                   Foreground="#7CB9A9"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="AAR Bridge: Refueling in MSFS 2024" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8"
+                                      Visibility="{Binding ShowMsfsSettings, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <StackPanel>
+                                    <TextBlock Text="The bridge moves fuel between the tanks in air refueling. Without it you can still practise with DRY-HOOKUP."
+                                               Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                    <TextBlock Text="Community2024 folder" Foreground="#7CB9A9" />
+                                    <TextBox Text="{Binding Settings.Msfs2024CommunityFolder, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                             Margin="0,4,0,4" />
+                                    <WrapPanel>
+                                        <Button Content="SELECT FOLDER" Command="{Binding SelectMsfs2024CommunityFolderCommand}" Margin="0,0,6,0" Padding="6,4" />
+                                        <Button Content="INSTALL / UPDATE" Command="{Binding InstallMsfsAarBridgeCommand}" Margin="0,0,6,0" Padding="6,4" />
+                                        <Button Content="UNINSTALL" Command="{Binding UninstallMsfsAarBridgeCommand}" Padding="6,4" />
+                                    </WrapPanel>
+                                    <TextBlock Text="{Binding MsfsAarBridgeNoticeText}" Visibility="{Binding HasMsfsAarBridgeNotice, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                               Foreground="#F0C060" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                    <TextBlock Text="{Binding MsfsAarBridgeStatusText}" Foreground="#D9F2EC" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem Header="Online">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="8,8,8,0">
+                            <GroupBox Header="Callsigns from VATSIM" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <CheckBox Content="Show the VATSIM callsigns of the traffic"
+                                              IsChecked="{Binding VatsimCallsignLookupEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              Foreground="#9AFAD7"
+                                              Margin="4,8,4,0" />
+                                    <TextBlock Text="Your own callsign, if you are not signed in to VTSD Cloud"
+                                               Foreground="#7CB9A9"
+                                               Margin="4,8,4,0" />
+                                    <TextBox Text="{Binding OwnCallsign, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             ToolTip="VTSD then knows which VATSIM pilot is you, and does not give your callsign to another aircraft"
+                                             Margin="4,4,4,0" />
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="TacticalLink" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding TacticalLinkIdentityText}" Foreground="#D9F2EC" />
+                                    <TextBlock Text="{Binding TacticalLinkAircraftTypeText}" Foreground="#9AFAD7" Margin="0,4,0,0" />
+                                    <TextBlock Text="Your aircraft type comes from your VATSIM flight plan."
+                                               Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                    <CheckBox Content="Reconnect automatically"
+                                              IsChecked="{Binding TacticalLinkAutoReconnect, Mode=TwoWay}"
+                                              Foreground="#D9F2EC" Margin="0,8,0,0" />
+                                    <TextBlock Text="Send my position, times a second" Foreground="#7CB9A9" Margin="0,8,0,0" />
+                                    <ComboBox ItemsSource="{Binding TacticalLinkTelemetryRateOptions}"
+                                              SelectedItem="{Binding TacticalLinkTelemetryRateHz, Mode=TwoWay}"
+                                              Width="100" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                                    <TextBlock Text="Show other users within (NM, 10 to 500)" Foreground="#7CB9A9" Margin="0,8,0,0" />
+                                    <TextBox Text="{Binding TacticalLinkInterestRadiusNm, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                             Width="100" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="VTSD Cloud" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="Sign in with VATSIM to get shared maps and kneepads and to use TacticalLink."
+                                               Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                    <Button Content="OPEN VTSD CLOUD" Click="OnOpenCloudClick" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="Tablet" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <CheckBox Content="Enable tablet display"
+                                              IsChecked="{Binding WebServerEnabled, Mode=TwoWay}"
+                                              Foreground="#D9F2EC" />
+                                    <TextBlock Text="{Binding WebDisplayText}" Foreground="#9AFAD7"
+                                               TextWrapping="Wrap" Margin="0,6,0,0" />
+                                    <TextBlock Text="{Binding WebDisplayPairingText}" Foreground="#D9F2EC"
+                                               TextWrapping="Wrap" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem Header="Sound">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="8,8,8,0">
+                            <GroupBox Header="Alert Sounds" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="The ADIZ, the Russian border, and active TSA and TRA areas have a sound. Press ACK in the warning, or its hotkey, to stop it. It comes back if the situation gets worse."
+                                               Foreground="#7CB9A9" TextWrapping="Wrap" />
+                                    <ComboBox ItemsSource="{Binding AlertSoundOptions}" SelectedIndex="{Binding AlertSoundIndex, Mode=TwoWay}"
+                                              Width="160" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                                    <CheckBox Content="Remind me if the ACK hotkey is not set" IsChecked="{Binding AckHotkeyReminder, Mode=TwoWay}" Foreground="#9AFAD7" Margin="0,8,0,0" />
+                                    <TextBlock Text="{Binding AlertVolumeText}" Foreground="#7CB9A9" Margin="0,8,0,0" />
+                                    <Slider Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
+                                            Value="{Binding AlertVolumePercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,0" />
+                                    <TextBlock Text="Output device" Foreground="#7CB9A9" Margin="0,8,0,0" />
+                                    <ComboBox ItemsSource="{Binding AlertDevices}" SelectedItem="{Binding SelectedAlertDevice, Mode=TwoWay}" Margin="0,4,0,0" />
+                                    <Button Content="TEST" Command="{Binding TestAlertSoundCommand}" Width="100" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem x:Name="HotkeysTab" Header="Hotkeys">
+                    <DockPanel Margin="8">
+                        <TextBlock DockPanel.Dock="Top" Text="Click a key or button to change it, then press the new one. Delete removes it, and Esc leaves it as it was. Hotkeys also work while the simulator is in front."
+                                   Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,0,0,10" />
+                        <Border DockPanel.Dock="Top" BorderBrush="#F0C060" BorderThickness="1" Padding="8,6" Margin="0,0,0,10"
+                                Visibility="{Binding HasAckHotkeyNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="NOT NEEDED" Click="OnAckNotNeededClick" VerticalAlignment="Center" Margin="10,0,0,0"
+                                        ToolTip="Turns this reminder off. You can turn it on again under Sound." />
+                                <TextBlock Text="ACK has no key yet. It stops the sound of a warning without the mouse. Choose a key or button on the first row."
+                                           Foreground="#F0C060" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <Button DockPanel.Dock="Bottom" Content="DEFAULT HOTKEYS" Command="{Binding ResetHotkeysCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                        <Grid DockPanel.Dock="Top" Margin="0,0,18,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="34" /><ColumnDefinition Width="*" /><ColumnDefinition Width="130" /><ColumnDefinition Width="140" /></Grid.ColumnDefinitions>
+                            <TextBlock Text="On" Foreground="#7CB9A9" />
+                            <TextBlock Grid.Column="1" Text="Action" Foreground="#7CB9A9" />
+                            <TextBlock Grid.Column="2" Text="Keyboard" Foreground="#7CB9A9" />
+                            <TextBlock Grid.Column="3" Text="Gamepad or joystick" Foreground="#7CB9A9" />
+                        </Grid>
+                        <ScrollViewer VerticalScrollBarVisibility="Visible">
+                            <ItemsControl ItemsSource="{Binding HotkeyRows}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,5">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="34" /><ColumnDefinition Width="*" /><ColumnDefinition Width="130" /><ColumnDefinition Width="140" /></Grid.ColumnDefinitions>
+                                            <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="{Binding DisplayName}" />
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                <TextBlock Text="{Binding DisplayName}" Foreground="#D9F2EC" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding ConflictText}" Foreground="#F0C060" TextWrapping="Wrap">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding ConflictText}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Content="{Binding KeyboardDisplay}" Click="OnSetKeyboardHotkeyClick" Focusable="False" Margin="0,0,8,0" Padding="4,4"
+                                                                ToolTip="Click to change the key">
+                                                            <Button.Style>
+                                                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                                    <Style.Triggers><DataTrigger Binding="{Binding IsKeyboardCaptureActive}" Value="True"><Setter Property="Background" Value="#254840" /><Setter Property="BorderBrush" Value="#9AFAD7" /></DataTrigger></Style.Triggers>
+                                                                </Style>
+                                                            </Button.Style>
+                                                        </Button>
+                                            <Button Grid.Column="3" Content="{Binding GamepadDisplay}" Click="OnSetGamepadHotkeyClick" Focusable="False" Margin="0,0,8,0" Padding="4,4"
+                                                                ToolTip="Click to change the button">
+                                                            <Button.Style>
+                                                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                                    <Style.Triggers><DataTrigger Binding="{Binding IsGamepadCaptureActive}" Value="True"><Setter Property="Background" Value="#254840" /><Setter Property="BorderBrush" Value="#9AFAD7" /></DataTrigger></Style.Triggers>
+                                                                </Style>
+                                                            </Button.Style>
+                                                        </Button>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </TabItem>
+                <TabItem Header="Support">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="8,8,8,0">
+                            <GroupBox Header="Updates" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <CheckBox Content="Receive beta versions"
+                                              IsChecked="{Binding ReceivePrereleaseUpdates, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              Foreground="#9AFAD7" />
+                                    <TextBlock Text="Offers release candidates (rc) as well as final versions. Beta versions can have more faults. Updates are also checked when VTSD starts."
+                                               Foreground="#7CB9A9"
+                                               TextWrapping="Wrap"
+                                               Margin="0,6,0,0" />
+                                    <Button x:Name="CheckForUpdatesButton" Content="CHECK FOR UPDATES" HorizontalAlignment="Left"
+                                            Click="OnCheckForUpdatesClicked"
+                                            Margin="0,8,0,0" />
+                                    <TextBlock x:Name="UpdateCheckStatusText" Foreground="#D9F2EC" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,6,0,0" />
+                                    <Button Content="INSTALL LATEST FINAL VERSION" HorizontalAlignment="Left"
+                                            Click="OnInstallFinalVersionClicked"
+                                            Visibility="{Binding CanReturnToFinalVersion, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                            Margin="0,8,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="Privacy" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="Once a day, and after an update, VTSD sends an anonymous message with only an installation ID and the app version."
+                                               Foreground="#7CB9A9"
+                                               TextWrapping="Wrap" />
+                                    <CheckBox Content="Also share technical information"
+                                              IsChecked="{Binding DiagnosticTelemetryEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              Margin="0,8,0,0"
+                                              Foreground="#9AFAD7" />
+                                    <TextBlock Text="Optional, and never about your flight. Sends app settings and system information, such as data source mode, map toggles, web display setting, OS version, and kneepad page count, and VTSD Cloud events such as sign-in and sync results."
+                                               Foreground="#7CB9A9"
+                                               TextWrapping="Wrap"
+                                               Margin="0,4,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="Report a Problem" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="1. Turn on the log. 2. Repeat the problem. 3. Send the report." Foreground="#D9F2EC" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                    <CheckBox Content="Write a debug log for 30 minutes"
+                                              IsChecked="{Binding DataSourceDebugLoggingEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              Foreground="#9AFAD7" />
+                                    <CheckBox Content="Include TacticalLink in the log" IsChecked="{Binding TacticalLinkDebugDiagnostics, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,8,0,0" />
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <Button Content="SEND REPORT" Click="OnSendDebugReportClicked" Margin="0,0,8,0" />
+                                        <Button Content="OPEN LOG FOLDER" Command="{Binding OpenDebugLogFolderCommand}" />
+                                    </WrapPanel>
+                                    <TextBlock Text="The log is off at every start. It contains flight, simulator, callsign, airspace, tablet, and app information, and is in %APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log"
+                                               Foreground="#7CB9A9"
+                                               TextWrapping="Wrap"
+                                               Margin="0,4,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="Kneepad Web Pages" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="Signs you out of all web pages that you have opened in the kneepad." Foreground="#7CB9A9" TextWrapping="Wrap" />
+                                    <Button Content="SIGN OUT" Command="{Binding ClearWebViewCookiesCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

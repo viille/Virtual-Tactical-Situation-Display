@@ -69,12 +69,30 @@ public sealed class HotkeyBindingViewModel : ViewModelBase
     }
 
     public string KeyboardDisplay => IsKeyboardCaptureActive
-        ? "Press..."
-        : string.IsNullOrWhiteSpace(Keyboard) ? "Unassigned" : Keyboard;
+        ? "Press now..."
+        : string.IsNullOrWhiteSpace(Keyboard) ? "Not set" : Keyboard;
 
     public string GamepadDisplay => IsGamepadCaptureActive
-        ? "Press..."
-        : string.IsNullOrWhiteSpace(Gamepad) ? "Unassigned" : Gamepad;
+        ? "Press now..."
+        : string.IsNullOrWhiteSpace(Gamepad) ? "Not set" : Gamepad;
+
+    /// <summary>Tells when another action has the same key or button; empty otherwise.</summary>
+    public string ConflictText { get; private set; } = string.Empty;
+
+    public static void FindConflicts(IReadOnlyCollection<HotkeyBindingViewModel> rows)
+    {
+        foreach (var row in rows)
+        {
+            var other = rows.FirstOrDefault(other => other != row && row.IsEnabled && other.IsEnabled && (IsSame(row.Keyboard, other.Keyboard) || IsSame(row.Gamepad, other.Gamepad)));
+            var text = other is null ? string.Empty : $"Also used for: {other.DisplayName}";
+            if (row.ConflictText == text) continue;
+            row.ConflictText = text;
+            row.Raise(nameof(ConflictText));
+        }
+    }
+
+    private static bool IsSame(string binding, string other) =>
+        !string.IsNullOrWhiteSpace(binding) && string.Equals(binding, other, StringComparison.OrdinalIgnoreCase);
 
     public bool IsKeyboardCaptureActive
     {

@@ -37,6 +37,7 @@
     <PackageReference Include="FSUIPCClientDLL" Version="3.3.16" />
     <PackageReference Include="Markdig" Version="0.41.3" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="8.0.1" />
+    <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3912.50" />
   </ItemGroup>
 
@@ -58,6 +59,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Data\ADIZ.geojson" />
+    <EmbeddedResource Include="Assets\Sounds\*.wav" LogicalName="TacticalDisplay.App.Sounds.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
@@ -85,7 +87,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <Version>0.16.4-rc.10</Version>
+    <Version>0.16.4</Version>
     <AssemblyTitle>VTSD</AssemblyTitle>
     <Product>VTSD</Product>
     <Company>Virtual Tactical Situation Display</Company>

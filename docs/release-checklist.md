@@ -14,17 +14,37 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - The beta setting is remembered after a restart. Turning it off in a candidate build offers the final version, and going back works.
 - Changing a setting while `display.json` is locked shows a warning and does not close the app.
 - The app closes cleanly while the simulator is running.
+- On a computer without VTSD settings, the first-start guide opens once and ends with the question about technical information, with no separate box after it. It marks a running simulator, the VATSIM sign-in returns from the browser, and the test turns to "Connected" when the simulator starts. An update from an older version does not open it.
 - The demo marking, connection guidance, tooltips, and help look right. Starting MSFS after VTSD opens no diagnostics dialog.
-- Hotkeys work, also after several minutes and while the app is busy.
+- Hotkeys work, also after several minutes and while the app is busy. A key, a gamepad button, and a joystick button can be set and removed in the settings; Esc keeps the old one without closing the window.
+- Clicking a target goes through friend, enemy, package, support, and unknown on the desktop and the tablet view follows. Right-clicking it offers the same symbols. Callsigns listed under Traffic get their symbol.
 - Debug logging does not slow the simulator, and turns itself off after 30 minutes.
 
 ## Map and tablet
 - Turn the display off and on while VTSD is open: the picture moves again within a few seconds, and the aircraft are in their current places.
 - The map and compass rose turn smoothly together in slow and fast turns. The memory of the WebView2 processes stays level during a long flight.
+- A briefing PDF opens in the kneepad on the desktop and the tablet: sharp when enlarged, turned with the buttons and the hotkeys, and open at the same page after a restart. A missing file and one with a password give a clear message.
 - The map and a kneepad web page return after their WebView2 browser processes are ended.
+- Rendezvous with two aircraft: the TACAN needle and miles are to the tanker itself, the guidance heading and time lead to 1 NM behind it on a straight leg, they settle again after the tanker turns, and the tanker sees about the same time.
+- Push numbers with two aircraft, after the server has been updated: both see the same number for the same station, also with different ranges, and ATIS has none. Without TacticalLink the list has no numbers.
+- Tanker track with two aircraft, after the server has been updated: `MORE` > `SHARE TRACK` draws the same track for both, `TURN IN` counts to the real turn, and the join time stays about the same through a turn. With the old server the tanker sees `ONLY YOU SEE THE TRACK`.
+- `JOIN AS TANKER` opens the tanker panel at once.
+- The refueling panel on the tablet shows the same as the computer for the tanker and the receiver. A clearance, an accepted request, and `BREAKAWAY` from the tablet reach the other crew, and a double tap gives only one clearance. Without Wi-Fi it says `NO CONNECTION TO VTSD`.
 - A tablet pairs with the code and keeps working after VTSD restarts.
 - `ATC` outlines open area control with a thicker blue line, gives open approach areas a thin line with a wide soft inner edge, and marks open airports with a blue dot and letters for the open services. Its list is beside the map, never on it, and scrolls and folds; the map gets narrower and wider with it.
 - The ADIZ is red at full strength at once after the start, also without a network, with `LARA` off, with any `MAP` choice, and with the lowest area opacity.
+- Flying towards the ADIZ shows a warning on the desktop and the tablet, and `ADIZ - TURN AWAY` inside it, also over the kneepad and its web pages. It is at the bottom of the display and never covers the heading; in the desktop kneepad it has its own row.
+- `CLEARANCE` in the warning silences the ADIZ and leaves `ADIZ CLEARED` on the display, on the desktop, the tablet, and over the desktop kneepad. A double click does not turn it off again. The Russian border still warns, without the button. The clearance is gone after a restart.
+- The alerts sound in the chosen device, over the sound of the simulator, and TEST plays one. ACK stops the sound from the hotkey, and from its button on the desktop and the tablet, which then shows ACKED. `ACK HOTKEY NOT SET` in the status bar opens the hotkeys and goes away when a key is set. An unplugged headset does not stop the app, and the sound then comes from the Windows default device.
+- In a refueling with two aircraft, the tanker hears a new request, contact, disconnect, and refueling complete, each once. The receiver hears only a breakaway, and the tanker hears that too.
+- `ESSENTIAL` and `ALL` change the buttons at once on the computer and the tablet, without leftover lines between them. With `DCLR` hidden, its hotkey brings the button back until declutter is off.
+- Each switch in the `Functions` tab takes effect at once, also on the tablet, and is kept after a restart. `Air refueling` cannot be turned off as a joined tanker or during a refueling.
+- Fly from parking to parking in MSFS and in X-Plane 12 with `Record flights for Tacview` on. `FLIGHT REPORT READY` appears about two minutes after parking, or when the simulator closes. The times match the flight, a touch-and-go does not start a new report, each `COPY` puts its field on the clipboard, and the flights are still there after a restart.
+- The recording opens in Tacview. In a right turn, your aircraft and another one bank to the right, and in a climb the nose is up. Warnings, takeoff, landing, and refueling steps are in the event list.
+- `FUEL` opens its panel in the small window too, Enter chooses an airport, and a click outside closes it. In MSFS without the bridge and in X-Plane 12, the fuel matches the aircraft, bingo appears after about 10 NM, and arriving after leaving at bingo leaves about the reserve. A tanker as the destination works on its track.
+- An active TSA or TRA calls before it is entered, before it is left at the side and at the altitude limit, and 15 and 5 minutes before its reservation ends. With the altimeter at 1013 hPa and weather far from the standard, the altitude call matches the altimeter in MSFS and X-Plane 12. Turning inside it does not cause calls all the time, and neither does crossing between areas booked side by side.
+- The gear opens the settings in their own window and brings them to the front when pressed again; `Ctrl+H` also closes them. The window stays above VTSD, above the simulator only with the pin on, comes back in the same place, and is visible after its screen has been removed. Hotkeys, Cloud, and the debug report open over it, and all changes are still there after a restart.
+- New map colors, also from the sliders of the rainbow button while they move, show at once in the preview, on the scope, in the ATC list, and on the tablet, stay after a restart, and `DEFAULT COLORS` brings yellow and blue back. The ADIZ stays red.
 - Reserved airspace shows its altitude block. Active reservations are filled yellow; upcoming ones have a dashed yellow outline and the start time.
 - The buttons are in the same places on the desktop and the tablet, and all fit when the window is at its smallest.
 
@@ -32,7 +52,6 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - MSFS traffic shows, and formation members get the right callsigns. The debug log has the `atcId` and `model` of aircraft drawn by other programs.
 - The own aircraft does not show as a target in MSFS, on the ground or in fast flight, and a wingman in close formation does. Other players show in MSFS multiplayer and on VATSIM.
 - Right-clicking a target lists the pilots nearby. A corrected callsign moves from the aircraft that had it, stays, and reaches another TacticalLink member.
-- Clicking a target goes through friend, enemy, package, support, and unknown, and the tablet follows. Right-clicking it offers the same symbols.
 - A tight formation that VTSD cannot tell apart shows the name of the flight.
 - With an older bridge installed, the notice shows and UPDATE BRIDGE installs the new one.
 
@@ -43,3 +62,5 @@ Until these pass, refueling stays marked as experimental.
 - The transfer ends without an error when the tanker reaches its reserve and when the receiver is full.
 - `JOIN AS TANKER` changes to leaving the tanker mode at once, and the tanker can be set available.
 - The selected tanker, receiver, and request stay selected while the refueling panel updates.
+- The refueling panel opens with JOIN AS TANKER and when a refueling starts. Its lights, large button, and radio calls follow each phase for both crews, also in a dry-hookup, where no fuel moves.
+- With the panel closed during a refueling, BREAKAWAY is beside the scope. The ATC list folds while the panel is open and comes back after it. Nothing is cut off at the smallest window size.

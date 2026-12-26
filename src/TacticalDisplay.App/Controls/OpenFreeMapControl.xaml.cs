@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -16,7 +15,6 @@ namespace TacticalDisplay.App.Controls;
 
 public partial class OpenFreeMapControl : UserControl
 {
-    private const double MetersPerNauticalMile = 1852.0;
     private const string WebView2RuntimeDownloadUrl = "https://developer.microsoft.com/en-us/microsoft-edge/webview2/";
 
     private static readonly JsonSerializerOptions JsonOptions = new()

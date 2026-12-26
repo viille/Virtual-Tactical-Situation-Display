@@ -215,6 +215,16 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 return;
             }
 
+            if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && path == "/api/kneepad-pdf")
+            {
+                timeout.CancelAfter(ImageTimeout);
+                if (_viewModel.KneepadPdf is { } pdf)
+                    await WriteImageAsync(stream, "image/png", pdf.Png, cancellationToken).ConfigureAwait(false);
+                else
+                    await WriteResponseAsync(stream, 404, "Not Found", "text/plain; charset=utf-8", "Kneepad PDF not found.", cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             if (string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase) && path == "/api/command")
             {
                 var commandRequest = ParseCommand(body);
@@ -410,7 +420,11 @@ public sealed class WebDisplayServer : IAsyncDisposable
             _ => "image/png"
         };
 
-        var bodyBytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+        await WriteImageAsync(stream, contentType, await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task WriteImageAsync(NetworkStream stream, string contentType, byte[] bodyBytes, CancellationToken cancellationToken)
+    {
         var header =
             "HTTP/1.1 200 OK\r\n" +
             $"Content-Type: {contentType}\r\n" +
@@ -463,6 +477,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
     }
 
     /// <summary>One or two pixels on a tablet.</summary>
+    private WebAarPanel? BuildAarPanel() => _viewModel.CanShowAarPanel ? WebAarPanel.Create(_viewModel.Aar) : null;
+
     private const double TrailStepInRanges = 1.0 / 300;
 
     private (WebSnapshot Snapshot, AirspaceRequest Airspaces, string? ImagePath) BuildSnapshot()
@@ -508,7 +524,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 kneepad,
                 null,
                 null,
-                []), airspaceRequest, imagePath);
+                [])
+            {
+                Aar = BuildAarPanel()
+            }, airspaceRequest, imagePath);
         }
 
         var ownship = picture.Ownship;
@@ -580,8 +599,21 @@ public sealed class WebDisplayServer : IAsyncDisposable
                     GeoMath.InitialBearingDeg(ownship.LatitudeDeg, ownship.LongitudeDeg, bullLat, bullLon))
                 : null)
         {
+            Aar = BuildAarPanel(),
             DemoBanner = _viewModel.IsDemo ? _viewModel.DemoBannerText : "",
+            HasAdizClearance = _viewModel.HasAdizClearance,
+            AlertText = _viewModel.AlertText,
+            CanClearAdiz = _viewModel.CanClearAdiz,
+            ShowsAck = _viewModel.ShowsAck,
+            NeedsAck = _viewModel.NeedsAck,
+            IsAlertUrgent = _viewModel.IsAlertUrgent,
+            BingoText = _viewModel.Bingo.Readout,
+            HiddenButtons = _viewModel.Buttons.Hidden,
+            BingoLevel = _viewModel.Bingo.IsWarning ? "warning" : _viewModel.Bingo.IsCaution ? "caution" : "",
             ShowAtcSectors = settings.ShowAtcSectors,
+            ActiveColor = MapColors.Active(settings).Rgb,
+            UpcomingColor = MapColors.Upcoming(settings).Rgb,
+            AtcColor = MapColors.Atc(settings).Rgb,
             AtcSectors = _viewModel.AtcSectors,
             AtcList = _viewModel.AtcList,
             AtcListNote = _viewModel.AtcListNote,
@@ -598,6 +630,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         var page = pages[pageIndex];
         var mode = string.Equals(page.ContentMode, "Image", StringComparison.OrdinalIgnoreCase) ? "Image" :
             string.Equals(page.ContentMode, "Url", StringComparison.OrdinalIgnoreCase) ? "Url" :
+            string.Equals(page.ContentMode, "Pdf", StringComparison.OrdinalIgnoreCase) ? "Pdf" :
             string.Equals(page.ContentMode, "Mission", StringComparison.OrdinalIgnoreCase) ? "Mission" :
             "Empty";
         var url = NormalizeKneepadUrl(page.Url);
@@ -610,7 +643,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
             mode,
             page.MissionInformation,
             false,
-            mode == "Url" && Uri.TryCreate(url, UriKind.Absolute, out _) ? url : string.Empty);
+            mode == "Url" && Uri.TryCreate(url, UriKind.Absolute, out _) ? url : string.Empty,
+            PdfPageText: mode == "Pdf" ? _viewModel.KneepadPdfPageText : null,
+            PdfVersion: mode == "Pdf" ? _viewModel.KneepadPdf?.Version : null,
+            PdfMessage: mode == "Pdf" ? _viewModel.KneepadPdfMessage : null);
     }
 
     private static string NormalizeKneepadUrl(string? value)
@@ -645,12 +681,12 @@ public sealed class WebDisplayServer : IAsyncDisposable
     {
         var nowUtc = DateTimeOffset.UtcNow;
         return request.Areas
-            .Where(area => request.Show || AdizAirspace.IsAdiz(area))
+            .Where(area => request.Show || AdizAirspace.IsAlwaysShown(area))
             .Select(area => AirspaceBookingVisibility.Resolve(area, nowUtc, request.ShowUpcoming))
-            .Where(area => !request.OnlyActive || area.IsActive || area.IsUpcoming || AdizAirspace.IsAdiz(area))
+            .Where(area => !request.OnlyActive || area.IsActive || area.IsUpcoming || AdizAirspace.IsAlwaysShown(area))
             .Select(area =>
             {
-                var isAdiz = AdizAirspace.IsAdiz(area);
+                var isAdiz = AdizAirspace.IsAlwaysShown(area);
                 var activeNow = area.IsActive || area.IsUpcoming && area.ReservationStartUtc <= DateTimeOffset.UtcNow && area.ReservationEndUtc > DateTimeOffset.UtcNow;
                 var upcoming = area.IsUpcoming && !activeNow;
                 return new WebAirspace(
@@ -658,6 +694,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                     area.Type,
                     activeNow,
                     isAdiz,
+                    AdizAirspace.IsForbidden(area),
                     upcoming ? AirspaceLabel.UpcomingTitles(area) : [area.Name],
                     AirspaceLabel.Block(area),
                     upcoming && area.ReservationEndUtc.HasValue,
@@ -762,6 +799,12 @@ public sealed class WebDisplayServer : IAsyncDisposable
             case "area":
                 _viewModel.ToggleControlledAirspaceCommand.Execute(null);
                 break;
+            case "ack":
+                _viewModel.AcknowledgeAlertCommand.Execute(null);
+                break;
+            case "adiz-clearance":
+                _viewModel.ToggleAdizClearanceCommand.Execute(null);
+                break;
             case "atc":
                 _viewModel.ToggleAtcSectorsCommand.Execute(null);
                 break;
@@ -775,10 +818,25 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 _viewModel.ToggleKneepadCommand.Execute(null);
                 break;
             case "kneepad-prev":
-                _viewModel.PreviousKneepadPageCommand.Execute(null);
+                _viewModel.StepKneepad(-1);
                 break;
             case "kneepad-next":
+                _viewModel.StepKneepad(1);
+                break;
+            case "kneepad-page-prev":
+                _viewModel.PreviousKneepadPageCommand.Execute(null);
+                break;
+            case "kneepad-page-next":
                 _viewModel.NextKneepadPageCommand.Execute(null);
+                break;
+            case "kneepad-pdf-prev":
+                _viewModel.PreviousPdfPageCommand.Execute(null);
+                break;
+            case "kneepad-pdf-next":
+                _viewModel.NextPdfPageCommand.Execute(null);
+                break;
+            case "kneepad-pdf":
+                _viewModel.SetKneepadPdfPageCommand.Execute(null);
                 break;
             case "kneepad-new":
                 _viewModel.AddKneepadPageCommand.Execute(null);
@@ -796,6 +854,13 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 _viewModel.SetKneepadUrlPageCommand.Execute(null);
                 break;
             default:
+                if (normalized.StartsWith(WebAarPanel.CommandPrefix, StringComparison.Ordinal))
+                {
+                    // Ids and button texts keep their case.
+                    var error = WebAarPanel.Execute(_viewModel.Aar, command.Trim()[WebAarPanel.CommandPrefix.Length..]);
+                    return new CommandResult(error is null, error);
+                }
+
                 if (normalized.StartsWith("bullseye-set:", StringComparison.Ordinal))
                 {
                     var parts = command["bullseye-set:".Length..].Split(',', 2, StringSplitOptions.TrimEntries);
@@ -900,8 +965,21 @@ public sealed class WebDisplayServer : IAsyncDisposable
         WebBullseye? Bullseye = null,
         string AirspacesVersion = "")
     {
+        public WebAarPanel? Aar { get; init; }
         public string DemoBanner { get; init; } = "";
+        public bool HasAdizClearance { get; init; }
+        public string AlertText { get; init; } = "";
+        public bool CanClearAdiz { get; init; }
+        public bool ShowsAck { get; init; }
+        public bool NeedsAck { get; init; }
+        public bool IsAlertUrgent { get; init; }
+        public string BingoText { get; init; } = "";
+        public IReadOnlyList<string> HiddenButtons { get; init; } = [];
+        public string BingoLevel { get; init; } = "";
         public bool ShowAtcSectors { get; init; }
+        public string ActiveColor { get; init; } = "";
+        public string UpcomingColor { get; init; } = "";
+        public string AtcColor { get; init; } = "";
         public IReadOnlyList<AtcSector>? AtcSectors { get; init; } = [];
         public string AtcVersion { get; init; } = "";
         public IReadOnlyList<AtcListGroup> AtcList { get; init; } = [];
@@ -959,7 +1037,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
         bool HasImage,
         string Url,
         string MissionVersion = "",
-        string? ImageVersion = null);
+        string? ImageVersion = null,
+        string? PdfPageText = null,
+        string? PdfVersion = null,
+        string? PdfMessage = null);
 
     private sealed record WebOwnship(
         string Id,
@@ -995,6 +1076,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         string Type,
         bool IsActive,
         bool IsAdiz,
+        bool IsForbidden,
         IReadOnlyList<string> Titles,
         string Block,
         bool FirstTitleHasEnd,
@@ -1033,7 +1115,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
 </head>
 <body>
   <form method="get" action="/">
-    <p>Enter the tablet code shown in VTSD under Settings, Tablet Web.</p>
+    <p>Enter the tablet code shown in VTSD in its settings under Online.</p>
     <input name="code" aria-label="Tablet code" autocomplete="off" autocapitalize="characters" autofocus required>
     <button type="submit">Connect</button>
     <p class="error" role="alert">{{MESSAGE}}</p>
@@ -1148,12 +1230,18 @@ public sealed class WebDisplayServer : IAsyncDisposable
       touch-action: none;
       background: transparent;
     }
-    .atc-panel {
+    .side-panels {
       grid-column: 4;
-      grid-row: 2;
-      align-self: start;
+      grid-row: 2 / -1;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-height: 0;
+    }
+    .atc-panel {
+      flex: 0 1 auto;
       margin-left: 8px;
-      max-height: 100%;
+      min-height: 34px;
       overflow-y: auto;
       border: 1px solid #4c7da8;
       background: #071015;
@@ -1165,15 +1253,118 @@ public sealed class WebDisplayServer : IAsyncDisposable
       top: 0;
       padding: 8px;
       background: #283843;
-      color: #78beff;
+      color: var(--atc, #78beff);
       font-weight: 700;
       cursor: pointer;
     }
     #atcList { width: 190px; padding: 4px 8px 8px; }
+    .has-aar #atcList { width: auto; }
+    .has-aar .atc-panel { max-height: 45%; }
+    .aar-panel {
+      flex: 1 1 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 268px;
+      min-height: 0;
+      margin-left: 8px;
+      padding: 8px;
+      border: 1px solid #355a56;
+      background: #071015;
+      font-size: 13px;
+    }
+    .aar-panel [hidden], .aar-panel[hidden] { display: none !important; }
+    .aar-panel button { width: auto; min-width: 0; height: 40px; min-height: 40px; margin: 0; padding: 0 10px; font-size: 13px; }
+    .aar-panel button:disabled { border-color: #2c3b44; background: #121d23; color: #6f828b; }
+    .aar-panel .muted { font-size: 11px; }
+    .aar-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .aar-row > button { flex: 1 1 auto; }
+    .aar-between { display: flex; justify-content: space-between; gap: 8px; }
+    .aar-title { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+    .aar-signal { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid #3d5360; background: #0b171d; }
+    .aar-lamp { width: 20px; height: 20px; margin: 4px 0; border-radius: 50%; opacity: 0.18; }
+    .aar-lamp.on { opacity: 1; }
+    .aar-lamp.on.flash { animation: aar-flash 0.8s steps(1) infinite; }
+    @keyframes aar-flash { 50% { opacity: 0.18; } }
+    .aar-dry { color: #f0c060; font-weight: 700; }
+    .aar-call { color: #83f2d0; }
+    .aar-panel .aar-main { flex: none; height: 50px; border-color: #83f2d0; background: #2f6b62; font-size: 17px; font-weight: 700; }
+    .aar-panel .aar-breakaway { flex: none; height: 58px; font-size: 21px; font-weight: 700; }
+    .aar-breakaway:not(:disabled) { border-color: #ff8a8a; background: #c42b2b; color: #fff; }
+    .aar-scroll { flex: 1 1 0; display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; }
+    .aar-scroll > * { flex: none; }
+    .aar-scroll > div:not(.aar-row):not(.aar-figures):not(.aar-bar):not(.aar-list), .aar-scroll details > div, .aar-group { display: flex; flex-direction: column; gap: 6px; }
+    .aar-figures { display: grid; grid-template-columns: repeat(3, 1fr); }
+    .aar-figures b { display: block; font-size: 20px; }
+    .aar-tacan { flex-wrap: nowrap; align-items: center; gap: 10px; }
+    .aar-tacan-dial { flex: none; width: 140px; height: 168px; }
+    .aar-tacan-dial text { fill: #f2f2ea; stroke: none; font-family: Consolas, monospace; font-weight: 700; text-anchor: middle; }
+    .aar-guide { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .aar-lines { white-space: pre-line; }
+    #joinAltitude.wrong { color: #f0c060; }
+    .aar-bar { height: 8px; background: #283843; }
+    .aar-bar div { height: 100%; background: #3ccb7f; }
+    .aar-list { border: 1px solid #3d5360; background: #0b171d; min-height: 26px; }
+    .aar-panel .aar-list button { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; border-color: transparent; background: none; text-align: left; font-weight: 400; }
+    .aar-panel .aar-list button.active { border-color: #83f2d0; background: #283843; color: inherit; }
+    .aar-list button > :last-child { flex: none; white-space: nowrap; font-size: 12px; }
+    .aar-choice { display: flex; }
+    .aar-choice button { flex: 1; }
+    .aar-panel .aar-choice button.active { border-color: #83f2d0; background: #2f6b62; color: #fff; }
+    .aar-guidance { margin-top: 8px; }
+    .aar-track { color: #7dbeff; }
+    .aar-pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: end; }
+    .aar-amount { display: flex; gap: 6px; }
+    .aar-amount input { flex: 1 1 0; width: 0; }
+    .aar-pairs input, .aar-scroll input[data-amount="track-anchor"] { width: 100%; }
+    .aar-scroll input { box-sizing: border-box; min-width: 0; height: 40px; padding: 0 8px; border: 1px solid #617480; border-radius: 0; background: #0b171d; color: #d9f2ec; font: 16px Consolas, monospace; }
+    .aar-panel details summary { padding: 10px 0; color: #83f2d0; cursor: pointer; }
+    .aar-lost { padding: 6px; background: #a01414; color: #fff; font-weight: 700; text-align: center; }
+    #aarBreakBtn { border-color: #ff8a8a; background: #c42b2b; color: #fff; }
+    [data-button][hidden], [data-button][hidden] + .side-tick { display: none; }
+    #aarBreakBtn[hidden], #aarBtn[hidden], #aarBtn[hidden] + .side-tick, #aarBreakBtn[hidden] + .side-tick { display: none; }
     .atc-unicom, .atc-row span:last-child { color: #d9f2ec; font-weight: 600; }
     .atc-note { color: #8ea5ad; }
-    .atc-title { margin-top: 6px; color: #78beff; font-weight: 700; }
-    .atc-row { display: flex; justify-content: space-between; gap: 6px; }
+    .atc-title { margin-top: 6px; color: var(--atc, #78beff); font-weight: 700; }
+    .atc-row { display: flex; gap: 6px; }
+    .atc-row span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .atc-row span:nth-child(2) { min-width: 20px; margin-right: 2px; text-align: right; color: var(--atc, #78beff); font-weight: 700; }
+    .atc-row.plain span:nth-child(2) { display: none; }
+    .bingo { position: absolute; top: 34px; left: 8px; z-index: 5; padding: 3px 8px; border: 1px solid #355a56; background: rgba(7,16,21,0.7); color: #9afad7; font: 600 13px Consolas, monospace; white-space: pre-wrap; max-width: calc(100% - 16px); box-sizing: border-box; pointer-events: none; }
+    .bingo[hidden] { display: none; }
+    .bingo.caution { border-color: #f0c060; color: #f0c060; }
+    .bingo.warning { border-color: #ff5f5f; color: #ff8a8a; }
+    .adiz {
+      position: absolute;
+      bottom: 40px; /* never over the heading, which is at the top */
+      left: 8px;
+      right: 8px;
+      z-index: 6;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      pointer-events: none;
+    }
+    .adiz [hidden] { display: none; }
+    .adiz button { pointer-events: auto; width: auto; height: 40px; min-height: 40px; margin: 0; padding: 0 14px; }
+    .adiz #ackBtn { width: 84px; background: #f0c060; color: #101010; font-weight: 700; }
+    .adiz #ackBtn:disabled { background: #283843; color: #d9f2ec; opacity: 0.6; }
+    .adiz .adiz-text { height: auto; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+    .adiz-warning {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 6px 14px;
+      padding: 5px 14px;
+      border: 2px solid #f0c060;
+      background: rgba(72,50,8,0.92);
+      color: #fff;
+      font: 700 18px Consolas, monospace;
+      text-align: center;
+    }
+    .adiz-warning.urgent { border-color: #fff; background: rgba(160,20,20,0.94); }
     .kneepad {
       position: absolute;
       inset: 0;
@@ -1226,6 +1417,14 @@ public sealed class WebDisplayServer : IAsyncDisposable
       object-fit: contain;
       display: block;
     }
+    /* The buttons are at the top, since alerts cover the bottom. */
+    .pdf { width: 100%; height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
+    /* The automatic margins center a small page and still let a large one be scrolled to its edges. */
+    .pdf-scroller { display: flex; min-width: 0; min-height: 0; overflow: auto; touch-action: pan-x pan-y; scrollbar-width: none; }
+    .pdf-scroller img { display: block; flex: none; margin: auto; }
+    .pdf-bar { display: flex; align-items: center; justify-content: center; margin-bottom: 6px; }
+    .pdf-bar button { height: 48px; min-width: 0; flex: 0 1 72px; margin: 0 3px; font-size: 18px; }
+    .pdf-page { min-width: 40px; padding: 0 4px; white-space: nowrap; text-align: center; color: #9afad7; font-size: 18px; font-weight: 700; }
     .kneepad-frame {
       width: 100%;
       height: 100%;
@@ -1334,8 +1533,17 @@ public sealed class WebDisplayServer : IAsyncDisposable
         grid-template-rows: 48px minmax(0, 1fr) 72px auto;
         padding: 8px;
       }
-      .atc-panel { grid-column: 1 / -1; grid-row: 4; margin: 4px 0 0; max-height: 26vh; }
+      .side-panels { grid-column: 1 / -1; grid-row: 4; max-height: 26vh; }
+      .side-panels.has-aar { height: 50vh; max-height: none; }
+      .aar-open .left-controls > button, .aar-open .right-controls > button, .aar-open .rocker { height: 30px; min-height: 30px; margin: 1px 2px; }
+      .aar-open .rocker span { top: 1px; }
+      .aar-open .rocker::after { height: 10px; bottom: 3px; }
+      .aar-open .rocker button { padding-top: 10px; }
+      .aar-open .side-tick { margin: 1px auto; }
+      .aar-lamps { display: flex; gap: 6px; }
+      .atc-panel { margin: 4px 0 0; }
       #atcList { width: auto; }
+      .aar-panel { width: auto; margin: 4px 0 0; }
       button {
         min-width: 42px;
         height: 38px;
@@ -1356,15 +1564,15 @@ public sealed class WebDisplayServer : IAsyncDisposable
   <div class="mfd-frame">
     <div class="top-controls">
       <button type="button" data-command="orientation" id="orientationBtn">N/HDG</button>
-      <div class="tick"></div>
-      <span class="half-label">MAP</span>
-      <div class="half-keys">
+      <div class="tick" data-button="MAPLIGHT"></div>
+      <span class="half-label" data-button="MAPLIGHT">MAP</span>
+      <div class="half-keys" data-button="MAPLIGHT">
         <button type="button" data-command="map-opacity-up">+</button>
         <button type="button" data-command="map-opacity-down">&#x2212;</button>
       </div>
-      <div class="tick"></div>
-      <span class="half-label">LBL</span>
-      <div class="half-keys">
+      <div class="tick" data-button="LBLLIGHT"></div>
+      <span class="half-label" data-button="LBLLIGHT">LBL</span>
+      <div class="half-keys" data-button="LBLLIGHT">
         <button type="button" data-command="map-overlay-opacity-up">+</button>
         <button type="button" data-command="map-overlay-opacity-down">&#x2212;</button>
       </div>
@@ -1380,42 +1588,171 @@ public sealed class WebDisplayServer : IAsyncDisposable
         <button type="button" data-command="range-up">+</button>
       </div>
       <div class="side-tick"></div>
-      <div class="rocker">
+      <div class="rocker" data-button="TGT">
         <span>TGT</span>
         <button type="button" data-command="target-down">&#x2212;</button>
         <button type="button" data-command="target-up">+</button>
       </div>
       <div class="side-tick"></div>
-      <button type="button" data-command="labels" id="labelsBtn">LBL</button>
+      <button type="button" data-command="labels" id="labelsBtn" data-button="LBL">LBL</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="trails" id="trailsBtn">TRAIL</button>
+      <button type="button" data-command="trails" id="trailsBtn" data-button="TRAIL">TRAIL</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="declutter" id="declutterBtn">DCLR</button>
+      <button type="button" data-command="declutter" id="declutterBtn" data-button="DCLR">DCLR</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="intercept" id="interceptBtn">INT</button>
+      <button type="button" data-command="intercept" id="interceptBtn" data-button="INT">INT</button>
       <div class="side-tick"></div>
     </div>
     <div class="right-controls">
       <div class="side-tick"></div>
       <button type="button" data-command="map-switch" id="mapBtn">MAP</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="lara" id="laraBtn">LARA</button>
+      <button type="button" data-command="lara" id="laraBtn" data-button="LARA">LARA</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="atc" id="atcBtn">ATC</button>
+      <button type="button" data-command="atc" id="atcBtn" data-button="ATC">ATC</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="bullseye" id="bullseyeBtn">BE</button>
+      <button type="button" data-command="bullseye" id="bullseyeBtn" data-button="BE">BE</button>
+      <div class="side-tick"></div>
+      <button type="button" id="aarBtn" hidden>AAR</button>
+      <div class="side-tick"></div>
+      <button type="button" id="aarBreakBtn" data-aar="breakaway" hidden>BREAK<br>AWAY</button>
       <div class="side-tick"></div>
     </div>
-    <details id="atcPanel" class="atc-panel" open hidden><summary>ATC</summary><div id="atcList"></div></details>
+    <div id="sidePanels" class="side-panels">
+      <details id="atcPanel" class="atc-panel" open hidden><summary>ATC</summary><div id="atcList"></div></details>
+      <section id="aarPanel" class="aar-panel" aria-label="Refueling" hidden>
+        <div class="aar-lost" id="aarLost" role="alert" hidden>NO CONNECTION TO VTSD<br>Use the computer</div>
+        <div class="aar-between" data-show="isTanker"><span class="muted">TACAN <span data-text="tacanChannel"></span> &nbsp;GIVE LEFT</span><b data-text="giveLeft"></b></div>
+        <div data-show="partnerTitle"><div class="aar-title" data-text="partnerTitle"></div><div class="muted" data-text="partnerDetail"></div><b class="aar-call" data-text="arrival"></b></div>
+        <b class="aar-lines aar-track" data-show="trackText" data-text="trackText"></b>
+        <div class="aar-signal">
+          <div class="aar-lamps">
+            <div class="aar-lamp" data-light="red" style="background:#ff4a4a"></div>
+            <div class="aar-lamp" data-light="amber" style="background:#f5a623"></div>
+            <div class="aar-lamp" data-light="green" style="background:#3ccb7f"></div>
+          </div>
+          <div aria-live="polite">
+            <div class="aar-title" data-text="title"></div>
+            <div class="muted" data-text="detail"></div>
+            <div class="aar-dry" data-show="isDry">DRY-HOOKUP - NO FUEL</div>
+          </div>
+        </div>
+        <div data-show="call"><span class="muted">SAY</span> <span class="aar-call" data-text="call"></span></div>
+        <button type="button" class="aar-main" data-aar="step" data-show="showStep" data-enable="canStep" data-text="stepText"></button>
+        <div class="aar-scroll">
+          <div class="aar-row aar-tacan" data-show="showTacan">
+            <svg id="tacanInstrument" class="aar-tacan-dial" viewBox="0 0 140 168" aria-hidden="true">
+              <defs><linearGradient id="tacanBezel" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="#6a747a"/><stop offset="1" stop-color="#14181a"/></linearGradient></defs>
+              <rect x=".5" y=".5" width="139" height="167" rx="6" fill="#1e2326" stroke="#4c555a"/><circle cx="8" cy="160" r="3" fill="#4c555a"/><circle cx="132" cy="160" r="3" fill="#4c555a"/>
+              <rect x="8" y="7" width="14" height="20" fill="#050708" stroke="#0a0c0d"/><text class="tacan-drum" x="15" y="22.5" font-size="16">-</text><rect x="22" y="7" width="14" height="20" fill="#050708" stroke="#0a0c0d"/><text class="tacan-drum" x="29" y="22.5" font-size="16">-</text><rect x="36" y="7" width="14" height="20" fill="#050708" stroke="#0a0c0d"/><text class="tacan-drum" x="43" y="22.5" font-size="16">-</text><rect x="50" y="7" width="14" height="20" fill="#f2f2ea" stroke="#0a0c0d"/><text class="tacan-drum" x="57" y="22.5" font-size="16" style="fill:#050708">-</text><rect id="tacanMilesFlag" x="8" y="14" width="56" height="6" fill="#d02a2a"/>
+              <rect x="82" y="7" width="50" height="20" fill="#050708" stroke="#0a0c0d"/><text x="107" y="22" font-size="15" data-text="tacanChannel"></text><text x="36" y="36" font-size="8">MILES</text><text x="107" y="36" font-size="8">CHAN</text>
+              <g transform="translate(70 103)"><circle r="62" fill="url(#tacanBezel)" stroke="#0a0c0d"/><circle r="57" fill="#050708" stroke="#0a0c0d"/>
+              <g id="tacanCard" stroke="#f2f2ea"><g transform="rotate(0)"><line y1="-56" y2="-48" stroke-width="1.4"/><text y="-35.5" font-size="13">N</text></g><g transform="rotate(5)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(10)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(15)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(20)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(25)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(30)"><line y1="-56" y2="-48" stroke-width="1.4"/><text y="-37.5" font-size="10">3</text></g><g transform="rotate(35)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(40)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(45)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(50)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(55)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(60)"><line y1="-56" y2="-48" stroke-width="1.4"/><text y="-37.5" font-size="10">6</text></g><g transform="rotate(65)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(70)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(75)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(80)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(85)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(90)"><line y1="-56" y2="-48" stroke-width="1.4"/><text y="-35.5" font-size="13">E</text></g><g transform="rotate(95)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(100)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(105)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(110)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(115)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(120)"><line y1="-56" y2="-48" stroke-width="1.4"/><text y="-37.5" font-size="10">12</text></g><g transform="rotate(125)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(130)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(135)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(140)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(145)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(150)"><line y1="-56" y2="-48" stroke-width="1.4"/><text y="-37.5" font-size="10">15</text></g><g transform="rotate(155)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(160)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(165)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(170)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(175)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(180)"><line y1="-56" y2="-48" stroke-width="1.4"/><text y="-35.5" font-size="13">S</text></g><g transform="rotate(185)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(190)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(195)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(200)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(205)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(210)"><line y1="-56" y2="-48" stroke-width="1.4"/><text y="-37.5" font-size="10">21</text></g><g transform="rotate(215)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(220)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(225)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(230)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(235)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(240)"><line y1="-56" y2="-48" stroke-width="1.4"/><text y="-37.5" font-size="10">24</text></g><g transform="rotate(245)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(250)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(255)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(260)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(265)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(270)"><line y1="-56" y2="-48" stroke-width="1.4"/><text y="-35.5" font-size="13">W</text></g><g transform="rotate(275)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(280)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(285)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(290)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(295)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(300)"><line y1="-56" y2="-48" stroke-width="1.4"/><text y="-37.5" font-size="10">30</text></g><g transform="rotate(305)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(310)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(315)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(320)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(325)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(330)"><line y1="-56" y2="-48" stroke-width="1.4"/><text y="-37.5" font-size="10">33</text></g><g transform="rotate(335)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(340)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(345)"><line y1="-56" y2="-52" stroke-width="0.8"/></g><g transform="rotate(350)"><line y1="-56" y2="-48" stroke-width="1.4"/></g><g transform="rotate(355)"><line y1="-56" y2="-52" stroke-width="0.8"/></g></g>
+              <g id="tacanNeedle"><path d="M0-49L6.5-36H-6.5Z" fill="#ffd84a"/><path d="M0-37V-17M0 17V47" stroke="#ffd84a" stroke-width="3.2"/></g>
+              <g id="tacanOff"><rect x="12" y="-28" width="28" height="14" fill="#d02a2a"/><text x="26" y="-17" font-size="11">OFF</text></g>
+              <path d="M0-11V11M-10-1H10M-4 9H4" stroke="#f2f2ea" stroke-width="2"/><path d="M0-47L5-57H-5Z" fill="#f2f2ea"/></g>
+            </svg>
+            <div class="aar-guide">
+              <b data-text="tacanBearing"></b>
+              <span class="muted aar-guidance">GUIDANCE</span>
+              <b class="aar-title aar-call" data-text="joinTitle"></b>
+              <span class="muted aar-lines" data-text="joinDetail"></span>
+              <b id="joinAltitude" data-text="joinAltitude"></b>
+            </div>
+          </div>
+          <div class="aar-figures" data-show="showFuel">
+            <div><span class="muted" data-text="movedLabel"></span><b data-text="moved"></b><span class="muted" data-text="unit"></span></div>
+            <div><span class="muted">RATE</span><b data-text="rate"></b><span class="muted" data-text="unit"></span><span class="muted">/MIN</span></div>
+            <div><span class="muted" data-text="thirdLabel"></span><b data-text="third"></b><span class="muted" data-text="unit"></span></div>
+          </div>
+          <div class="aar-bar" data-show="showPlan"><div id="aarProgress"></div></div>
+          <div data-show="isTanker">
+            <div class="aar-row" data-show="hasOperation">
+              <button type="button" data-aar="hold" data-enable="canHold">HOLD</button>
+              <button type="button" data-aar="disconnect" data-enable="canDisconnect">DISCONNECT</button>
+              <button type="button" data-aar="operation-mode" data-show="canChangeMode" data-text="modeText"></button>
+            </div>
+            <span class="muted">QUEUE</span>
+            <div class="aar-list" data-list="queue" data-aar-select="select-request"></div>
+            <div class="aar-row">
+              <button type="button" data-aar="accept" data-item="queue">ACCEPT</button>
+              <button type="button" data-aar="reject" data-item="queue">REJECT</button>
+              <button type="button" data-aar="return-next" data-show="hasNext">NEXT BACK TO QUEUE</button>
+            </div>
+            <details>
+              <summary>MORE</summary>
+              <div>
+                <button type="button" data-aar="availability" data-text="availabilityText"></button>
+                <span class="muted">Accept and add with</span>
+                <div class="aar-choice"><button type="button" data-aar="mode:fuel">FUEL</button><button type="button" data-aar="mode:dry">DRY-HOOKUP</button></div>
+                <span class="muted">Receivers nearby</span>
+                <div class="aar-list" data-list="receivers" data-aar-select="select-receiver"></div>
+                <button type="button" data-aar="add-receiver" data-item="receivers">ADD TO QUEUE</button>
+                <span class="muted">Planned fuel; leave blank for the safe maximum</span>
+                <div class="aar-amount"><input data-amount="planned" data-value="plannedAmount" inputmode="decimal" autocomplete="off" aria-label="Planned fuel"><button type="button" data-aar="unit:KG">KG</button><button type="button" data-aar="unit:LB">LB</button></div>
+                <button type="button" data-aar="set-plan" data-show="showPlan">SET PLAN</button>
+                <span class="muted">Protected reserve</span>
+                <div class="aar-amount"><input data-amount="reserve" data-value="reserve" inputmode="decimal" autocomplete="off" aria-label="Protected reserve"><button type="button" data-aar="set-reserve">SET</button></div>
+                <b class="aar-call">TRACK</b>
+                <span class="muted">Anchor point: the inbound leg ends here</span>
+                <input data-amount="track-anchor" data-value="trackAnchor" inputmode="text" autocomplete="off" aria-label="Anchor point">
+                <button type="button" data-aar="track-fill">USE MY POSITION</button>
+                <div class="aar-pairs">
+                  <label><span class="muted" data-text="trackCourseLabel"></span><input data-amount="track-course" data-value="trackCourse" inputmode="decimal" autocomplete="off" aria-label="Inbound course"></label>
+                  <label><span class="muted">Leg NM</span><input data-amount="track-leg" data-value="trackLeg" inputmode="decimal" autocomplete="off" aria-label="Leg length"></label>
+                  <label><span class="muted">Between legs NM</span><input data-amount="track-width" data-value="trackWidth" inputmode="decimal" autocomplete="off" aria-label="Distance between the legs"></label>
+                  <label><span class="muted">Flight level</span><input data-amount="track-level" data-value="trackLevel" inputmode="decimal" autocomplete="off" aria-label="Flight level"></label>
+                  <label><span class="muted">Ground speed KT</span><input data-amount="track-speed" data-value="trackSpeed" inputmode="decimal" autocomplete="off" aria-label="Ground speed"></label>
+                  <button type="button" data-aar="track-side" data-text="trackSideText"></button>
+                </div>
+                <div class="aar-row"><button type="button" data-aar="track-share">SHARE TRACK</button><button type="button" data-aar="track-remove" data-show="hasTrack">REMOVE TRACK</button></div>
+                <span class="muted">Selected request in the queue</span>
+                <div class="aar-row">
+                  <button type="button" data-aar="up" data-item="queue">UP</button>
+                  <button type="button" data-aar="down" data-item="queue">DOWN</button>
+                  <button type="button" data-aar="top" data-item="queue">TOP</button>
+                  <button type="button" data-aar="bottom" data-item="queue">BOTTOM</button>
+                  <button type="button" data-aar="remove" data-item="queue">REMOVE</button>
+                </div>
+                <button type="button" data-aar="join" data-text="joinText"></button>
+              </div>
+            </details>
+          </div>
+          <button type="button" data-aar="reconcile" data-show="canReconcile">RECONCILE</button>
+          <div data-show="showRequestForm">
+            <div class="aar-group" data-show="isReceiver">
+              <span class="muted">AVAILABLE TANKERS</span>
+              <div class="aar-list" data-list="tankers" data-aar-select="select-tanker"></div>
+              <div class="aar-choice"><button type="button" data-aar="mode:fuel">FUEL</button><button type="button" data-aar="mode:dry">DRY-HOOKUP</button></div>
+              <div class="aar-amount" data-hide="useDry"><input data-amount="requested" data-value="requestedAmount" inputmode="decimal" autocomplete="off" aria-label="Amount"><button type="button" data-aar="unit:KG">KG</button><button type="button" data-aar="unit:LB">LB</button></div>
+              <button type="button" class="aar-main" data-aar="request" data-text="requestText"></button>
+              <button type="button" data-aar="request-full" data-hide="useDry">FILL THE TANKS (FULL)</button>
+            </div>
+          </div>
+          <button type="button" data-aar="join" data-show="showJoin" data-text="joinText"></button>
+        </div>
+        <div class="muted" id="aarStatus"></div>
+        <button type="button" class="aar-breakaway" data-aar="breakaway" data-enable="canBreakaway">BREAKAWAY</button>
+      </section>
+    </div>
     <div class="display-surface">
       <div id="map"></div>
       <canvas id="scope"></canvas>
+      <div id="bingo" class="bingo" hidden></div>
+      <div class="adiz">
+        <div id="adizWarning" class="adiz-warning" hidden>
+          <button type="button" data-command="ack" class="adiz-text" title="Tap to acknowledge: the sound stops"><span id="adizText" role="alert"></span></button>
+          <button type="button" data-command="adiz-clearance" id="adizClearBtn">CLEARANCE</button>
+          <button type="button" data-command="ack" id="ackBtn">ACK</button>
+        </div>
+        <button type="button" data-command="adiz-clearance" id="adizClearedBtn" class="active" hidden>ADIZ CLEARED</button>
+      </div>
       <div id="kneepad" class="kneepad">
         <div class="kneepad-header">
           <span id="kneepadPageLabel">Page 1/1</span>
           <div>
-            <button type="button" class="kneepad-close" data-command="kneepad-prev">&lt;</button>
-            <button type="button" class="kneepad-close" data-command="kneepad-next">&gt;</button>
+            <button type="button" class="kneepad-close" data-command="kneepad-page-prev">&lt;</button>
+            <button type="button" class="kneepad-close" data-command="kneepad-page-next">&gt;</button>
             <button type="button" class="kneepad-close" data-command="kneepad-new">New</button>
             <button type="button" class="kneepad-close" data-command="kneepad-delete">Del</button>
           </div>
@@ -1426,7 +1763,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     </div>
     <div class="bottom">
       <div class="bottom-controls">
-        <button type="button" data-command="kneepad" id="kneepadBtn">KNEE</button>
+        <button type="button" data-command="kneepad" id="kneepadBtn" data-button="KNEE">KNEE</button>
       </div>
       <div class="status">
         <span id="range" class="muted">RANGE -- NM</span>
@@ -1466,6 +1803,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
       interceptBtn: document.getElementById('interceptBtn'),
       labelsBtn: document.getElementById('labelsBtn'),
       laraBtn: document.getElementById('laraBtn'),
+      adizText: document.getElementById('adizText'),
+      adizClearBtn: document.getElementById('adizClearBtn'),
+      adizClearedBtn: document.getElementById('adizClearedBtn'),
+      adizWarning: document.getElementById('adizWarning'),
       atcBtn: document.getElementById('atcBtn'),
       kneepadBtn: document.getElementById('kneepadBtn'),
       kneepad: document.getElementById('kneepad'),
@@ -1580,6 +1921,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     function updateText() {
       if (!snapshot) return;
       fields.range.textContent = `RANGE ${snapshot.rangeNm} NM`;
+      if (snapshot.atcColor) document.documentElement.style.setProperty('--atc', `rgb(${snapshot.atcColor})`);
       fields.source.textContent = snapshot.source || '';
       fields.connection.textContent = snapshot.connection || 'Disconnected';
       fields.traffic.textContent = snapshot.traffic || '0 contacts';
@@ -1598,8 +1940,24 @@ public sealed class WebDisplayServer : IAsyncDisposable
       fields.interceptBtn.classList.toggle('selection-armed', !!snapshot.interceptSelectionArmed);
       setToggle(fields.labelsBtn, snapshot.labelMode !== 'Off', `LBL ${snapshot.labelMode || ''}`.trim());
       setToggle(fields.laraBtn, snapshot.showAirspaceBoundaries, 'LARA');
+      fields.adizClearedBtn.hidden = !snapshot.hasAdizClearance;
+      fields.adizClearBtn.hidden = !snapshot.canClearAdiz;
+      // It stays in its place after a tap, so that a double tap cannot press CLEARANCE.
+      const ackBtn = document.getElementById('ackBtn');
+      ackBtn.hidden = !snapshot.showsAck;
+      ackBtn.disabled = !snapshot.needsAck;
+      ackBtn.textContent = snapshot.needsAck ? 'ACK' : 'ACKED';
+      fields.adizWarning.hidden = !snapshot.alertText;
+      for (const item of document.querySelectorAll('[data-button]')) item.hidden = (snapshot.hiddenButtons || []).includes(item.dataset.button);
+      const bingo = document.getElementById('bingo');
+      bingo.hidden = !snapshot.bingoText;
+      bingo.textContent = snapshot.bingoText || '';
+      bingo.className = `bingo ${snapshot.bingoLevel || ''}`;
+      if (fields.adizText.textContent !== (snapshot.alertText || '')) fields.adizText.textContent = snapshot.alertText || '';
+      fields.adizWarning.classList.toggle('urgent', !!snapshot.isAlertUrgent);
       setToggle(fields.atcBtn, snapshot.showAtcSectors, 'ATC');
       updateAtcList();
+      updateAar();
       setToggle(fields.kneepadBtn, snapshot.kneepad?.show, 'KNEE');
       updateKneepad();
       updateMap();
@@ -1623,6 +1981,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
       const signature = JSON.stringify(kneepad);
       if (fields.kneepadBody.dataset.signature === signature) return;
       fields.kneepadBody.dataset.signature = signature;
+      if (kneepad.mode === 'Pdf' && kneepad.pdfVersion) {
+        showPdf(kneepad);
+        return;
+      }
       clearKneepadBodyPreservingFrames();
 
       if (kneepad.mode === 'Mission' && kneepad.missionInformation?.trim()) {
@@ -1643,6 +2005,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         for (const item of [
           ['Mission', 'kneepad-mission'],
           ['Image', 'kneepad-image'],
+          ['PDF', 'kneepad-pdf'],
           ['URL', 'kneepad-url']
         ]) {
           const button = document.createElement('button');
@@ -1685,12 +2048,120 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
       const placeholder = document.createElement('div');
       placeholder.className = 'kneepad-placeholder';
-      placeholder.textContent = kneepad.mode === 'Image'
+      placeholder.textContent = kneepad.mode === 'Pdf'
+        ? (kneepad.pdfMessage === 'No PDF selected' ? 'Choose the PDF on the computer: KNEE, OPEN' : kneepad.pdfMessage || 'Opening the PDF')
+        : kneepad.mode === 'Image'
         ? 'No kneepad image selected'
         : kneepad.mode === 'Url'
           ? 'No valid kneepad URL'
           : 'No mission information';
       fields.kneepadBody.appendChild(placeholder);
+    }
+
+    // The enlargement stays when the page turns.
+    let pdfZoom = 1;
+
+    function showPdf(kneepad) {
+      let view = fields.kneepadBody.querySelector('.pdf');
+      if (!view) {
+        clearKneepadBodyPreservingFrames();
+        view = createPdfView();
+        fields.kneepadBody.appendChild(view);
+      }
+      view.querySelector('.pdf-page').textContent = kneepad.pdfPageText || '';
+      const image = view.querySelector('img');
+      if (image.dataset.version === kneepad.pdfVersion) return;
+      image.dataset.version = kneepad.pdfVersion;
+      image.src = `/api/kneepad-pdf?v=${kneepad.pdfVersion}`;
+    }
+
+    function createPdfView() {
+      const view = document.createElement('div');
+      view.className = 'pdf';
+      const scroller = document.createElement('div');
+      scroller.className = 'pdf-scroller';
+      const image = document.createElement('img');
+      image.alt = 'Briefing page';
+      image.draggable = false;
+      image.addEventListener('load', () => {
+        sizePdf(scroller, image);
+        scroller.scrollTop = 0;
+      });
+      image.addEventListener('error', () => {
+        // The next update asks for it again.
+        image.dataset.version = '';
+        fields.kneepadBody.dataset.signature = '';
+      });
+      scroller.appendChild(image);
+      const middle = () => [scroller.clientWidth / 2, scroller.clientHeight / 2];
+      const bar = document.createElement('div');
+      bar.className = 'pdf-bar';
+      const add = (text, label, action) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = text;
+        button.setAttribute('aria-label', label);
+        button.addEventListener('click', action);
+        bar.appendChild(button);
+      };
+      add('<', 'Previous page', () => handleButtonCommand('kneepad-pdf-prev'));
+      const page = document.createElement('span');
+      page.className = 'pdf-page';
+      bar.appendChild(page);
+      add('>', 'Next page', () => handleButtonCommand('kneepad-pdf-next'));
+      add('-', 'Make smaller', () => zoomPdf(scroller, image, pdfZoom / 1.4, ...middle()));
+      add('+', 'Enlarge', () => zoomPdf(scroller, image, pdfZoom * 1.4, ...middle()));
+      add('FIT', 'Whole page', () => zoomPdf(scroller, image, 1, 0, 0));
+      // One finger moves the page as usual, and two fingers enlarge it.
+      let pinch = null;
+      const measure = touches => {
+        const rect = scroller.getBoundingClientRect();
+        return {
+          distance: Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY),
+          x: (touches[0].clientX + touches[1].clientX) / 2 - rect.left,
+          y: (touches[0].clientY + touches[1].clientY) / 2 - rect.top
+        };
+      };
+      scroller.addEventListener('touchstart', event => {
+        pinch = event.touches.length === 2 ? { ...measure(event.touches), zoom: pdfZoom } : null;
+      }, { passive: true });
+      scroller.addEventListener('touchmove', event => {
+        if (!pinch || event.touches.length !== 2 || pinch.distance <= 0) return;
+        event.preventDefault();
+        const now = measure(event.touches);
+        zoomPdf(scroller, image, pinch.zoom * now.distance / pinch.distance, now.x, now.y);
+      }, { passive: false });
+      scroller.addEventListener('touchend', () => { pinch = null; }, { passive: true });
+      scroller.addEventListener('wheel', event => {
+        event.preventDefault();
+        const rect = scroller.getBoundingClientRect();
+        zoomPdf(scroller, image, pdfZoom * Math.pow(1.0015, -event.deltaY), event.clientX - rect.left, event.clientY - rect.top);
+      }, { passive: false });
+      new ResizeObserver(() => sizePdf(scroller, image)).observe(scroller);
+      view.appendChild(bar);
+      view.appendChild(scroller);
+      return view;
+    }
+
+    function sizePdf(scroller, image) {
+      if (!image.naturalWidth || !scroller.clientWidth) return;
+      const scale = Math.min(scroller.clientWidth / image.naturalWidth, scroller.clientHeight / image.naturalHeight) * pdfZoom;
+      image.style.width = `${image.naturalWidth * scale}px`;
+      image.style.height = `${image.naturalHeight * scale}px`;
+    }
+
+    // The place at x, y stays where it is.
+    function zoomPdf(scroller, image, zoom, x, y) {
+      const area = scroller.getBoundingClientRect();
+      const before = image.getBoundingClientRect();
+      if (!before.width) return;
+      const left = (area.left + x - before.left) / before.width;
+      const top = (area.top + y - before.top) / before.height;
+      pdfZoom = Math.min(8, Math.max(1, zoom));
+      sizePdf(scroller, image);
+      const after = image.getBoundingClientRect();
+      scroller.scrollLeft += after.left + left * after.width - area.left - x;
+      scroller.scrollTop += after.top + top * after.height - area.top - y;
     }
 
     function clearKneepadBodyPreservingFrames() {
@@ -1735,7 +2206,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       fullscreenBtn.setAttribute('aria-label', fullscreenBtn.title);
     }
 
-    async function sendCommand(command) {
+    async function sendCommand(command, showError = showNotice) {
       try {
         const response = await fetch('/api/command', {
           method: 'POST',
@@ -1745,17 +2216,19 @@ public sealed class WebDisplayServer : IAsyncDisposable
         if (response.status === 401 || response.status === 403) {
           // VTSD has a new code or token since this page was loaded.
           location.reload();
-          return;
+          return false;
         }
         if (!response.ok) {
           const body = await response.json().catch(() => null);
-          showNotice(body?.error || 'Command failed');
-          return;
+          showError(body?.error || 'Command failed');
+          return false;
         }
         notice.until = 0;
         await poll();
+        return true;
       } catch (error) {
-        showNotice('Command failed');
+        showError('Command failed');
+        return false;
       }
     }
 
@@ -1786,6 +2259,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
       drawAirspaces(center, radius);
       drawAtcSectors(center, radius);
       drawRings(center, radius);
+      // Below the heading: a label must not cover it.
+      drawTankerTracks(center, radius);
       drawHeadingReadout(center);
       drawFrameCompass(center);
       drawBullseye(center, radius);
@@ -1794,6 +2269,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         for (const target of targets) drawTrail(target, center, radius);
       }
       drawIntercept(center, radius);
+      drawJoinPoint(center, radius);
       drawOwnship(center, radius);
       for (const target of targets) drawTarget(target, center, radius);
       if (snapshot.demoBanner) drawCenteredText(snapshot.demoBanner, center.x, h - 22, '#f0c060', 15, '700');
@@ -1993,6 +2469,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
       ctx.rect(0, 0, canvas.clientWidth, canvas.clientHeight);
       ctx.clip();
 
+      const activeColor = snapshot.activeColor || '247,200,115';
+      const upcomingColor = snapshot.upcomingColor || '247,200,115';
       const upcoming = [];
       const usedLabelAreas = [];
       for (const airspace of snapshot.airspaces) {
@@ -2000,7 +2478,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
         if (!snapshot.showAirspaceBoundaries && !airspace.isAdiz) continue;
         if (airspace.isUpcoming && !snapshot.showUpcomingAirspaceBookings) continue;
         if (snapshot.showOnlyActiveAirspaceBoundaries && !airspace.isActive && !airspace.isUpcoming && !airspace.isAdiz) continue;
-        const style = airspace.isAdiz
+        // The ADIZ already has a line along the border, and the other sides of the forbidden area are not real borders.
+        const style = airspace.isForbidden
+          ? { stroke: 'transparent', fill: 'rgba(255,40,40,0.2)', width: 1, label: 'rgb(255,120,120)' }
+          : airspace.isAdiz
           ? {
               stroke: 'rgba(255,80,80,0.86)',
               fill: 'rgba(255,80,80,0.11)',
@@ -2008,13 +2489,13 @@ public sealed class WebDisplayServer : IAsyncDisposable
               label: 'rgb(255,120,120)'
             }
           : airspace.isUpcoming
-            ? { stroke: `rgba(247,200,115,${0.74 * opacity})`, fill: 'transparent', width: 1, label: `rgba(247,200,115,${0.84 * opacity})` }
+            ? { stroke: `rgba(${upcomingColor},${0.74 * opacity})`, fill: 'transparent', width: 1, label: `rgba(${upcomingColor},${0.84 * opacity})` }
           : airspace.isActive
             ? {
-                stroke: `rgba(247,200,115,${0.82 * opacity})`,
-                fill: `rgba(247,200,115,${0.13 * opacity})`,
+                stroke: `rgba(${activeColor},${0.82 * opacity})`,
+                fill: `rgba(${activeColor},${0.13 * opacity})`,
                 width: 1.2,
-                label: `rgba(247,200,115,${opacity})`
+                label: `rgba(${activeColor},${opacity})`
               }
             : {
                 stroke: `rgba(110,180,170,${0.27 * opacity})`,
@@ -2053,6 +2534,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
     function drawAtcSectors(center, radius) {
       if (!snapshot.showAtcSectors) return;
+      const color = snapshot.atcColor || '120,190,255';
       ctx.save();
       const airports = [];
       for (const sector of snapshot.atcSectors || []) {
@@ -2067,12 +2549,12 @@ public sealed class WebDisplayServer : IAsyncDisposable
           ctx.clip();
           for (const [width, alpha] of sector.isApproach ? [[24, 0.1], [16, 0.1], [8, 0.12]] : [[8, 0.1]]) {
             ctx.lineWidth = width;
-            ctx.strokeStyle = `rgba(120,190,255,${alpha})`;
+            ctx.strokeStyle = `rgba(${color},${alpha})`;
             ctx.stroke();
           }
           ctx.restore();
           ctx.lineWidth = sector.isApproach ? 1.1 : 1.8;
-          ctx.strokeStyle = 'rgba(120,190,255,0.67)';
+          ctx.strokeStyle = `rgba(${color},0.67)`;
           ctx.stroke();
         }
         if (!sector.location) continue;
@@ -2082,7 +2564,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
       // Same letters as on the desktop: where airports are close together, the nearest ones keep theirs.
       airports.sort((a, b) => a.distance - b.distance);
-      ctx.fillStyle = 'rgb(120,190,255)';
+      ctx.fillStyle = `rgb(${color})`;
       ctx.strokeStyle = 'rgba(0,8,10,0.86)';
       ctx.lineWidth = 3;
       ctx.lineJoin = 'round';
@@ -2122,9 +2604,164 @@ public sealed class WebDisplayServer : IAsyncDisposable
       list.replaceChildren();
       row('atc-unicom', snapshot.unicom || '');
       if (snapshot.atcListNote) row('atc-note', snapshot.atcListNote);
+      const numbered = (snapshot.atcList || []).some(group => group.positions.some(position => position.pushNumber));
       for (const group of snapshot.atcList || []) {
         row('atc-title', group.title);
-        for (const position of group.positions) row('atc-row', position.callsign, position.frequency);
+        for (const position of group.positions) row(numbered ? 'atc-row' : 'atc-row plain', position.callsign, position.pushNumber ? String(position.pushNumber) : '', position.frequency);
+      }
+    }
+
+    // The refueling panel. The tablet opens and closes its own, so that it can be a second screen for the computer.
+    const aarPanel = document.getElementById('aarPanel');
+    const aarBtn = document.getElementById('aarBtn');
+    const aarBreakBtn = document.getElementById('aarBreakBtn');
+    const aarInputs = [...aarPanel.querySelectorAll('[data-amount]')];
+    let aarOpen = false;
+    let aarWasTanker = false;
+    let aarWasRefueling = false;
+    let aarAtcWasOpen = null;
+    let aarQueue = Promise.resolve();
+    let aarStepBusy = false;
+    // A tapped row counts at once, so that ACCEPT right after it is for that row and not for the one before.
+    const aarPicks = {};
+    let aarNotice = { text: '', until: 0 };
+
+    function updateAar() {
+      const aar = snapshot?.aar;
+      const isTanker = !!aar?.isTanker;
+      const isRefueling = !!aar?.hasOperation;
+      if ((isTanker && !aarWasTanker) || (isRefueling && !aarWasRefueling)) aarOpen = true;
+      else if (!isTanker && aarWasTanker && !isRefueling) aarOpen = false;
+      aarWasTanker = isTanker;
+      aarWasRefueling = isRefueling;
+      showAar();
+      if (!aar) return;
+
+      const has = value => Array.isArray(value) ? value.length > 0 : !!value;
+      for (const element of aarPanel.querySelectorAll('[data-text]')) {
+        const text = aar[element.dataset.text] || '';
+        if (element.textContent !== text) element.textContent = text;
+      }
+      for (const element of aarPanel.querySelectorAll('[data-show]')) element.hidden = !has(aar[element.dataset.show]);
+      for (const element of aarPanel.querySelectorAll('[data-hide]')) element.hidden = has(aar[element.dataset.hide]);
+      for (const button of aarPanel.querySelectorAll('[data-enable]')) button.disabled = !aar[button.dataset.enable];
+      for (const lamp of aarPanel.querySelectorAll('[data-light]')) {
+        lamp.classList.toggle('on', lamp.dataset.light === aar.light);
+        lamp.classList.toggle('flash', !!aar.isFlashing);
+      }
+      for (const button of aarPanel.querySelectorAll('.aar-choice button')) button.classList.toggle('active', (button.dataset.aar === 'mode:dry') === !!aar.useDry);
+      for (const button of aarPanel.querySelectorAll('[data-aar^="unit:"]')) button.classList.toggle('active', button.dataset.aar === `unit:${aar.unit}`);
+      for (const list of aarPanel.querySelectorAll('[data-list]')) updateAarList(list, aar[list.dataset.list] || []);
+      for (const button of aarPanel.querySelectorAll('[data-item]')) button.disabled = !selectedAarItem(button.dataset.item);
+      // What is being typed stays until it has been sent.
+      for (const input of aarInputs) if (!input.dataset.typed && input.value !== (aar[input.dataset.value] || '')) input.value = aar[input.dataset.value] || '';
+      document.getElementById('aarProgress').style.width = `${Math.round((aar.progress || 0) * 100)}%`;
+      document.getElementById('tacanCard').setAttribute('transform', `rotate(${-(aar.tacanCard || 0)})`);
+      const needle = document.getElementById('tacanNeedle');
+      const hasSignal = Number.isFinite(aar.tacanNeedle);
+      needle.style.display = hasSignal ? '' : 'none';
+      for (const id of ['tacanOff', 'tacanMilesFlag']) document.getElementById(id).style.display = hasSignal ? 'none' : '';
+      aarPanel.querySelectorAll('.tacan-drum').forEach((drum, index) => { drum.textContent = hasSignal && aar.tacanMiles?.[index] || '-'; });
+      needle.setAttribute('transform', `rotate(${aar.tacanNeedle || 0})`);
+      document.getElementById('joinAltitude').classList.toggle('wrong', !!aar.isJoinAltitudeWrong);
+      document.getElementById('aarStatus').textContent = Date.now() < aarNotice.until ? aarNotice.text : aar.status || '';
+    }
+
+    function showAar() {
+      const aar = snapshot?.aar;
+      const isShown = aarOpen && !!aar;
+      const atcPanel = document.getElementById('atcPanel');
+      if (isShown && aarAtcWasOpen === null) {
+        // The frequency list needs the same space, so it folds until the panel closes.
+        aarAtcWasOpen = atcPanel.open;
+        atcPanel.open = false;
+      } else if (!isShown && aarAtcWasOpen !== null) {
+        atcPanel.open = aarAtcWasOpen;
+        aarAtcWasOpen = null;
+      }
+      aarPanel.hidden = !isShown;
+      document.getElementById('sidePanels').classList.toggle('has-aar', isShown);
+      document.body.classList.toggle('aar-open', isShown);
+      aarBtn.hidden = !aar;
+      aarBtn.classList.toggle('active', isShown);
+      aarBreakBtn.hidden = isShown || !aar?.canBreakaway;
+      updateAarConnection();
+    }
+
+    // An old picture of a refueling must not look like the present one.
+    function updateAarConnection() {
+      document.getElementById('aarLost').hidden = !snapshot?.outdated && Date.now() - lastOkAt <= 2500;
+    }
+
+    function selectedAarItem(name) {
+      const items = snapshot?.aar?.[name] || [];
+      const selected = items.find(item => item.isSelected)?.id;
+      const pick = aarPicks[name];
+      if (!pick) return selected;
+      if (pick.id !== selected && Date.now() < pick.until && items.some(item => item.id === pick.id)) return pick.id;
+      delete aarPicks[name];
+      return selected;
+    }
+
+    // The rows are kept while they show the same aircraft, so that a tap is never lost to a refresh.
+    function updateAarList(list, items) {
+      const selected = selectedAarItem(list.dataset.list);
+      while (list.children.length > items.length) list.lastChild.remove();
+      items.forEach((item, index) => {
+        let row = list.children[index];
+        if (!row) {
+          row = list.appendChild(document.createElement('button'));
+          row.type = 'button';
+          row.append(document.createElement('span'), document.createElement('span'));
+          row.addEventListener('click', () => {
+            aarPicks[list.dataset.list] = { id: row.dataset.id, until: Date.now() + 3000 };
+            updateAar();
+            sendAar(`${list.dataset.aarSelect}:${row.dataset.id}`);
+          });
+        }
+        row.dataset.id = item.id;
+        row.classList.toggle('active', item.id === selected);
+        const name = item.detail ? `${item.name} ${item.detail}` : item.name;
+        if (row.firstChild.textContent !== name) row.firstChild.textContent = name;
+        if (row.lastChild.textContent !== item.range) row.lastChild.textContent = item.range;
+      });
+    }
+
+    function sendAar(command) {
+      const send = async () => {
+        // An amount that was typed goes first. If it does not arrive, the command must not use the old one.
+        for (const input of aarInputs.filter(input => input.dataset.typed)) {
+          const text = input.value;
+          if (!await sendCommand(`aar:${input.dataset.amount}:${text}`, showAarNotice)) return;
+          if (input.value === text) delete input.dataset.typed;
+        }
+        await sendCommand(`aar:${command}`, showAarNotice);
+      };
+      aarQueue = aarQueue.then(send, send);
+      return aarQueue;
+    }
+
+    function showAarNotice(text) {
+      aarNotice = { text, until: Date.now() + 5000 };
+      document.getElementById('aarStatus').textContent = text;
+    }
+
+    async function tapAar(button) {
+      const action = button.dataset.aar;
+      if (action === 'breakaway') {
+        // Never waits for anything else.
+        sendCommand('aar:breakaway', showAarNotice);
+        return;
+      }
+      if (button.dataset.item) return sendAar(`${action}:${selectedAarItem(button.dataset.item) || ''}`);
+      if (action !== 'step') return sendAar(button.dataset.text ? `${action}:${button.textContent}` : action);
+      // A double tap must not give the next clearance too.
+      if (aarStepBusy) return;
+      aarStepBusy = true;
+      try {
+        await sendAar(`step:${button.textContent}`);
+      } finally {
+        aarStepBusy = false;
       }
     }
 
@@ -2243,6 +2880,63 @@ public sealed class WebDisplayServer : IAsyncDisposable
         ctx.strokeRect(p.x - 11 * scale, p.y - 11 * scale, 22 * scale, 22 * scale);
       }
       if (snapshot.labelMode !== 'Off') drawLabel(target, p);
+      ctx.restore();
+    }
+
+    // The same as DrawTankerTracks on the desktop.
+    function drawTankerTracks(center, radius) {
+      if (!snapshot?.ownship) return;
+      const project = at => projectGeo(at.latitudeDeg, at.longitudeDeg, center, radius, false);
+      for (const track of snapshot.aar?.tracks || []) {
+        if (!track.isOwn && !aarOpen) continue;
+        const points = track.points.map(project);
+        if (!points.length || !points.every(isDrawableOverlayPoint)) continue;
+        ctx.save();
+        ctx.strokeStyle = ctx.fillStyle = '#7dbeff';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        points.forEach((point, index) => index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
+        ctx.closePath();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(points[0].x, points[0].y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        const from = project(track.arrowFrom);
+        const to = project(track.arrowTo);
+        ctx.translate(from.x, from.y);
+        ctx.rotate(Math.atan2(to.y - from.y, to.x - from.x));
+        ctx.beginPath();
+        ctx.moveTo(-4, -6);
+        ctx.lineTo(6, 0);
+        ctx.lineTo(-4, 6);
+        ctx.stroke();
+        ctx.restore();
+        const label = project(track.labelAt);
+        const labelWidth = Math.max(track.title.length, track.detail.length) * 6.6 + 8;
+        ctx.fillStyle = 'rgba(5,16,20,0.82)';
+        ctx.fillRect(label.x - labelWidth / 2, label.y - 17, labelWidth, 34);
+        drawCenteredText(track.title, label.x, label.y - 8, '#7dbeff', 12, '700');
+        drawCenteredText(track.detail, label.x, label.y + 8, '#7dbeff', 12, '700');
+      }
+    }
+
+    function drawJoinPoint(center, radius) {
+      const join = aarOpen && snapshot?.ownship && snapshot.aar?.joinPoint;
+      if (!join) return;
+      const point = projectGeo(join.latitudeDeg, join.longitudeDeg, center, radius, false);
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+      ctx.save();
+      ctx.strokeStyle = '#83f2d0';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(center.x, center.y);
+      ctx.lineTo(point.x, point.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      circle(point.x, point.y, 8, false);
+      drawCenteredText('JOIN', point.x, point.y + (point.y < center.y ? -17 : 17), '#83f2d0', 12, '700');
       ctx.restore();
     }
 
@@ -2665,7 +3359,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       if (category === 'Enemy') return '#ff5f5f';
       if (category === 'Package') return '#50f0aa';
       if (category === 'Support') return '#f0c864';
-      return '#ff6464';
+      return '#f0f5f4';
     }
 
     function circle(x, y, radius, fill) {
@@ -2717,9 +3411,16 @@ public sealed class WebDisplayServer : IAsyncDisposable
     for (const button of document.querySelectorAll('[data-command]')) {
       button.addEventListener('click', () => handleButtonCommand(button.dataset.command));
     }
+    for (const button of document.querySelectorAll('[data-aar]')) button.addEventListener('click', () => tapAar(button));
+    for (const input of aarInputs) {
+      input.addEventListener('input', () => input.dataset.typed = '1');
+      input.addEventListener('keydown', event => { if (event.key === 'Enter') input.blur(); });
+    }
+    aarBtn.addEventListener('click', () => { aarOpen = aarPanel.hidden; showAar(); });
     setInterval(poll, 500);
     setInterval(() => {
       if (lastOkAt && Date.now() - lastOkAt > 2500) fields.message.textContent = 'Connection stale';
+      updateAarConnection();
     }, 1000);
     initMap();
     updateFullscreenButton();

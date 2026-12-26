@@ -7,6 +7,7 @@ using TacticalDisplay.Core.Models;
 using TacticalDisplay.Core.Services;
 using TacticalDisplay.App.Rendering;
 using TacticalDisplay.App.Cloud;
+using TacticalDisplay.App.ViewModels;
 
 namespace TacticalDisplay.App.Controls;
 
@@ -76,15 +77,25 @@ public sealed class TacticalScopeControl : FrameworkElement
         typeof(TacticalScopeControl),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
-    private static readonly Color AtcColor = Color.FromRgb(120, 190, 255);
-    private static readonly Brush AtcAirportBrush = CreateFrozenBrush(AtcColor);
-    // Drawn on top of each other inside the border, so that the band fades inwards and the middle of the map stays clear.
-    // Approach has a wide band. Area control is large, so it has a thicker line and only a narrow, dim band.
-    private static readonly Pen[] AtcApproachBandPens =
-        [CreateFrozenPen(Color.FromArgb(26, 120, 190, 255), 24), CreateFrozenPen(Color.FromArgb(26, 120, 190, 255), 16), CreateFrozenPen(Color.FromArgb(31, 120, 190, 255), 8)];
-    private static readonly Pen[] AtcSectorBandPens = [CreateFrozenPen(Color.FromArgb(26, 120, 190, 255), 8)];
-    private static readonly Pen AtcApproachPen = CreateFrozenPen(Color.FromArgb(170, 120, 190, 255), 1.1);
-    private static readonly Pen AtcSectorPen = CreateFrozenPen(Color.FromArgb(170, 120, 190, 255), 1.8);
+    /// <summary>What open ATC is drawn with, in the color that the pilot chose.</summary>
+    private sealed class AtcStyle(MapColor color)
+    {
+        public MapColor Source { get; } = color;
+        public Color Color { get; } = WithAlpha(color, 255);
+        public Brush AirportBrush { get; } = CreateFrozenBrush(WithAlpha(color, 255));
+        // Drawn on top of each other inside the border, so that the band fades inwards and the middle of the map stays clear.
+        // Approach has a wide band. Area control is large, so it has a thicker line and only a narrow, dim band.
+        public Pen[] ApproachBandPens { get; } =
+            [CreateFrozenPen(WithAlpha(color, 26), 24), CreateFrozenPen(WithAlpha(color, 26), 16), CreateFrozenPen(WithAlpha(color, 31), 8)];
+        public Pen[] SectorBandPens { get; } = [CreateFrozenPen(WithAlpha(color, 26), 8)];
+        public Pen ApproachPen { get; } = CreateFrozenPen(WithAlpha(color, 170), 1.1);
+        public Pen SectorPen { get; } = CreateFrozenPen(WithAlpha(color, 170), 1.8);
+    }
+
+    private AtcStyle _atcStyle = new(MapColors.Atc(new TacticalDisplaySettings()));
+
+    private static Color WithAlpha(MapColor color, byte alpha, double opacity = 1) =>
+        WithScaledAlpha(alpha, color.Red, color.Green, color.Blue, opacity);
 
     private static Brush CreateFrozenBrush(Color color)
     {
@@ -105,6 +116,31 @@ public sealed class TacticalScopeControl : FrameworkElement
         typeof(string),
         typeof(TacticalScopeControl),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty JoinPointProperty = DependencyProperty.Register(
+        nameof(JoinPoint),
+        typeof(AarJoinPoint),
+        typeof(TacticalScopeControl),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Where the receiver meets the tanker.</summary>
+    public AarJoinPoint? JoinPoint
+    {
+        get => (AarJoinPoint?)GetValue(JoinPointProperty);
+        set => SetValue(JoinPointProperty, value);
+    }
+
+    public static readonly DependencyProperty TankerTracksProperty = DependencyProperty.Register(
+        nameof(TankerTracks),
+        typeof(IReadOnlyList<AarTrackLine>),
+        typeof(TacticalScopeControl),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public IReadOnlyList<AarTrackLine>? TankerTracks
+    {
+        get => (IReadOnlyList<AarTrackLine>?)GetValue(TankerTracksProperty);
+        set => SetValue(TankerTracksProperty, value);
+    }
 
     public static readonly DependencyProperty InterceptSelectionArmedProperty = DependencyProperty.Register(
         nameof(InterceptSelectionArmed),
@@ -204,6 +240,8 @@ public sealed class TacticalScopeControl : FrameworkElement
         DrawTurningLayer(dc, _sectorLayer, turn);
         DrawOptionalOverlay(() => DrawBullseye(dc, center, radius, ownshipHeadingDeg));
         DrawRings(dc, center, radius);
+        // Below the heading: a label must not cover it.
+        DrawOptionalOverlay(() => DrawTankerTracks(dc, center, radius, ownshipHeadingDeg));
         DrawFrameCompass(dc, center, ownshipHeadingDeg);
         DrawHeadingReadout(dc, center, Picture.Ownship.HeadingDeg);
         DrawTurningLayer(dc, _trailLayer, turn);
@@ -211,6 +249,7 @@ public sealed class TacticalScopeControl : FrameworkElement
         DrawOptionalOverlay(() => CollectionOverlayLayer.Draw(dc, CloudMapFeatures, Picture, Settings, center, radius,
             ownshipHeadingDeg, VisualTreeHelper.GetDpi(this).PixelsPerDip));
         DrawOptionalOverlay(() => DrawIntercept(dc, center, radius, ownshipHeadingDeg));
+        DrawOptionalOverlay(() => DrawJoinPoint(dc, center, radius, ownshipHeadingDeg));
         DrawOwnship(dc, center, ownshipHeadingDeg);
         if (Picture.OutdatedText is { } outdated)
             DrawCenteredText(dc, outdated, center.X, center.Y + 44, Color.FromRgb(255, 120, 120), 15, FontWeights.Bold);
@@ -460,7 +499,8 @@ public sealed class TacticalScopeControl : FrameworkElement
         var (picture, settings) = (Picture!, Settings!);
         var key = new LayerKey(picture.Targets, Airspaces, AtcSectors, picture.Ownship.LatitudeDeg, picture.Ownship.LongitudeDeg, radius,
             RenderSize, settings.SelectedRangeNm, settings.AirspaceOpacity, settings.ShowAirspaceBoundaries, settings.ShowOnlyActiveAirspaceBoundaries,
-            settings.ShowUpcomingAirspaceBookings, settings.ShowAtcSectors, settings.TrailsEnabled && !settings.Declutter);
+            settings.ShowUpcomingAirspaceBookings, settings.ShowAtcSectors, settings.TrailsEnabled && !settings.Declutter,
+            MapColors.Active(settings), MapColors.Upcoming(settings), MapColors.Atc(settings));
         if (key == _layerKey) return;
         _layerKey = key;
         _areaLabels = [];
@@ -513,22 +553,24 @@ public sealed class TacticalScopeControl : FrameworkElement
         }
 
         var opacity = Math.Clamp(Settings.AirspaceOpacity, 0.1, 1.0);
-        var pen = CreateFrozenPen(WithScaledAlpha(210, 247, 200, 115, opacity), 1.2);
-        var activeFill = CreateFrozenBrush(WithScaledAlpha(34, 247, 200, 115, opacity));
+        var (activeColor, upcomingColor) = (MapColors.Active(Settings), MapColors.Upcoming(Settings));
+        var pen = CreateFrozenPen(WithAlpha(activeColor, 210, opacity), 1.2);
+        var activeFill = CreateFrozenBrush(WithAlpha(activeColor, 34, opacity));
         var inactivePen = CreateFrozenPen(WithScaledAlpha(70, 110, 180, 170, opacity), 0.8);
         var inactiveFill = CreateFrozenBrush(WithScaledAlpha(12, 110, 180, 170, opacity));
-        var upcomingPen = new Pen(CreateFrozenBrush(WithScaledAlpha(190, 247, 200, 115, opacity)), 1.0) { DashStyle = DashStyles.Dash };
+        var upcomingPen = new Pen(CreateFrozenBrush(WithAlpha(upcomingColor, 190, opacity)), 1.0) { DashStyle = DashStyles.Dash };
         upcomingPen.Freeze();
 
         var now = DateTimeOffset.UtcNow;
         var upcomingAirspaces = new List<AirspaceArea>();
         // The ADIZ comes first, so that nothing in the reservations can keep it from being drawn.
-        foreach (var sourceAirspace in Airspaces.OrderByDescending(AdizAirspace.IsAdiz))
+        foreach (var sourceAirspace in Airspaces.OrderByDescending(AdizAirspace.IsAlwaysShown))
         {
             // The ADIZ stays visible also when the reservations are hidden or dimmed.
-            if (!Settings.ShowAirspaceBoundaries && !AdizAirspace.IsAdiz(sourceAirspace)) continue;
+            if (!Settings.ShowAirspaceBoundaries && !AdizAirspace.IsAlwaysShown(sourceAirspace)) continue;
             var airspace = AirspaceBookingVisibility.Resolve(sourceAirspace, now, Settings.ShowUpcomingAirspaceBookings);
-            var isAdiz = AdizAirspace.IsAdiz(airspace);
+            var isForbidden = AdizAirspace.IsForbidden(airspace);
+            var isAdiz = isForbidden || AdizAirspace.IsAdiz(airspace);
             var isActive = airspace.IsActive || airspace.IsUpcoming && airspace.ReservationStartUtc <= now && airspace.ReservationEndUtc > now;
             var isUpcoming = airspace.IsUpcoming && !isActive && airspace.ReservationStartUtc > now;
             if (Settings.ShowOnlyActiveAirspaceBoundaries && !isActive && !isUpcoming && !isAdiz)
@@ -545,7 +587,9 @@ public sealed class TacticalScopeControl : FrameworkElement
                 }
 
                 var geometry = BuildAirspaceGeometry(projected);
-                if (isAdiz) dc.DrawGeometry(AdizBrush, AdizPen, geometry);
+                // The ADIZ already has a line along the border, and the other sides of the forbidden area are not real borders.
+                if (isForbidden) dc.DrawGeometry(ForbiddenBrush, null, geometry);
+                else if (isAdiz) dc.DrawGeometry(AdizBrush, AdizPen, geometry);
                 else if (isUpcoming) dc.DrawGeometry(null, upcomingPen, geometry);
                 else dc.DrawGeometry(isActive ? activeFill : inactiveFill, isActive ? pen : inactivePen, geometry);
             }
@@ -564,10 +608,12 @@ public sealed class TacticalScopeControl : FrameworkElement
 
     private static readonly Pen AdizPen = CreateFrozenPen(Color.FromArgb(220, 255, 80, 80), 1.4);
     private static readonly Brush AdizBrush = CreateFrozenBrush(Color.FromArgb(28, 255, 80, 80));
+    private static readonly Brush ForbiddenBrush = CreateFrozenBrush(Color.FromArgb(52, 255, 40, 40));
 
     private void DrawAtcSectors(DrawingContext dc, double radius)
     {
         if (Settings is null || !Settings.ShowAtcSectors) return;
+        if (MapColors.Atc(Settings) is var color && color != _atcStyle.Source) _atcStyle = new AtcStyle(color);
         foreach (var sector in AtcSectors ?? [])
         {
             foreach (var polygon in sector.Polygons)
@@ -576,14 +622,14 @@ public sealed class TacticalScopeControl : FrameworkElement
                 if (projected.Count < 3 || !CanBeSeen(projected)) continue;
                 var geometry = BuildAirspaceGeometry(projected);
                 dc.PushClip(geometry);
-                foreach (var pen in sector.IsApproach ? AtcApproachBandPens : AtcSectorBandPens) dc.DrawGeometry(null, pen, geometry);
+                foreach (var pen in sector.IsApproach ? _atcStyle.ApproachBandPens : _atcStyle.SectorBandPens) dc.DrawGeometry(null, pen, geometry);
                 dc.Pop();
-                dc.DrawGeometry(null, sector.IsApproach ? AtcApproachPen : AtcSectorPen, geometry);
+                dc.DrawGeometry(null, sector.IsApproach ? _atcStyle.ApproachPen : _atcStyle.SectorPen, geometry);
             }
 
             if (sector.Location is not { } position) continue;
             var place = ProjectNorthUp(position.LatitudeDeg, position.LongitudeDeg, radius);
-            dc.DrawEllipse(AtcAirportBrush, null, place, 4.5, 4.5);
+            dc.DrawEllipse(_atcStyle.AirportBrush, null, place, 4.5, 4.5);
             if (sector.Services.Length > 0) _airportLabels.Add((place, sector.Services));
         }
 
@@ -599,7 +645,7 @@ public sealed class TacticalScopeControl : FrameworkElement
         foreach (var (place, services) in _airportLabels)
         {
             var point = turn.Transform(place);
-            var letters = _texts.Get(services, AtcColor, 11, FontWeights.Bold, halo: true);
+            var letters = _texts.Get(services, _atcStyle.Color, 11, FontWeights.Bold, halo: true);
             var area = new Rect(point.X - letters.Width / 2.0, point.Y + 6, letters.Width, letters.Height);
             if (usedAreas.Any(area.IntersectsWith)) continue;
             letters.Draw(dc, area.Left, area.Top);
@@ -690,9 +736,9 @@ public sealed class TacticalScopeControl : FrameworkElement
 
         var labelColor = isAdiz
             ? Color.FromRgb(255, 120, 120)
-            : WithScaledAlpha(255, 247, 200, 115, opacity);
+            : WithAlpha(MapColors.Active(Settings), 255, opacity);
         var upcoming = airspace.IsUpcoming && airspace.ReservationStartUtc > DateTimeOffset.UtcNow;
-        var color = upcoming ? WithScaledAlpha(215, 247, 200, 115, opacity) : labelColor;
+        var color = upcoming ? WithAlpha(MapColors.Upcoming(Settings), 215, opacity) : labelColor;
         IEnumerable<string> titles = upcoming ? AirspaceLabel.UpcomingTitles(airspace) : [airspace.Name];
         if (upcoming && AirspaceLabel.SmallestExtentNm(airspace) * radius / Settings.SelectedRangeNm < AirspaceLabel.EndTimeMinimumPixels && airspace.ReservationEndUtc.HasValue)
             titles = titles.Skip(1);
@@ -937,6 +983,67 @@ public sealed class TacticalScopeControl : FrameworkElement
         DrawInterceptReadout(dc, target, solution, center);
     }
 
+    // The same as drawTankerTracks on the tablet.
+    private void DrawTankerTracks(DrawingContext dc, Point center, double radius, double ownshipHeadingDeg)
+    {
+        if (Picture is null || Settings is null || TankerTracks is not { Count: > 0 } tracks) return;
+        Point Project(AarJoinPoint at) => ProjectGeographicPoint(at.LatitudeDeg, at.LongitudeDeg, center, radius, ownshipHeadingDeg, clampToRange: false);
+        foreach (var track in tracks)
+        {
+            var points = track.Points.Select(Project).ToArray();
+            if (points.Length == 0 || !points.All(point => IsDrawableOverlayPoint(point.X, point.Y))) continue;
+            var outline = new StreamGeometry();
+            using (var context = outline.Open())
+            {
+                context.BeginFigure(points[0], isFilled: false, isClosed: true);
+                context.PolyLineTo(points[1..], isStroked: true, isSmoothJoin: true);
+            }
+            outline.Freeze();
+            dc.DrawGeometry(null, TrackPen, outline);
+            dc.DrawEllipse(TrackPen.Brush, null, points[0], 3.5, 3.5);
+            var (from, to) = (Project(track.ArrowFrom), Project(track.ArrowTo));
+            var way = to - from;
+            if (way.Length > 0.01)
+            {
+                way.Normalize();
+                var across = new Vector(-way.Y, way.X);
+                dc.DrawLine(TrackPen, from + way * 6, from - way * 4 + across * 6);
+                dc.DrawLine(TrackPen, from + way * 6, from - way * 4 - across * 6);
+            }
+            var label = Project(track.LabelAt);
+            // 12 pixels of Consolas are 6.6 wide.
+            var labelWidth = Math.Max(track.Title.Length, track.Detail.Length) * 6.6 + 8;
+            dc.DrawRectangle(TrackLabelBack, null, new Rect(label.X - labelWidth / 2, label.Y - 17, labelWidth, 34));
+            DrawCenteredText(dc, track.Title, label.X, label.Y - 8, TrackColor, 12, FontWeights.Bold);
+            DrawCenteredText(dc, track.Detail, label.X, label.Y + 8, TrackColor, 12, FontWeights.Bold);
+        }
+    }
+
+    private static readonly Color TrackColor = Color.FromRgb(125, 190, 255);
+    private static readonly Brush TrackLabelBack = CreateFrozenBrush(Color.FromArgb(210, 5, 16, 20));
+    private static readonly Pen TrackPen = CreateFrozenPen(TrackColor, 1.6);
+
+    private void DrawJoinPoint(DrawingContext dc, Point center, double radius, double ownshipHeadingDeg)
+    {
+        if (Picture is null || Settings is null || JoinPoint is not { } join) return;
+        var point = ProjectGeographicPoint(join.LatitudeDeg, join.LongitudeDeg, center, radius, ownshipHeadingDeg, clampToRange: false);
+        if (!IsDrawableOverlayPoint(point.X, point.Y)) return;
+        dc.DrawLine(JoinLinePen, center, point);
+        dc.DrawEllipse(null, JoinPen, point, 8, 8);
+        DrawCenteredText(dc, "JOIN", point.X, point.Y + (point.Y < center.Y ? -17 : 17), JoinColor, 12, FontWeights.Bold);
+    }
+
+    private static readonly Color JoinColor = Color.FromRgb(131, 242, 208);
+    private static readonly Pen JoinPen = CreateFrozenPen(JoinColor, 1.6);
+    private static readonly Pen JoinLinePen = CreateJoinLinePen();
+
+    private static Pen CreateJoinLinePen()
+    {
+        var pen = new Pen(CreateFrozenBrush(JoinColor), 1.2) { DashStyle = new DashStyle([6, 4], 0) };
+        pen.Freeze();
+        return pen;
+    }
+
     private Point ProjectTargetPoint(ComputedTarget target, Point center, double radius, double ownshipHeadingDeg)
     {
         var projected = ScopeProjection.ProjectToScope(
@@ -1095,7 +1202,7 @@ public sealed class TacticalScopeControl : FrameworkElement
             TargetCategory.Package => Color.FromRgb(80, 240, 170),
             TargetCategory.Support => Color.FromRgb(240, 200, 100),
             TargetCategory.Stale => Color.FromRgb(180, 180, 180),
-            _ => Color.FromRgb(255, 100, 100)
+            _ => Color.FromRgb(240, 245, 244)
         };
 
     private void DrawCenteredText(DrawingContext dc, string text, double x, double y, Color color, double size, FontWeight weight)
@@ -1416,7 +1523,10 @@ public sealed class TacticalScopeControl : FrameworkElement
         bool ShowOnlyActive,
         bool ShowUpcoming,
         bool ShowAtcSectors,
-        bool ShowTrails);
+        bool ShowTrails,
+        MapColor ActiveColor,
+        MapColor UpcomingColor,
+        MapColor AtcColor);
 
     private sealed record AreaLabel(Point Place, IReadOnlyList<string> Titles, string Block, Color Color, bool GivesWay);
     private sealed record LabelLine(string Text, Color Color, double Size, FontWeight Weight);

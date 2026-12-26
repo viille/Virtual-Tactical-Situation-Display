@@ -32,10 +32,14 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
     private readonly object _stateLock = new();
     private readonly object _commBusLock = new();
     private readonly ConcurrentDictionary<string, PendingAarBridgeResponse> _pendingAarBridgeResponses = new(StringComparer.Ordinal);
-    private readonly StringBuilder _aarBridgeResponseBuffer = new();
+    private readonly CommBusMessageAssembler _aarBridgeResponse = new();
     private NativeSimConnectApi? _activeSimConnectApi;
     private IntPtr _activeSimConnectHandle;
-    private uint _aarBridgeResponseParts;
+    private volatile string? _aircraftFile;
+    /// <summary>The file of the loaded aircraft as MSFS names it, or null when it is not known.</summary>
+    public string? AircraftFile => _aircraftFile;
+    /// <summary>The user has loaded another aircraft.</summary>
+    public event EventHandler? AircraftLoaded;
     private CancellationTokenSource? _loopCts;
     private Task? _loopTask;
     private bool _isRunning;
@@ -252,8 +256,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             {
                 _activeSimConnectApi = api;
                 _activeSimConnectHandle = simHandle;
-                _aarBridgeResponseBuffer.Clear();
-                _aarBridgeResponseParts = 0;
+                _aarBridgeResponse.Clear();
             }
             var subscribeCommBus = api.SubscribeToCommBusEvent;
             if (subscribeCommBus is not null)
@@ -266,6 +269,10 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             else DataSourceDebugLog.Important(LogSource, "CommBus API unavailable | response event subscription function missing");
             api.SubscribeToSystemEvent(simHandle, (uint)SystemEventId.ObjectAdded, "ObjectAdded");
             api.SubscribeToSystemEvent(simHandle, (uint)SystemEventId.ObjectRemoved, "ObjectRemoved");
+            api.SubscribeToSystemEvent(simHandle, (uint)SystemEventId.AircraftLoaded, "AircraftLoaded");
+            // The event comes only for the next aircraft, so the current one is asked for.
+            _aircraftFile = null;
+            api.RequestSystemState?.Invoke(simHandle, (uint)SystemEventId.AircraftLoaded, "AircraftLoaded");
             ConfigureDataDefinitions(api, simHandle);
             SetConnected(true);
 
@@ -375,6 +382,11 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "FUEL TOTAL QUANTITY WEIGHT", "pounds", (uint)SimConnectDataType.Float64, 0, 8);
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "FUEL TOTAL CAPACITY", "gallons", (uint)SimConnectDataType.Float64, 0, 9);
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "FUEL WEIGHT PER GALLON", "pounds", (uint)SimConnectDataType.Float64, 0, 10);
+        // Not "PRESSURE ALTITUDE": users report that it follows the true altitude.
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "AMBIENT PRESSURE", "millibars", (uint)SimConnectDataType.Float64, 0, 19);
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "SIM ON GROUND", "bool", (uint)SimConnectDataType.Float64, 0, 20);
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "PLANE PITCH DEGREES", "degrees", (uint)SimConnectDataType.Float64, 0, 21);
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "PLANE BANK DEGREES", "degrees", (uint)SimConnectDataType.Float64, 0, 22);
 
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "PLANE LATITUDE", "degrees", (uint)SimConnectDataType.Float64, 0, 11);
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "PLANE LONGITUDE", "degrees", (uint)SimConnectDataType.Float64, 0, 12);
@@ -387,6 +399,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "ATC MODEL", string.Empty, (uint)SimConnectDataType.String32, 0, 18);
         // The scan also returns the user's own aircraft, with an object ID that varies.
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "IS USER SIM", "bool", (uint)SimConnectDataType.Float64, 0, 19);
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "PLANE PITCH DEGREES", "degrees", (uint)SimConnectDataType.Float64, 0, 23);
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "PLANE BANK DEGREES", "degrees", (uint)SimConnectDataType.Float64, 0, 24);
     }
 
     private bool DrainDispatch(NativeSimConnectApi api, IntPtr simHandle)
@@ -424,6 +438,16 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                         LogSource,
                         $"SimConnect exception received; recycling session | exception={exception.dwException} sendId={exception.dwSendID} index={exception.dwIndex}");
                     return false;
+                case SimConnectRecvId.EventFilename:
+                    // AircraftLoaded is the only event with a file name that this feed subscribes to.
+                    _aircraftFile = ReadFileName(pData, cbData);
+                    DataSourceDebugLog.Info(LogSource, $"Aircraft loaded | file={_aircraftFile}");
+                    AircraftLoaded?.Invoke(this, EventArgs.Empty);
+                    break;
+                case SimConnectRecvId.SystemState:
+                    _aircraftFile = ReadFileName(pData, cbData);
+                    DataSourceDebugLog.Info(LogSource, $"Current aircraft | file={_aircraftFile}");
+                    break;
                 case SimConnectRecvId.EventObjectAddRemove:
                     HandleObjectAddRemove(pData);
                     break;
@@ -448,24 +472,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         var payloadLength = checked((int)byteCount - 32);
         var bytes = new byte[payloadLength];
         Marshal.Copy(IntPtr.Add(pData, 32), bytes, 0, payloadLength);
-        var chunk = Encoding.UTF8.GetString(bytes).TrimEnd('\0');
-        string? completeMessage = null;
-        lock (_commBusLock)
-        {
-            if (prefix.PartIndex == 0)
-            {
-                _aarBridgeResponseBuffer.Clear();
-                _aarBridgeResponseParts = prefix.Parts;
-            }
-            if (_aarBridgeResponseParts != prefix.Parts) return;
-            _aarBridgeResponseBuffer.Append(chunk);
-            if (prefix.PartIndex + 1 == prefix.Parts)
-            {
-                completeMessage = _aarBridgeResponseBuffer.ToString();
-                _aarBridgeResponseBuffer.Clear();
-                _aarBridgeResponseParts = 0;
-            }
-        }
+        string? completeMessage;
+        lock (_commBusLock) completeMessage = _aarBridgeResponse.Add(prefix.PartIndex, prefix.Parts, bytes);
         if (completeMessage is null) return;
 
         try
@@ -479,6 +487,16 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         {
             DataSourceDebugLog.Warn(LogSource, $"Invalid AAR bridge CommBus response: {ex.Message}");
         }
+    }
+
+    /// <summary>In SIMCONNECT_RECV_EVENT_FILENAME and SIMCONNECT_RECV_SYSTEM_STATE the text follows after three header and three other values.</summary>
+    private static string? ReadFileName(IntPtr data, uint size)
+    {
+        const int offset = 6 * sizeof(uint);
+        if (size <= offset) return null;
+        var text = Marshal.PtrToStringAnsi(IntPtr.Add(data, offset), (int)Math.Min(size - offset, 260));
+        var end = text.IndexOf('\0');
+        return end >= 0 ? text[..end] : text;
     }
 
     private void FailPendingAarBridgeRequests(Exception error)
@@ -546,7 +564,11 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                     now,
                     ownshipRaw.MagneticVariationDeg,
                     GeoMath.NormalizeDegrees(ownshipRaw.GroundTrackDeg),
-                    _sessionGeneration);
+                    _sessionGeneration,
+                    PressureAltitude.FromPressure(ownshipRaw.AmbientPressureHpa),
+                    ownshipRaw.IsOnGround != 0,
+                    -ownshipRaw.PitchDownDeg,
+                    -ownshipRaw.BankLeftDeg);
                 _latestOwnship = ownship;
             }
             if (AarSamplingEnabled) AarPoseSampled?.Invoke(this, ownship);
@@ -586,7 +608,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                 var contact = new TrafficContactState(
                     recv.dwObjectID.ToString(), null, trafficRaw.Latitude, trafficRaw.Longitude,
                     trafficRaw.AltitudeFt, GeoMath.NormalizeDegrees(trafficRaw.HeadingDeg), trafficRaw.SpeedKt, now,
-                    GroundTrackDeg: GeoMath.NormalizeDegrees(trafficRaw.GroundTrackDeg), AircraftType: AircraftTypeMatcher.Normalize(trafficRaw.AtcModel), SimulatorId: simulatorId);
+                    GroundTrackDeg: GeoMath.NormalizeDegrees(trafficRaw.GroundTrackDeg), AircraftType: AircraftTypeMatcher.Normalize(trafficRaw.AtcModel), SimulatorId: simulatorId,
+                    PitchDeg: -trafficRaw.PitchDownDeg, BankDeg: -trafficRaw.BankLeftDeg);
                 _lastTrafficSampleAt = now;
                 _hasReceivedTrafficThisSession = true;
                 if (_ownshipMirrors.Observe(recv.dwObjectID, _latestOwnship, contact, isUserAircraft: trafficRaw.IsUserSim != 0))
@@ -970,6 +993,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         public SimConnectRequestDataOnSimObjectTypeDelegate RequestDataOnSimObjectType { get; }
         public SimConnectGetNextDispatchDelegate GetNextDispatch { get; }
         public SimConnectSubscribeToSystemEventDelegate SubscribeToSystemEvent { get; }
+        public SimConnectSubscribeToSystemEventDelegate? RequestSystemState { get; }
         public SimConnectCallCommBusEventDelegate? CallCommBusEvent { get; }
         public SimConnectSubscribeToCommBusEventDelegate? SubscribeToCommBusEvent { get; }
 
@@ -982,6 +1006,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             SimConnectRequestDataOnSimObjectTypeDelegate requestByType,
             SimConnectGetNextDispatchDelegate getNextDispatch,
             SimConnectSubscribeToSystemEventDelegate subscribeToSystemEvent,
+            SimConnectSubscribeToSystemEventDelegate? requestSystemState,
             SimConnectCallCommBusEventDelegate? callCommBusEvent,
             SimConnectSubscribeToCommBusEventDelegate? subscribeToCommBusEvent)
         {
@@ -993,6 +1018,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             RequestDataOnSimObjectType = requestByType;
             GetNextDispatch = getNextDispatch;
             SubscribeToSystemEvent = subscribeToSystemEvent;
+            RequestSystemState = requestSystemState;
             CallCommBusEvent = callCommBusEvent;
             SubscribeToCommBusEvent = subscribeToCommBusEvent;
         }
@@ -1010,12 +1036,13 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                 var requestByType = GetDelegate<SimConnectRequestDataOnSimObjectTypeDelegate>(handle, "SimConnect_RequestDataOnSimObjectType");
                 var getNextDispatch = GetDelegate<SimConnectGetNextDispatchDelegate>(handle, "SimConnect_GetNextDispatch");
                 var subscribeToSystemEvent = GetDelegate<SimConnectSubscribeToSystemEventDelegate>(handle, "SimConnect_SubscribeToSystemEvent");
+                var requestSystemState = TryGetDelegate<SimConnectSubscribeToSystemEventDelegate>(handle, "SimConnect_RequestSystemState");
                 var callCommBusEvent = TryGetDelegate<SimConnectCallCommBusEventDelegate>(handle, "SimConnect_CallCommBusEvent");
                 var subscribeToCommBusEvent = TryGetDelegate<SimConnectSubscribeToCommBusEventDelegate>(handle, "SimConnect_SubscribeToCommBusEvent");
                 DataSourceDebugLog.Info(LogSource,
                     $"Loaded SimConnect API | path={dllPath} commBusCall={callCommBusEvent is not null} commBusSubscribe={subscribeToCommBusEvent is not null}");
                 return new NativeSimConnectApi(handle, open, close, addToDef, requestOnObject, requestByType, getNextDispatch, subscribeToSystemEvent,
-                    callCommBusEvent, subscribeToCommBusEvent);
+                    requestSystemState, callCommBusEvent, subscribeToCommBusEvent);
             }
             catch (Exception ex)
             {
@@ -1175,6 +1202,11 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         public double FuelWeightLbs;
         public double FuelCapacityGallons;
         public double FuelWeightPerGallonLbs;
+        public double AmbientPressureHpa;
+        public double IsOnGround;
+        // In MSFS, nose down and left wing down are positive.
+        public double PitchDownDeg;
+        public double BankLeftDeg;
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
@@ -1191,6 +1223,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
         public string AtcModel;
         public double IsUserSim;
+        public double PitchDownDeg;
+        public double BankLeftDeg;
     }
 
     private enum SimConnectRecvId : uint
@@ -1205,6 +1239,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         EventFrame = 7,
         SimobjectData = 8,
         SimobjectDataByType = 9,
+        SystemState = 15,
         CommBus = 43
     }
 
@@ -1216,7 +1251,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
     private enum SystemEventId : uint
     {
         ObjectAdded = 500,
-        ObjectRemoved = 501
+        ObjectRemoved = 501,
+        AircraftLoaded = 502
     }
 
     private enum SimConnectPeriod : uint

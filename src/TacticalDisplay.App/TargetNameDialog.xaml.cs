@@ -15,7 +15,7 @@ public partial class TargetNameDialog : Window
     public TargetNameDialog(IReadOnlyList<CallsignChoice> choices, string? correctedCallsign, string? ownName, ManualAffiliation mark)
     {
         InitializeComponent();
-        SymbolList.ItemsSource = new[] { new TargetSymbolOption(ManualAffiliation.Neutral, "Automatic", "Removes your mark, so that VTSD chooses the symbol", System.Windows.Media.Geometry.Empty, null, null) }.Concat(TargetSymbolOption.All).ToArray();
+        SymbolList.ItemsSource = new[] { new TargetSymbolOption(ManualAffiliation.Neutral, "Automatic", "VTSD chooses it from your callsign lists in the settings under Traffic", System.Windows.Media.Geometry.Empty, null, null) }.Concat(TargetSymbolOption.All).ToArray();
         SymbolList.SelectedValue = mark;
         NameBox.Text = ownName ?? string.Empty;
         CallsignPanel.Visibility = choices.Count > 0 || correctedCallsign is not null ? Visibility.Visible : Visibility.Collapsed;

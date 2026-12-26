@@ -28,6 +28,7 @@ public sealed class VatsimAtcService : IDisposable
     private readonly HttpClient _httpClient;
     private readonly string _cacheDirectory;
     private readonly TimeProvider _clock;
+    private readonly SemaphoreSlim _catalogGate = new(1, 1);
     private AtcSectorCatalog? _catalog;
     private DateTimeOffset _catalogLoadedAt;
     private DateTimeOffset? _approachesDueAt;
@@ -52,19 +53,14 @@ public sealed class VatsimAtcService : IDisposable
         var now = _clock.GetUtcNow();
         try
         {
-            if (_catalog is null || now - _catalogLoadedAt > SectorDataMaxAge)
-            {
-                _catalog = await LoadCatalogAsync(cancellationToken).ConfigureAwait(false);
-                _catalogLoadedAt = now;
-                _approachesDueAt = now;
-            }
+            var catalog = await GetCatalogAsync(cancellationToken).ConfigureAwait(false);
             if (now >= _approachesDueAt)
-                _approachesDueAt = await TryAddApproachesAsync(_catalog, cancellationToken).ConfigureAwait(false) ? null : now + ApproachRetryInterval;
+                _approachesDueAt = await TryAddApproachesAsync(catalog, cancellationToken).ConfigureAwait(false) ? null : now + ApproachRetryInterval;
 
             var uri = Uri.TryCreate(feedUrl, UriKind.Absolute, out var configured) && configured.Scheme is "http" or "https" ? configured : new Uri(DefaultFeedUrl);
             await using var stream = await _httpClient.GetStreamAsync(uri, cancellationToken).ConfigureAwait(false);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
-            _overview = _catalog.Locate(ReadPositions(document.RootElement));
+            _overview = catalog.Locate(ReadPositions(document.RootElement));
             _sectorsLoadedAt = now;
             return _overview;
         }
@@ -75,6 +71,27 @@ public sealed class VatsimAtcService : IDisposable
             if (now - _sectorsLoadedAt <= PositionMaxAge) return _overview;
             _overview = new([], []);
             throw new InvalidDataException("Open VATSIM sectors could not be loaded.", ex);
+        }
+    }
+
+    /// <summary>The sectors and airports of the world, without the open positions. Can be called at any time.</summary>
+    public async Task<AtcSectorCatalog> GetCatalogAsync(CancellationToken cancellationToken)
+    {
+        await _catalogGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var now = _clock.GetUtcNow();
+            if (_catalog is null || now - _catalogLoadedAt > SectorDataMaxAge)
+            {
+                _catalog = await LoadCatalogAsync(cancellationToken).ConfigureAwait(false);
+                _catalogLoadedAt = now;
+                _approachesDueAt = now;
+            }
+            return _catalog;
+        }
+        finally
+        {
+            _catalogGate.Release();
         }
     }
 

@@ -251,6 +251,20 @@ public sealed class JsonConfigStore
         };
     }
 
+    public void SaveClassification(ClassificationConfig classification)
+    {
+        SaveCallsignSet("friends.json", classification.FriendCallsigns);
+        SaveCallsignSet("package.json", classification.PackageCallsigns);
+        SaveCallsignSet("support.json", classification.SupportCallsigns);
+    }
+
+    private void SaveCallsignSet(string fileName, IEnumerable<string> callsigns)
+    {
+        var path = Path.Combine(ConfigDirectory, fileName);
+        PreserveUnreadFile(path);
+        WriteAllTextAtomic(path, JsonSerializer.Serialize(callsigns.Order(StringComparer.Ordinal), _jsonOptions));
+    }
+
     public Dictionary<string, ManualTargetMetadata> LoadManualTargetMetadata()
     {
         var path = Path.Combine(ConfigDirectory, "manual-targets.json");
@@ -323,6 +337,7 @@ public sealed class JsonConfigStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _unreadPaths.Add(path);
             AddWarning($"{fileName} could not be read ({ex.Message})");
             list = [];
         }
@@ -346,11 +361,16 @@ public sealed class JsonConfigStore
     private static void ApplyDisplaySettingMigrations(TacticalDisplaySettings settings)
     {
         settings.AirspaceOpacity = System.Math.Clamp(settings.AirspaceOpacity, 0.1, 1.0);
+        settings.AlertVolume = System.Math.Clamp(settings.AlertVolume, 0.0, 1.0);
+        settings.AlertOutputDevice ??= string.Empty;
+        settings.HiddenButtons ??= [];
         settings.MapOpacity = System.Math.Clamp(settings.MapOpacity, 0.0, 1.0);
         settings.MapLabelBackgroundOpacity = System.Math.Clamp(settings.MapLabelBackgroundOpacity, 0.0, 1.0);
         settings.TargetSymbolScale = System.Math.Clamp(settings.TargetSymbolScale, 0.6, 1.8);
         settings.WindowWidth = System.Math.Clamp(settings.WindowWidth, 640, 3840);
         settings.WindowHeight = System.Math.Clamp(settings.WindowHeight, 480, 2160);
+        settings.SettingsWindowWidth = System.Math.Clamp(settings.SettingsWindowWidth, 620, 3840);
+        settings.SettingsWindowHeight = System.Math.Clamp(settings.SettingsWindowHeight, 420, 2160);
         settings.VatsimCallsignRefreshSeconds = System.Math.Clamp(settings.VatsimCallsignRefreshSeconds, 15, 300);
         settings.TacticalLinkTelemetryRateHz = settings.TacticalLinkTelemetryRateHz >= 20 ? 20 : 10;
         settings.TacticalLinkInterestRadiusNm = System.Math.Clamp(settings.TacticalLinkInterestRadiusNm, 10, 500);
@@ -408,6 +428,8 @@ public sealed class JsonConfigStore
             page.MissionInformation ??= string.Empty;
             page.ImagePath ??= string.Empty;
             page.Url ??= string.Empty;
+            page.PdfPath ??= string.Empty;
+            page.PdfPageNumber = System.Math.Max(1, page.PdfPageNumber);
         }
 
         settings.SelectedKneepadPageIndex = System.Math.Clamp(settings.SelectedKneepadPageIndex, 0, settings.KneepadPages.Count - 1);
@@ -446,6 +468,7 @@ public sealed class JsonConfigStore
         if (!Enum.IsDefined(settings.OrientationMode) ||
             !Enum.IsDefined(settings.DirectionReferenceMode) ||
             !Enum.IsDefined(settings.LabelMode) ||
+            !Enum.IsDefined(settings.AlertSounds) ||
             !Enum.IsDefined(settings.CategoryFilter))
         {
             throw new InvalidDataException("Display settings contain an invalid enum value.");
@@ -491,11 +514,13 @@ public sealed class JsonConfigStore
         string.Equals(mode, "Empty", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(mode, "Mission", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(mode, "Image", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(mode, "Url", StringComparison.OrdinalIgnoreCase);
+        string.Equals(mode, "Url", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(mode, "Pdf", StringComparison.OrdinalIgnoreCase);
 
     private static string NormalizeKneepadContentMode(string? mode) =>
         string.Equals(mode, "Image", StringComparison.OrdinalIgnoreCase) ? "Image" :
         string.Equals(mode, "Url", StringComparison.OrdinalIgnoreCase) ? "Url" :
+        string.Equals(mode, "Pdf", StringComparison.OrdinalIgnoreCase) ? "Pdf" :
         string.Equals(mode, "Mission", StringComparison.OrdinalIgnoreCase) ? "Mission" :
         string.Equals(mode, "Empty", StringComparison.OrdinalIgnoreCase) ? "Empty" :
         "Mission";

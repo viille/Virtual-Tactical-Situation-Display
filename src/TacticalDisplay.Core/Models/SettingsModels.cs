@@ -16,6 +16,8 @@ public sealed class TacticalDisplaySettings
     public bool TacticalLinkAutoReconnect { get; set; } = true;
     public int TacticalLinkTelemetryRateHz { get; set; } = 10;
     public string AarFuelUnit { get; set; } = "KG";
+    /// <summary>The last tanker track, to start from the next time.</summary>
+    public string AarTrack { get; set; } = string.Empty;
     public double TacticalLinkInterestRadiusNm { get; set; } = 200;
     public bool TacticalLinkDebugDiagnostics { get; set; }
     /// <summary>Null until the user chooses; release candidate builds then receive candidates and final builds do not.</summary>
@@ -25,6 +27,11 @@ public sealed class TacticalDisplaySettings
     public bool EnableDataSourceDebugLogging { get; set; }
     public double WindowWidth { get; set; } = 1280;
     public double WindowHeight { get; set; } = 840;
+    public double SettingsWindowWidth { get; set; } = 760;
+    public double SettingsWindowHeight { get; set; } = 680;
+    /// <summary>Null until the settings have been open once.</summary>
+    public double? SettingsWindowLeft { get; set; }
+    public double? SettingsWindowTop { get; set; }
     public double MinTrackedAltitudeFt { get; set; }
 
     public bool IncludesTrafficAltitude(double altitudeFt) =>
@@ -45,10 +52,40 @@ public sealed class TacticalDisplaySettings
     public bool ShowAirspaceBoundaries { get; set; } = true;
     public bool ShowControlledAirspaceLayer { get; set; }
     public bool ShowAtcSectors { get; set; }
+    /// <summary>Buttons beside the radar that the user does not want.</summary>
+    public string[] HiddenButtons { get; set; } = [];
+    /// <summary>The ADIZ and the Russian border.</summary>
+    public bool AdizWarnings { get; set; } = true;
+    public bool AreaAlerts { get; set; } = true;
+    public bool BingoFuel { get; set; } = true;
+    public bool PushNumbers { get; set; } = true;
+    public bool AirRefueling { get; set; } = true;
+    /// <summary>The TACAN and the way to the tanker.</summary>
+    public bool TankerGuidance { get; set; } = true;
+    public bool TankerTracks { get; set; } = true;
+    public bool RefuelingSounds { get; set; } = true;
+    public bool FlightReports { get; set; } = true;
+    public bool FlightReportsInUtc { get; set; }
+    /// <summary>Off at first: a recording has the callsigns and positions of other pilots.</summary>
+    public bool RecordFlights { get; set; }
+    /// <summary>Fuel to have left on arrival. Null means a tenth of the tanks.</summary>
+    public double? BingoReserveKg { get; set; }
+    /// <summary>The tanks of the aircraft that the reserve was set for.</summary>
+    public double? BingoReserveCapacityKg { get; set; }
+    public AlertSoundMode AlertSounds { get; set; } = AlertSoundMode.ToneAndVoice;
+    /// <summary>Tell the pilot when the ACK hotkey has no key or button.</summary>
+    public bool AckHotkeyReminder { get; set; } = true;
+    public double AlertVolume { get; set; } = 0.8;
+    /// <summary>Empty for the default device of Windows.</summary>
+    public string AlertOutputDevice { get; set; } = string.Empty;
     public bool AtcListCollapsed { get; set; }
     public bool ShowOnlyActiveAirspaceBoundaries { get; set; } = true;
     public bool ShowUpcomingAirspaceBookings { get; set; }
     public double AirspaceOpacity { get; set; } = 1.0;
+    /// <summary>Names from MapColors. An unknown name gives the default color.</summary>
+    public string ActiveAirspaceColor { get; set; } = "Yellow";
+    public string UpcomingAirspaceColor { get; set; } = "Yellow";
+    public string AtcColor { get; set; } = "Blue";
     public string AirspaceFirCode { get; set; } = "efin";
     public string[] AirspaceFirCodes { get; set; } = ["efin", "eett"];
     public string AirspaceDataBaseUrl { get; set; } = "https://raw.githubusercontent.com/ottotuhkunen/virtual-lara-airspace-data/main/data";
@@ -99,28 +136,40 @@ public sealed class HotkeyBinding
     public string Keyboard { get; set; } = string.Empty;
     public string Gamepad { get; set; } = string.Empty;
     public bool IsEnabled { get; set; } = true;
+
+    /// <summary>The action can be started with a key or a button.</summary>
+    public bool IsUsable() => IsEnabled && !(string.IsNullOrWhiteSpace(Keyboard) && string.IsNullOrWhiteSpace(Gamepad));
+}
+
+public enum AlertSoundMode
+{
+    Off,
+    ToneOnly,
+    ToneAndVoice
 }
 
 public static class HotkeyDefaults
 {
     public static readonly IReadOnlyList<HotkeyActionDefinition> Actions =
     [
-        new("range-up", "Range up", string.Empty, "DPadUp"),
-        new("range-down", "Range down", string.Empty, "DPadDown"),
-        new("orientation", "Toggle north/heading up", string.Empty, "Y"),
-        new("map", "Show or hide map", string.Empty, string.Empty),
-        new("declutter", "Toggle declutter", "Ctrl+D", "X"),
-        new("trails", "Toggle trails", string.Empty, string.Empty),
-        new("bullseye", "Toggle bullseye", string.Empty, string.Empty),
-        new("intercept", "Toggle intercept", string.Empty, "A"),
-        new("labels", "Cycle labels", string.Empty, "B"),
-        new("airspace", "Toggle LARA airspace", string.Empty, string.Empty),
-        new("area", "Switch standard/tactical map", string.Empty, string.Empty),
-        new("atc", "Toggle open VATSIM sectors", string.Empty, string.Empty),
-        new("pin", "Pin window on top", "Ctrl+T", string.Empty),
-        new("fullscreen", "Toggle fullscreen", "Ctrl+Shift+F", string.Empty),
-        new("settings", "Show or hide settings", "Ctrl+H", "Start"),
-        new("kneepad", "Show or hide kneepad", "Ctrl+K", "Back"),
+        // First, because it is needed in a hurry and has no key at first.
+        new("ack", "Acknowledge alert (ACK)", string.Empty, string.Empty),
+        new("range-up", "Range: see farther", string.Empty, "DPadUp"),
+        new("range-down", "Range: see closer", string.Empty, "DPadDown"),
+        new("orientation", "North up or heading up", string.Empty, "Y"),
+        new("map", "Map on or off", string.Empty, string.Empty),
+        new("declutter", "Declutter on or off", "Ctrl+D", "X"),
+        new("trails", "Trails on or off", string.Empty, string.Empty),
+        new("bullseye", "Bullseye: set or clear", string.Empty, string.Empty),
+        new("intercept", "Intercept: choose a target", string.Empty, "A"),
+        new("labels", "Labels: more or less", string.Empty, "B"),
+        new("airspace", "V-LARA areas on or off", string.Empty, string.Empty),
+        new("area", "Standard or tactical map", string.Empty, string.Empty),
+        new("atc", "Open ATC on or off", string.Empty, string.Empty),
+        new("pin", "Pin on top", "Ctrl+T", string.Empty),
+        new("fullscreen", "Fullscreen on or off", "Ctrl+Shift+F", string.Empty),
+        new("settings", "Settings: open or close", "Ctrl+H", "Start"),
+        new("kneepad", "Kneepad: open or close", "Ctrl+K", "Back"),
         new("kneepad-prev", "Previous kneepad page", "Ctrl+PageUp", "LeftShoulder"),
         new("kneepad-next", "Next kneepad page", "Ctrl+PageDown", "RightShoulder"),
     ];
@@ -145,6 +194,9 @@ public sealed class KneepadPage
     public string MissionInformation { get; set; } = string.Empty;
     public string ImagePath { get; set; } = string.Empty;
     public string Url { get; set; } = string.Empty;
+    public string PdfPath { get; set; } = string.Empty;
+    /// <summary>The page that was open last, from 1.</summary>
+    public int PdfPageNumber { get; set; } = 1;
 }
 
 public sealed class ClassificationConfig
@@ -152,11 +204,4 @@ public sealed class ClassificationConfig
     public HashSet<string> FriendCallsigns { get; init; } = [];
     public HashSet<string> PackageCallsigns { get; init; } = [];
     public HashSet<string> SupportCallsigns { get; init; } = [];
-}
-
-public sealed class RuntimeStatus
-{
-    public bool SimConnected { get; set; }
-    public int TrafficCount { get; set; }
-    public double ActualPollRateHz { get; set; }
 }
