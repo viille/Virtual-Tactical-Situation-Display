@@ -14,12 +14,12 @@ Status: plan, nothing is built. It starts after the refueling test with one tank
 | Wing hoses | `LEFT`, `RIGHT` | 2 |
 | A330 MRTT | `LEFT`, `BOOM`, `RIGHT` | 2 on the hoses, or 1 on the boom |
 
-A receiver with a probe gets a hose, and one with a receptacle gets the boom. A tanker without a known system keeps one station, as now.
+A receiver with a probe gets a hose, and one with a receptacle gets the boom. Only the software decides this, from the aircraft types in the registry. VTSD does not read whether the boom or the hoses of the tanker model are out, because each model controls them in its own way, so the rules are the same for every tanker model. A tanker without a known system keeps one station, as now.
 
 ## Server
 - **Station of an operation.** `ACCEPT_REQUEST` and a new `SET_STATION` take `LEFT`, `CENTER`, `RIGHT`, or `BOOM`. Without one, the server gives the first free station that fits. It can change until `CLEAR_CONTACT`.
 - **Queue.** The limit of eight requests for a tanker goes away. A request stays in the queue until a station is free for it, so there is no separate `CommittedNext` place for a tanker with this version.
-- **Places.** Up to two operations are `Active`: one at each wing hose, or a single one at the boom or the center hose. `ACCEPT_REQUEST` checks that the station can be used.
+- **Places.** Up to two operations are `Active`: one at each wing hose, or a single one at the boom or the center hose. The server refuses a station that does not fit the receiver or cannot be used now, at `ACCEPT_REQUEST`, `SET_STATION`, and `CLEAR_ASTERN`, and gives the reason. The panel offers only the stations that are allowed.
 - **Contact area.** Each station has its own: 10 to 28 m to its side for a wing hose, and up to 9 m to each side for the boom and the center hose. The areas do not overlap, so a receiver behind the wrong hose gets no contact. The numbers are estimates until the first live test.
 - **Fuel.** The tanker has one account. Its reserve and the fuel promised to the receivers at the stations are checked together before each portion. The queue promises nothing: its requests are added up and shown, and the tanker is told when the fuel is not enough for all. Portions go out in turn, one at a time, since a simulator writes one at a time. Each covers the time since the previous one of the same receiver, so the rate stays the same.
 - **Unreported fuel.** Fuel that was given to one receiver but is not yet in the tanker's fuel report counts for the others too. Today only the same operation is counted.
