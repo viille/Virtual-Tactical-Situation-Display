@@ -32,6 +32,8 @@ public partial class MainWindow : Window
 {
     private const double MinWidthWithSettings = 980;
     private const double MinWidthWithoutSettings = 640;
+    private const double MinWidthWithBothPanels = 1240;
+    private const double AarPanelWidth = 260;
     private const double ScopeSettingsGapWidth = 10;
     private const int MaxCachedKneepadWebViews = 6;
     private bool _kneepadRefreshRunning;
@@ -317,6 +319,13 @@ public partial class MainWindow : Window
         }
         else if (e.PropertyName is nameof(MainViewModel.ShowSettings) or nameof(MainViewModel.ShowTacticalLinkMenu) or nameof(MainViewModel.ShowUtilityPanel))
         {
+            if (_viewModel.ShowUtilityPanel && _viewModel.ShowAarPanel && ActualWidth < MinWidthWithBothPanels) _viewModel.SetAarPanelOpen(false);
+            ApplyLayoutState();
+        }
+        else if (e.PropertyName == nameof(MainViewModel.ShowAarPanel))
+        {
+            // Both panels would leave little of the radar in a small window.
+            if (_viewModel.ShowUtilityPanel && _viewModel.ShowAarPanel && ActualWidth < MinWidthWithBothPanels) _viewModel.CloseUtilityPanel();
             ApplyLayoutState();
         }
         else if (e.PropertyName == nameof(MainViewModel.Settings))
@@ -925,7 +934,8 @@ public partial class MainWindow : Window
     private void ApplyLayoutState()
     {
         var showPanel = _viewModel.ShowUtilityPanel;
-        MinWidth = showPanel ? MinWidthWithSettings : MinWidthWithoutSettings;
+        MinWidth = !showPanel ? MinWidthWithoutSettings + (_viewModel.ShowAarPanel ? AarPanelWidth : 0)
+            : _viewModel.ShowAarPanel ? MinWidthWithBothPanels : MinWidthWithSettings;
 
         SettingsColumn.Width = showPanel ? new GridLength(1.2, GridUnitType.Star) : new GridLength(0);
         ScopeColumn.Width = showPanel ? new GridLength(3, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);

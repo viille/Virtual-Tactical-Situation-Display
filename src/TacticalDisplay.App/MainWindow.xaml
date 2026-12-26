@@ -424,66 +424,90 @@
                         <Border Style="{StaticResource MfdSideTickStyle}" />
                         <ToggleButton Content="BE" ToolTip="Bullseye: set or clear the reference point" Command="{Binding ToggleBullseyeCommand}" IsChecked="{Binding BullseyeButtonActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
+                        <StackPanel Visibility="{Binding CanShowAarPanel, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ToggleButton Content="AAR" ToolTip="Air refueling panel" Command="{Binding ToggleAarPanelCommand}" IsChecked="{Binding ShowAarPanel, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                            <Border Style="{StaticResource MfdSideTickStyle}" />
+                        </StackPanel>
+                        <Button Command="{Binding Aar.BreakawayAarOperationCommand}" ToolTip="Breakaway: end the refueling at once"
+                                Style="{StaticResource MfdSideButtonStyle}" Background="#C42B2B" BorderBrush="#FFFFFF" Foreground="#FFFFFF"
+                                Visibility="{Binding ShowBreakawayButton, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock Text="BREAK&#x0a;AWAY" TextAlignment="Center" FontWeight="Bold" />
+                        </Button>
                     </StackPanel>
 
-                    <Border Grid.Row="1" Grid.Column="3" VerticalAlignment="Top" Margin="8,0,0,0"
-                            Background="#071015" BorderBrush="#4C7DA8" BorderThickness="1"
-                            Visibility="{Binding ShowAtcPanel, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <DockPanel>
-                            <CheckBox DockPanel.Dock="Top" IsChecked="{Binding AtcListExpanded, Mode=TwoWay}" Cursor="Hand"
-                                      ToolTip="Show or hide the frequency list">
-                                <CheckBox.Template>
-                                    <ControlTemplate TargetType="CheckBox">
-                                        <DockPanel Background="#283843">
-                                            <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Text="&#x25B8;" Margin="6,4" Foreground="#78BEFF" />
-                                            <TextBlock Text="ATC" Margin="8,4" FontFamily="Consolas" FontWeight="Bold" Foreground="#78BEFF" />
-                                        </DockPanel>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsChecked" Value="True">
-                                                <Setter TargetName="Arrow" Property="Text" Value="&#x25BE;" />
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </CheckBox.Template>
-                            </CheckBox>
-                            <ScrollViewer Width="196" VerticalScrollBarVisibility="Auto"
-                                          Visibility="{Binding AtcListExpanded, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <StackPanel Margin="8,4,6,6" TextElement.FontFamily="Consolas" TextElement.FontSize="12">
-                                    <TextBlock Text="{Binding UnicomText}" FontWeight="SemiBold" Foreground="#D9F2EC" />
-                                    <TextBlock Text="{Binding AtcListNote}" TextWrapping="Wrap" Foreground="#8EA5AD">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Style.Triggers>
-                                                    <Trigger Property="Text" Value="">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                    </Trigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                    <ItemsControl ItemsSource="{Binding AtcList}" Focusable="False">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <StackPanel Margin="0,6,0,0">
-                                                    <TextBlock Text="{Binding Title}" FontWeight="Bold" Foreground="#78BEFF" />
-                                                    <ItemsControl ItemsSource="{Binding Positions}" Focusable="False">
-                                                        <ItemsControl.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <DockPanel>
-                                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Frequency}" FontWeight="SemiBold" Foreground="#D9F2EC" />
-                                                                    <TextBlock Text="{Binding Callsign}" TextTrimming="CharacterEllipsis" Foreground="#B5CBD3" Margin="0,0,6,0" />
-                                                                </DockPanel>
-                                                            </DataTemplate>
-                                                        </ItemsControl.ItemTemplate>
-                                                    </ItemsControl>
-                                                </StackPanel>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </ScrollViewer>
-                        </DockPanel>
-                    </Border>
+                    <DockPanel Grid.Row="1" Grid.RowSpan="2" Grid.Column="3" Margin="8,0,0,0" LastChildFill="True">
+                        <Border DockPanel.Dock="Top" VerticalAlignment="Top" Margin="0,0,0,4"
+                                Background="#071015" BorderBrush="#4C7DA8" BorderThickness="1"
+                                Visibility="{Binding ShowAtcPanel, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <DockPanel>
+                                <CheckBox DockPanel.Dock="Top" IsChecked="{Binding AtcListExpanded, Mode=TwoWay}" Cursor="Hand"
+                                          ToolTip="Show or hide the frequency list">
+                                    <CheckBox.Template>
+                                        <ControlTemplate TargetType="CheckBox">
+                                            <DockPanel Background="#283843">
+                                                <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Text="&#x25B8;" Margin="6,4" Foreground="#78BEFF" />
+                                                <TextBlock Text="ATC" Margin="8,4" FontFamily="Consolas" FontWeight="Bold" Foreground="#78BEFF" />
+                                            </DockPanel>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter TargetName="Arrow" Property="Text" Value="&#x25BE;" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </CheckBox.Template>
+                                </CheckBox>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                              Visibility="{Binding AtcListExpanded, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <ScrollViewer.Style>
+                                        <Style TargetType="ScrollViewer">
+                                            <Setter Property="Width" Value="196" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ShowAarPanel}" Value="True">
+                                                    <Setter Property="Width" Value="Auto" />
+                                                    <Setter Property="MaxHeight" Value="180" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ScrollViewer.Style>
+                                    <StackPanel Margin="8,4,6,6" TextElement.FontFamily="Consolas" TextElement.FontSize="12">
+                                        <TextBlock Text="{Binding UnicomText}" FontWeight="SemiBold" Foreground="#D9F2EC" />
+                                        <TextBlock Text="{Binding AtcListNote}" TextWrapping="Wrap" Foreground="#8EA5AD">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <Trigger Property="Text" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <ItemsControl ItemsSource="{Binding AtcList}" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="0,6,0,0">
+                                                        <TextBlock Text="{Binding Title}" FontWeight="Bold" Foreground="#78BEFF" />
+                                                        <ItemsControl ItemsSource="{Binding Positions}" Focusable="False">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <DockPanel>
+                                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Frequency}" FontWeight="SemiBold" Foreground="#D9F2EC" />
+                                                                        <TextBlock Text="{Binding Callsign}" TextTrimming="CharacterEllipsis" Foreground="#B5CBD3" Margin="0,0,6,0" />
+                                                                    </DockPanel>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <controls:AarPanel DataContext="{Binding Aar}" Width="252"
+                                           Visibility="{Binding DataContext.ShowAarPanel, RelativeSource={RelativeSource AncestorType=DockPanel}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    </DockPanel>
 
                     <Border x:Name="DisplaySurface"
                             Grid.Row="1"
@@ -617,7 +641,7 @@
                                             <TextBlock Text="TACTICAL LINK AND AAR" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Open TAC for TacticalLink. Sign in to VTSD Cloud, then choose CONNECT TO TACTICAL LINK to share simulator position with nearby connected VTSD users. Cloud sign-in alone does not share position; DISCONNECT stops sharing." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="Air refueling (AAR) is experimental. It is being rebuilt for 0.17 and has not been tested with two aircraft in a live simulator." TextWrapping="Wrap" Foreground="#F0C060" Margin="0,0,0,4" />
-                                            <TextBlock Text="JOIN AS TANKER makes your aircraft available to receivers when its registry profile allows it. A receiver selects an available tanker, enters an amount or chooses FULL, then requests refuel. Tankers manage requests in the queue and control the operation from the AAR controls. Availability depends on the aircraft profile and connection." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
+                                            <TextBlock Text="JOIN AS TANKER opens the refueling panel to the right of the radar. The large button is always the next step, and BREAKAWAY is always at the bottom. A receiver opens the panel with AAR, selects an available tanker, and sends a request. Choose DRY-HOOKUP to practice contact without fuel. SAY shows the radio call for each phase. Which roles you can use depends on the aircraft profile and the connection." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="Live fuel transfer in MSFS 2024 also requires the AAR Bridge installed in the Community2024 folder and an aircraft fuel system the bridge can read and write. Use INSTALL / UPDATE, then restart MSFS to load an updated WASM module. Dry Hookup remains available without live fuel support. The tanker hears a new request, contact, disconnect, and refueling complete. Both crews hear a breakaway. Turn the calls off under Settings, Sound." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="KNEEPAD, WEB AND CLOUD" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
@@ -1268,184 +1292,23 @@
                             <TextBlock Text="{Binding MsfsAarBridgeNoticeText}" Foreground="#F0C060" TextWrapping="Wrap" Margin="0,0,0,4" />
                             <Button Content="UPDATE BRIDGE" Command="{Binding InstallMsfsAarBridgeCommand}" HorizontalAlignment="Left" Padding="6,4" />
                         </StackPanel>
-                        <TextBlock Text="AAR STATUS" Foreground="#83F2D0" Margin="0,0,0,4" FontWeight="Bold">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
+                        <Button Content="OPEN REFUELING PANEL" Command="{Binding ToggleAarPanelCommand}" Margin="0,0,0,8" Padding="6,4"
+                                Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480">
+                            <Button.Style>
+                                <Style TargetType="Button">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Path=Aar.CanUseAar}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding CanShowAarPanel}" Value="True" />
+                                                <Condition Binding="{Binding ShowAarPanel}" Value="False" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </MultiDataTrigger>
                                     </Style.Triggers>
                                 </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                        <TextBlock Text="{Binding Path=Aar.AarStatusText}" TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Path=Aar.CanUseAar}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                        <StackPanel Margin="0,0,0,8">
-                            <StackPanel.Style>
-                                <Style TargetType="StackPanel">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Path=Aar.IsAarReceiverCapable}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </StackPanel.Style>
-                            <ComboBox ItemsSource="{Binding Path=Aar.AvailableAarTankers}" SelectedItem="{Binding Path=Aar.SelectedAarTanker}" DisplayMemberPath="Callsign" IsEditable="False" MinWidth="180" Margin="0,0,0,4" />
-                            <Button Content="{Binding Path=Aar.AarTransferMode}" ContentStringFormat="MODE: {0}" Command="{Binding Path=Aar.ToggleAarTransferModeCommand}" HorizontalAlignment="Left" Margin="0,0,0,4" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                <TextBox Text="{Binding Path=Aar.AarRequestedAmountText, UpdateSourceTrigger=PropertyChanged}" Width="90" Margin="0,0,6,0" ToolTip="Requested amount" />
-                                <ComboBox SelectedValue="{Binding Path=Aar.AarFuelUnit}" SelectedValuePath="Content" Width="58">
-                                    <ComboBoxItem Content="KG" /><ComboBoxItem Content="LB" />
-                                </ComboBox>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal">
-                                <Button Content="REQUEST REFUEL" Command="{Binding Path=Aar.RequestAarCommand}" Margin="0,0,6,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                                <Button Content="FULL" Command="{Binding Path=Aar.RequestFullAarCommand}" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                            </StackPanel>
-                            <Button Content="CANCEL PENDING REQUEST" Command="{Binding Path=Aar.CancelOwnAarRequestCommand}" HorizontalAlignment="Left" Margin="0,4,0,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480">
-                                <Button.Style>
-                                    <Style TargetType="Button">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Path=Aar.HasOwnAarPendingRequest}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                        </StackPanel>
-                        <StackPanel Margin="0,0,0,8">
-                            <StackPanel.Style>
-                                <Style TargetType="StackPanel">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Path=Aar.IsLocalTankerJoined}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </StackPanel.Style>
-                            <TextBlock Text="AAR QUEUE" Foreground="#83F2D0" Margin="0,0,0,4" />
-                            <TextBlock Text="Optional planned onload; blank accepts the safe maximum" Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,0,0,4" />
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                <TextBox Text="{Binding Path=Aar.AarPlannedAmountText, UpdateSourceTrigger=PropertyChanged}" Width="90" Margin="0,0,6,0" ToolTip="Optional tanker-selected plan" />
-                                <ComboBox SelectedValue="{Binding Path=Aar.AarFuelUnit}" SelectedValuePath="Content" Width="58">
-                                    <ComboBoxItem Content="KG" /><ComboBoxItem Content="LB" />
-                                </ComboBox>
-                            </StackPanel>
-                            <ComboBox ItemsSource="{Binding Path=Aar.AvailableAarReceivers}" SelectedItem="{Binding Path=Aar.SelectedAarReceiver}" DisplayMemberPath="Callsign" IsEditable="False" MinWidth="180" Margin="0,0,0,4" />
-                            <Button Content="ADD AIRCRAFT" Command="{Binding Path=Aar.AddAarReceiverCommand}" HorizontalAlignment="Left" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                            <Button Content="RETURN COMMITTED NEXT TO PENDING" Command="{Binding Path=Aar.ReturnAarCommittedToPendingCommand}" HorizontalAlignment="Left" Margin="0,4,0,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480">
-                                <Button.Style>
-                                    <Style TargetType="Button">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Path=Aar.HasAarCommittedNext}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                            <ListBox ItemsSource="{Binding Path=Aar.AarPendingRequests}" SelectedItem="{Binding Path=Aar.SelectedAarRequest}" DisplayMemberPath="DisplayText" MaxHeight="110" />
-                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                <Button Content="{Binding Path=Aar.AarTransferMode}" ContentStringFormat="MODE: {0}" Command="{Binding Path=Aar.ToggleAarTransferModeCommand}" Margin="0,0,4,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480"
-                                        ToolTip="Fuel accepts a request in the mode the receiver chose. DryHookup accepts it without fuel." />
-                                <Button Content="ACCEPT" Command="{Binding Path=Aar.AcceptAarRequestCommand}" Margin="0,0,4,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                                <Button Content="REJECT" Command="{Binding Path=Aar.RejectAarRequestCommand}" Margin="0,0,4,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                                <Button Content="REMOVE" Command="{Binding Path=Aar.RemoveAarQueueEntryCommand}" Margin="0,0,4,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                                <Button Content="UP" Command="{Binding Path=Aar.MoveAarQueueEntryUpCommand}" Margin="0,0,4,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                                <Button Content="DOWN" Command="{Binding Path=Aar.MoveAarQueueEntryDownCommand}" Margin="0,0,4,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                                <Button Content="TOP" Command="{Binding Path=Aar.MoveAarQueueEntryTopCommand}" Margin="0,0,4,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                                <Button Content="BOTTOM" Command="{Binding Path=Aar.MoveAarQueueEntryBottomCommand}" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                            </StackPanel>
-                        </StackPanel>
-                        <StackPanel Margin="0,0,0,8">
-                            <StackPanel.Style>
-                                <Style TargetType="StackPanel">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Path=Aar.HasAarOperation}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </StackPanel.Style>
-                            <TextBlock Text="{Binding Path=Aar.AarOperationStateText}" Foreground="#83F2D0" Margin="0,0,0,4" FontWeight="Bold" />
-                            <TextBlock Text="{Binding Path=Aar.AarActiveOperationSummaryText}" Foreground="#D9F2EC" TextWrapping="Wrap" Margin="0,0,0,4">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Path=Aar.IsLocalTankerForActiveOperation}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                <StackPanel.Style>
-                                    <Style TargetType="StackPanel">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Path=Aar.IsLocalTankerForActiveOperation}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </StackPanel.Style>
-                                <TextBox Text="{Binding Path=Aar.AarPlannedAmountText, UpdateSourceTrigger=PropertyChanged}" Width="90" Margin="0,0,6,0" ToolTip="Planned onload" />
-                                <ComboBox SelectedValue="{Binding Path=Aar.AarFuelUnit}" SelectedValuePath="Content" Width="58" Margin="0,0,6,0">
-                                    <ComboBoxItem Content="KG" /><ComboBoxItem Content="LB" />
-                                </ComboBox>
-                                <Button Content="SET PLAN" Command="{Binding Path=Aar.SetAarPlannedOnloadCommand}" Margin="0,0,6,0" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                                <Button Content="{Binding Path=Aar.AarTransferMode}" ContentStringFormat="MODE: {0}" Command="{Binding Path=Aar.ToggleAarTransferModeCommand}" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                            </StackPanel>
-                            <WrapPanel>
-                                <Button Content="DISCONNECT" Command="{Binding Path=Aar.DisconnectAarOperationCommand}" Margin="0,0,4,4" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                                <Button Content="BREAKAWAY" Command="{Binding Path=Aar.BreakawayAarOperationCommand}" Margin="0,0,4,4" Padding="6,4" Foreground="#FFD0C8" Background="#472C30" BorderBrush="#A05252" />
-                                <Button Content="RECONCILE" Command="{Binding Path=Aar.ReconcileAarOperationCommand}" Margin="0,0,4,4" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                            </WrapPanel>
-                            <WrapPanel>
-                                <WrapPanel.Style>
-                                    <Style TargetType="WrapPanel">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Path=Aar.IsLocalTankerForActiveOperation}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </WrapPanel.Style>
-                                <Button Content="CLEAR ASTERN" Command="{Binding Path=Aar.ClearAarAsternCommand}" Margin="0,0,4,4" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                                <Button Content="HOLD" Command="{Binding Path=Aar.HoldAarOperationCommand}" Margin="0,0,4,4" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                                <Button Content="CLEAR CONTACT" Command="{Binding Path=Aar.ClearAarContactCommand}" Margin="0,0,4,4" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                                <Button Content="START TRANSFER" Command="{Binding Path=Aar.StartAarTransferCommand}" Margin="0,0,4,4" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                                <Button Content="STOP TRANSFER" Command="{Binding Path=Aar.StopAarTransferCommand}" Margin="0,0,4,4" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                            </WrapPanel>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <StackPanel.Style>
-                                <Style TargetType="StackPanel">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Path=Aar.IsLocalTankerJoined}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </StackPanel.Style>
-                            <TextBox Text="{Binding Path=Aar.AarProtectedReserveKgText, UpdateSourceTrigger=PropertyChanged}" Width="80" Margin="0,0,6,0" ToolTip="Protected reserve" />
-                            <ComboBox SelectedValue="{Binding Path=Aar.AarFuelUnit}" SelectedValuePath="Content" Width="58" Margin="0,0,6,0">
-                                <ComboBoxItem Content="KG" /><ComboBoxItem Content="LB" />
-                            </ComboBox>
-                            <Button Content="SET RESERVE" Command="{Binding Path=Aar.SetAarProtectedReserveCommand}" Padding="6,4" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                        </StackPanel>
-                        <StackPanel Margin="0,0,0,8">
-                            <StackPanel.Style>
-                                <Style TargetType="StackPanel">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Path=Aar.IsLocalTankerJoined}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </StackPanel.Style>
-                            <TextBlock Text="{Binding Path=Aar.AarTankerMetricsText}" TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                            <Button Content="{Binding Path=Aar.AarAvailabilityButtonText}" Command="{Binding Path=Aar.ToggleAarAvailabilityCommand}" Padding="6,4" HorizontalAlignment="Left" Foreground="#D9F2EC" Background="#283843" BorderBrush="#617480" />
-                        </StackPanel>
+                            </Button.Style>
+                        </Button>
                         <Button Content="OPEN VTSD CLOUD" Click="OnOpenCloudClick" Margin="0,0,0,12">
                             <Button.Style>
                                 <Style TargetType="Button">

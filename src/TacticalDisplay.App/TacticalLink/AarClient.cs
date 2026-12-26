@@ -156,6 +156,7 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
         var pending = state.PendingQueue;
         var committedNext = state.CommittedNext;
         var ownPending = state.OwnPendingRequestId;
+        var ownTanker = state.OwnTankerParticipantId;
         var fuel = state.FuelSummary;
         var transferMode = state.TransferMode;
         var lastError = message.Kind == "MODULE_ERROR" && StringValue(payload, "message", out var errorText) ? errorText : null;
@@ -201,9 +202,9 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
         }
 
         if (message.Kind == "REQUEST_QUEUED" && TryReadQueueEntry(payload) is { } queued && queued.ReceiverParticipantId == _transport.LocalParticipantId)
-            ownPending = queued.RequestId;
+            (ownPending, ownTanker) = (queued.RequestId, queued.TankerParticipantId);
         if (message.Kind is "TANKER_ADDED_RECEIVER" or "REQUEST_PENDING" && TryReadQueueEntry(payload) is { } added && added.ReceiverParticipantId == _transport.LocalParticipantId)
-            ownPending = added.RequestId;
+            (ownPending, ownTanker) = (added.RequestId, added.TankerParticipantId);
         if (message.Kind is "REQUEST_ACCEPTED" or "REQUEST_CANCELLED" or "REQUEST_REJECTED" &&
             payload.TryGetProperty("requestId", out var endedRequest) && endedRequest.ValueKind == JsonValueKind.String && endedRequest.GetString() == ownPending)
             ownPending = null;
@@ -244,6 +245,7 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
             LastEventKind = message.Kind,
             LastError = lastError,
             MaxAllowedKg = maxAllowedKg,
+            OwnTankerParticipantId = ownTanker,
             LastReason = StringValue(payload, "reason", out var reason) ? reason : null
         };
     }

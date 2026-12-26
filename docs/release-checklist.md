@@ -45,3 +45,5 @@ Until these pass, refueling stays marked as experimental.
 - DISCONNECT during a transfer ends the refueling normally within a few seconds, without RECONCILE.
 - The transfer ends without an error when the tanker reaches its reserve and when the receiver is full.
 - The selected tanker, receiver, and request stay selected while the refueling panel updates.
+- The refueling panel opens with JOIN AS TANKER and when a refueling starts. Its lights, large button, and radio calls follow each phase for both crews, also in a dry-hookup, where no fuel moves.
+- With the panel closed during a refueling, BREAKAWAY is beside the scope. The ATC list folds while the panel is open and comes back after it. Nothing is cut off at the smallest window size.

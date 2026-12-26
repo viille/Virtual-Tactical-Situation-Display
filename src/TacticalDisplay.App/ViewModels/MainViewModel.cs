@@ -82,6 +82,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private readonly AlertSoundPlayer _alertSoundPlayer = new();
     private readonly AlertSoundQueue _alertSoundQueue = new();
     private readonly AarSoundTracker _aarSoundTracker = new();
+    private bool _aarPanelOpen;
+    private bool _wasAarPanelShown;
+    private bool _wasTankerJoined;
+    private bool _wasRefueling;
+    private bool _atcListOpenWithAar;
     private readonly PdfBriefing _pdfBriefing = new(WindowsPdf.OpenAsync);
     private (string Path, int Number)? _pdfRequest;
     private string? _pdfShownPath;
@@ -160,7 +165,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _aarFuelTransferCoordinator = new AarFuelTransferCoordinator(_aarClient, () => _feed as IAarFuelAdapter,
             () => _aarViewModel?.ProtectedReserveKg ?? 0, _runCts.Token);
         _aarViewModel = new AarViewModel(_aarClient, _aarFuelTransferCoordinator, _tacticalLink, Settings,
-            () => _feed as IAarFuelAdapter, () => TacticalLinkPeers, () => _tacticalLink.LocalCapabilities.Contains("aar.tanker"),
+            () => _feed as IAarFuelAdapter, () => TacticalLinkPeers, () => _repository.Ownship, () => _tacticalLink.LocalCapabilities.Contains("aar.tanker"),
             () => _tacticalLink.LocalCapabilities.Contains("aar.receiver"), () => IsTacticalLinkConnected,
             UpdateAarSampling, _runCts.Token);
         _aarViewModel.PropertyChanged += OnAarViewModelPropertyChanged;
@@ -192,6 +197,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         AcknowledgeAlertCommand = CreateUiCommand(nameof(AcknowledgeAlertCommand), AcknowledgeAlert);
         TestAlertSoundCommand = CreateUiCommand(nameof(TestAlertSoundCommand), TestAlertSound);
         ToggleAdizClearanceCommand = CreateUiCommand(nameof(ToggleAdizClearanceCommand), ToggleAdizClearance);
+        ToggleAarPanelCommand = CreateUiCommand(nameof(ToggleAarPanelCommand), () => SetAarPanelOpen(!ShowAarPanel));
         ToggleAtcSectorsCommand = CreateUiCommand(nameof(ToggleAtcSectorsCommand), ToggleAtcSectors);
         ToggleLabelsCommand = CreateUiCommand(nameof(ToggleLabelsCommand), ToggleLabels);
         ToggleTrailsCommand = CreateUiCommand(nameof(ToggleTrailsCommand), ToggleTrails);
@@ -381,14 +387,58 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public bool ShowAtcPanel => Settings.ShowAtcSectors;
     public bool AtcListExpanded
     {
-        get => !Settings.AtcListCollapsed;
+        get => ShowAarPanel ? _atcListOpenWithAar : !Settings.AtcListCollapsed;
         set
         {
+            if (ShowAarPanel)
+            {
+                SetField(ref _atcListOpenWithAar, value);
+                return;
+            }
+
             if (Settings.AtcListCollapsed == !value) return;
             Settings.AtcListCollapsed = !value;
             SaveSettings();
             Raise(nameof(AtcListExpanded));
         }
+    }
+
+    /// <summary>The panel stays while a refueling goes on, also without a connection.</summary>
+    public bool ShowAarPanel => _aarPanelOpen && CanShowAarPanel;
+    public bool CanShowAarPanel => _aarViewModel is { } aar && (aar.CanUseAar || aar.HasShownOperation);
+    /// <summary>Without the panel, the breakaway button is beside the radar.</summary>
+    public bool ShowBreakawayButton => !ShowAarPanel && _aarViewModel?.HasAarOperation == true;
+
+    public void SetAarPanelOpen(bool isOpen)
+    {
+        _aarPanelOpen = isOpen;
+        UpdateAarPanel();
+    }
+
+    public void CloseUtilityPanel()
+    {
+        ShowSettings = false;
+        ShowTacticalLinkMenu = false;
+        Raise(nameof(ShowUtilityPanel));
+    }
+
+    private void UpdateAarPanel()
+    {
+        if (_aarViewModel is not { } aar) return;
+        var isRefueling = aar.HasShownOperation;
+        // Joining as tanker and a new refueling open the panel. Leaving the tanker role closes it.
+        if ((aar.IsLocalTankerJoined && !_wasTankerJoined) || (isRefueling && !_wasRefueling)) _aarPanelOpen = true;
+        else if (!aar.IsLocalTankerJoined && _wasTankerJoined && !isRefueling) _aarPanelOpen = false;
+        _wasTankerJoined = aar.IsLocalTankerJoined;
+        _wasRefueling = isRefueling;
+        Raise(nameof(CanShowAarPanel));
+        Raise(nameof(ShowBreakawayButton));
+        if (ShowAarPanel == _wasAarPanelShown) return;
+        _wasAarPanelShown = ShowAarPanel;
+        // The frequency list needs the same space, so it folds until the panel closes.
+        _atcListOpenWithAar = false;
+        Raise(nameof(ShowAarPanel));
+        Raise(nameof(AtcListExpanded));
     }
 
     public string AtcToolTipText => $"Open VATSIM ATC positions and their frequencies\n{AtcText}";
@@ -1155,6 +1205,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand TestAlertSoundCommand { get; }
     public RelayCommand ToggleAdizClearanceCommand { get; }
     public RelayCommand ToggleAtcSectorsCommand { get; }
+    public RelayCommand ToggleAarPanelCommand { get; }
     public RelayCommand ToggleLabelsCommand { get; }
     public RelayCommand ToggleTrailsCommand { get; }
     public RelayCommand ToggleBullseyeCommand { get; }
@@ -2672,6 +2723,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private void OnAarViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(AarViewModel.AarFuelUnit)) SaveSettings();
+        if (e.PropertyName is nameof(AarViewModel.PanelStepText) or nameof(AarViewModel.CanUseAar)) UpdateAarPanel();
         Raise($"Aar.{e.PropertyName}");
     }
     private void SelectMsfs2024CommunityFolder()

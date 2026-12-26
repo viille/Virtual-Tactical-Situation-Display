@@ -78,7 +78,8 @@ The warnings also sound on the computer, not on the tablet. Click or tap the war
 
 **Bottom: windows**
 - `KNEE`: kneepad
-- `TAC`: TacticalLink and refueling; Connect starts location sharing and Disconnect stops it
+- `TAC`: TacticalLink; Connect starts location sharing and Disconnect stops it. `JOIN AS TANKER` is here too
+- `AAR`: the refueling panel, shown when your aircraft can refuel or be refueled; the ATC list folds while it is open
 - `WEB`: start or stop the tablet display
 
 **Top right corner**
@@ -161,9 +162,11 @@ In planned order:
 - [x] open a briefing PDF in the kneepad, on the desktop and the tablet
 - [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway; until then it is marked as experimental
 - [ ] smoother refueling for both crews: `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling
-- [ ] tanker view on the scope and tablet: the receiver's position and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAKAWAY` always in the same place
-- [ ] receiver guidance on the scope and tablet: distance, lateral and vertical offset, closure rate, and contact state
-- [ ] rendezvous help for both: heading and time to the selected tanker, and for the tanker the distance and arrival time of each receiver
+- [x] refueling panel beside the radar for the tanker: the receiver's distance and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAKAWAY` always in the same place
+- [x] refueling panel for the receiver: signal lights, received fuel, rate, and space left, and a request form with fuel or dry-hookup; both panels show the radio call for each phase
+- [ ] the same refueling panels on the tablet
+- [ ] receiver guidance on the scope and tablet: lateral and vertical offset from the contact position
+- [ ] rendezvous help for both, with an air-to-air TACAN: heading and time to the selected tanker, and for the tanker the distance and arrival time of each receiver
 - [ ] tanker track on the map, shared with the receivers, with altitude, speed, and time to the next turn
 - [x] sounds for a new request, contact, disconnect, breakaway, and completed transfer
 - [ ] separate contact areas for boom and drogue refueling, by aircraft type
