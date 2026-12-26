@@ -341,6 +341,7 @@ public partial class MainWindow : Window
             ShowFirstStartGuide(isFirstStart: false);
             await LoadCloudOverlaysAsync();
         };
+        window.FlightReportsRequested += (_, _) => OnFlightReportClick(window, new RoutedEventArgs());
         window.CheckForUpdates = CheckForUpdatesAsync;
         window.InstallFinalVersionRequested += (_, _) => _ = OfferFinalVersionAsync(reportFailure: true);
         window.DebugReportRequested += (_, _) => new DebugReportDialog(GetReportedVersion(), _viewModel.Settings, _telemetryService) { Owner = DialogOwner }.ShowDialog();

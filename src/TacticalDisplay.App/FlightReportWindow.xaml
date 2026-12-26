@@ -3,14 +3,14 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Flight Report"
         Icon="Assets/VTSD.png"
-        Width="760"
-        Height="780"
-        MinWidth="560"
-        MinHeight="360"
+        Width="900"
+        Height="760"
+        MinWidth="720"
+        MinHeight="420"
         Topmost="{Binding IsAlwaysOnTop, Mode=OneWay}"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner"
-        Background="#102028"
+        Background="#0B171D"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True">
     <Window.Resources>
@@ -23,7 +23,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="5" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -36,83 +36,231 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="12" />
+            <Setter Property="MinWidth" Value="12" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Border Background="#0B171D" Margin="4,0,0,0">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" /></Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" /></Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb"><Border Background="#617480" /></ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="#13262E" />
+            <Setter Property="BorderBrush" Value="#24434C" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="8,10" />
+        </Style>
+        <Style x:Key="CardTitle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#9AFAD7" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="8,0,0,4" />
+        </Style>
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#D9F2EC" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                            <Border x:Name="Box" Width="16" Height="16" CornerRadius="3" Background="#071015" BorderBrush="#617480" BorderThickness="1" VerticalAlignment="Center">
+                                <Path x:Name="Check" Data="M3,7 L6,10 L11,4" Stroke="#0B171D" StrokeThickness="2" Visibility="Hidden" />
+                            </Border>
+                            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="#9AFAD7" /><Setter TargetName="Check" Property="Visibility" Value="Visible" /></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#FFFFFF" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <DataTemplate x:Key="Line">
+            <Button Command="{Binding CopyCommand}" Cursor="Hand" ToolTip="Click to copy" AutomationProperties.Name="{Binding CopyName}" HorizontalContentAlignment="Stretch">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame" Background="Transparent" CornerRadius="5" Padding="8,5">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="104" /><ColumnDefinition /><ColumnDefinition Width="22" /></Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Name}" Foreground="#7CB9A9" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding Value}" Foreground="#F2FBF8" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Note}" Foreground="#8EA5AD" FontSize="11" TextWrapping="Wrap" Visibility="{Binding HasNote, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                </StackPanel>
+                                <TextBlock x:Name="Mark" Text="&#xE8C8;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="#7CB9A9" Opacity="0" VerticalAlignment="Center" HorizontalAlignment="Right" Grid.Column="2" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="#1D3841" /><Setter TargetName="Mark" Property="Opacity" Value="1" /></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="Background" Value="#1D3841" /><Setter TargetName="Mark" Property="Opacity" Value="1" /></Trigger>
+                            <DataTrigger Binding="{Binding IsCopied}" Value="True">
+                                <Setter TargetName="Mark" Property="Text" Value="&#xE73E;" />
+                                <Setter TargetName="Mark" Property="Foreground" Value="#9AFAD7" />
+                                <Setter TargetName="Mark" Property="Opacity" Value="1" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
+        </DataTemplate>
+        <DataTemplate x:Key="Tile">
+            <Button Command="{Binding CopyCommand}" Cursor="Hand" ToolTip="Click to copy" AutomationProperties.Name="{Binding CopyName}" Margin="4">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame" Background="#13262E" BorderBrush="#24434C" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                            <Grid>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" Foreground="#7CB9A9" FontSize="11" />
+                                    <TextBlock Text="{Binding Value}" Foreground="#F2FBF8" FontSize="20" FontWeight="SemiBold" Margin="0,2,0,0" />
+                                    <TextBlock Text="{Binding Note}" Foreground="#8EA5AD" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <TextBlock x:Name="Mark" Text="&#xE8C8;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="#7CB9A9" Opacity="0" VerticalAlignment="Top" HorizontalAlignment="Right" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="#1D3841" /><Setter TargetName="Mark" Property="Opacity" Value="1" /></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="Background" Value="#1D3841" /><Setter TargetName="Mark" Property="Opacity" Value="1" /></Trigger>
+                            <DataTrigger Binding="{Binding IsCopied}" Value="True">
+                                <Setter TargetName="Mark" Property="Text" Value="&#xE73E;" />
+                                <Setter TargetName="Mark" Property="Foreground" Value="#9AFAD7" />
+                                <Setter TargetName="Mark" Property="Opacity" Value="1" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
+        </DataTemplate>
     </Window.Resources>
-    <DockPanel Margin="14" DataContext="{Binding Flights}">
-        <TextBlock DockPanel.Dock="Top" Visibility="{Binding HasNoFlights, Converter={StaticResource BooleanToVisibilityConverter}}"
-                   Text="No flights yet. VTSD notices your takeoff and landing by itself. After you have parked, the report is here." Foreground="#D9F2EC" TextWrapping="Wrap" FontSize="14" />
-        <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0" LastChildFill="True">
-            <Button DockPanel.Dock="Right" Content="OPEN RECORDINGS" Command="{Binding OpenFolderCommand}" ToolTip="Open the folder with the Tacview files" VerticalAlignment="Center" Margin="10,0,0,0" />
-            <TextBlock Text="{Binding RecordingText}" Foreground="#7CB9A9" TextWrapping="Wrap" VerticalAlignment="Center" />
-        </DockPanel>
+    <Grid DataContext="{Binding Flights}">
+        <TextBlock Visibility="{Binding HasNoFlights, Converter={StaticResource BooleanToVisibilityConverter}}" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="#D9F2EC" FontSize="14">
+            <Run Text="No flights yet" FontSize="22" Foreground="#9AFAD7" /><LineBreak /><LineBreak />
+            <Run Text="VTSD notices your takeoff and landing by itself. After you have parked, the report is here." />
+        </TextBlock>
         <DockPanel Visibility="{Binding HasFlights, Converter={StaticResource BooleanToVisibilityConverter}}">
-            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                <Button DockPanel.Dock="Right" Content="COPY ALL" Command="{Binding CopyAllCommand}" ToolTip="Copy the whole report as text" Margin="8,0,0,0" />
-                <Button DockPanel.Dock="Right" Content="UPDATE PLAN" Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}" ToolTip="Read your flight plan from VATSIM again. Works while you are online there" Margin="8,0,0,0" />
-                <CheckBox Content="Times in UTC" IsChecked="{Binding InUtc, Mode=TwoWay}" Foreground="#D9F2EC" VerticalAlignment="Center" />
-            </DockPanel>
-            <TextBlock DockPanel.Dock="Top" Text="{Binding Message}" Foreground="#F0C060" TextWrapping="Wrap">
-                <TextBlock.Style>
-                    <Style TargetType="TextBlock">
-                        <Setter Property="Margin" Value="0,0,0,6" />
-                        <Style.Triggers><DataTrigger Binding="{Binding Message}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
-                    </Style>
-                </TextBlock.Style>
-            </TextBlock>
-            <ListBox DockPanel.Dock="Top" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected, Mode=TwoWay}" MaxHeight="98" Margin="0,0,0,8"
-                     Background="#071015" Foreground="#D9F2EC" BorderBrush="#355A56" FontFamily="Consolas" AutomationProperties.Name="Flights" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                <ListBox.ItemContainerStyle>
-                    <Style TargetType="ListBoxItem">
-                        <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
-                        <Setter Property="Template">
-                            <Setter.Value>
-                                <ControlTemplate TargetType="ListBoxItem">
-                                    <Border x:Name="Frame" Background="Transparent" Padding="8,3"><TextBlock Text="{Binding Title}" xml:space="preserve" /></Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="#192F38" /></Trigger>
-                                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Frame" Property="Background" Value="#254840" /></Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
-                    </Style>
-                </ListBox.ItemContainerStyle>
-            </ListBox>
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <ItemsControl ItemsSource="{Binding Groups}" Focusable="False">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel Margin="0,0,8,10">
-                                <TextBlock Text="{Binding Name}" Foreground="#9AFAD7" FontWeight="Bold" Margin="0,0,0,2" />
-                                <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border BorderBrush="#284651" BorderThickness="0,0,0,1" Padding="0,3">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="130" /><ColumnDefinition /><ColumnDefinition Width="84" /></Grid.ColumnDefinitions>
-                                                    <TextBlock Text="{Binding Name}" Foreground="#7CB9A9" VerticalAlignment="Center" />
-                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding ShownValue}" TextWrapping="Wrap">
-                                                            <TextBlock.Style>
-                                                                <Style TargetType="TextBlock">
-                                                                    <Setter Property="Foreground" Value="#FFFFFF" />
-                                                                    <Style.Triggers><DataTrigger Binding="{Binding HasValue}" Value="False"><Setter Property="Foreground" Value="#6D8790" /></DataTrigger></Style.Triggers>
-                                                                </Style>
-                                                            </TextBlock.Style>
-                                                        </TextBlock>
-                                                        <TextBlock Text="{Binding Note}" Foreground="#8EA5AD" FontSize="11" TextWrapping="Wrap" Visibility="{Binding HasNote, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                                    </StackPanel>
-                                                    <Button Grid.Column="2" Content="{Binding CopyText}" Command="{Binding CopyCommand}" Padding="4,3" Width="76" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                            AutomationProperties.Name="{Binding CopyName}" Visibility="{Binding HasValue, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                                </Grid>
+            <Border DockPanel.Dock="Left" Width="196" Background="#102028" BorderBrush="#24434C" BorderThickness="0,0,1,0" Padding="8,14,8,10">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="Flights" Foreground="#9AFAD7" FontWeight="SemiBold" Margin="10,0,0,8" />
+                    <CheckBox DockPanel.Dock="Bottom" Content="Times in UTC" IsChecked="{Binding InUtc, Mode=TwoWay}" Margin="10,10,0,4" />
+                    <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Padding="0"
+                             AutomationProperties.Name="Flights" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Frame" Background="Transparent" BorderBrush="Transparent" BorderThickness="3,0,0,0" CornerRadius="5" Padding="9,7" Margin="0,0,0,2">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Route}" Foreground="#F2FBF8" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding Date}" Foreground="#8EA5AD" FontSize="11" Margin="0,2,0,0" />
+                                                </StackPanel>
                                             </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="#192F38" /></Trigger>
+                                                <Trigger Property="IsSelected" Value="True"><Setter TargetName="Frame" Property="Background" Value="#1F433D" /><Setter TargetName="Frame" Property="BorderBrush" Value="#9AFAD7" /></Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+            <DockPanel Margin="14,14,6,12">
+                <DockPanel DockPanel.Dock="Bottom" Margin="4,10,12,0">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <Button Content="RECORDINGS" Command="{Binding OpenFolderCommand}" ToolTip="Open the folder with the Tacview files" />
+                        <Button Content="UPDATE PLAN" Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}" ToolTip="Read your flight plan from VATSIM again. Works while you are online there" Margin="8,0,0,0" />
+                        <Button Content="COPY ALL" Command="{Binding CopyAllCommand}" ToolTip="Copy the whole report as text" Background="#1F5B4C" BorderBrush="#9AFAD7" Margin="8,0,0,0" />
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="#F0C060" />
+                                    <Style.Triggers><DataTrigger Binding="{Binding Message}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Text="{Binding RecordingText}" Foreground="#8EA5AD" FontSize="11" TextWrapping="Wrap" />
+                    </StackPanel>
+                </DockPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <StackPanel Margin="0,0,8,0">
+                        <Border CornerRadius="10" BorderBrush="#2F6257" BorderThickness="1" Padding="20,16" Margin="4,0,4,4" DataContext="{Binding Header}">
+                            <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#1F433D" Offset="0" /><GradientStop Color="#13262E" Offset="1" /></LinearGradientBrush></Border.Background>
+                            <StackPanel>
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Date}" Foreground="#A9CFC5" />
+                                    <TextBlock Text="{Binding Identity}" Foreground="#9AFAD7" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding From}" Foreground="#FFFFFF" FontSize="34" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding FromTime}" Foreground="#D9F2EC" FontSize="16" />
+                                    </StackPanel>
+                                    <Grid Grid.Column="1" Margin="22,0" VerticalAlignment="Center">
+                                        <Grid.RowDefinitions><RowDefinition Height="22" /><RowDefinition Height="16" /><RowDefinition Height="22" /></Grid.RowDefinitions>
+                                        <TextBlock Text="{Binding FlightTime}" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                        <Border Grid.Row="1" Height="2" Background="#4E8C7C" VerticalAlignment="Center" Margin="4,0" />
+                                        <Ellipse Grid.Row="1" Width="8" Height="8" Fill="#9AFAD7" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                        <Path Grid.Row="1" Data="M0,0 L11,6 L0,12 Z" Fill="#9AFAD7" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                    </Grid>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{Binding To}" Foreground="#FFFFFF" FontSize="34" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                                        <TextBlock Text="{Binding ToTime}" Foreground="#D9F2EC" FontSize="16" HorizontalAlignment="Right" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="{Binding Note}" Foreground="#F0C060" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="{Binding HasNote, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             </StackPanel>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding MeasuredGroup.KnownRows}" ItemTemplate="{StaticResource Tile}" Focusable="False">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                        <UniformGrid Columns="2">
+                        <Border Style="{StaticResource Card}" Margin="4">
+                            <StackPanel>
+                                <TextBlock Text="Flight" Style="{StaticResource CardTitle}" />
+                                <ItemsControl ItemsSource="{Binding FlightGroup.KnownRows}" ItemTemplate="{StaticResource Line}" Focusable="False" />
+                                <TextBlock Text="Not known" Foreground="#6D8790" Margin="8,4" Visibility="{Binding FlightGroup.IsEmpty, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}" Margin="4">
+                            <StackPanel>
+                                <TextBlock Text="Times" Style="{StaticResource CardTitle}" />
+                                <ItemsControl ItemsSource="{Binding TimesGroup.KnownRows}" ItemTemplate="{StaticResource Line}" Focusable="False" />
+                                <TextBlock Text="Not known" Foreground="#6D8790" Margin="8,4" Visibility="{Binding TimesGroup.IsEmpty, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            </StackPanel>
+                        </Border>
+                        </UniformGrid>
+                        <Border Style="{StaticResource Card}" Margin="4">
+                            <StackPanel>
+                                <TextBlock Text="Route" Style="{StaticResource CardTitle}" />
+                                <ItemsControl ItemsSource="{Binding RouteGroup.KnownRows}" ItemTemplate="{StaticResource Line}" Focusable="False" />
+                                <TextBlock Text="Not known" Foreground="#6D8790" Margin="8,4" Visibility="{Binding RouteGroup.IsEmpty, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="Click a line to copy it." Foreground="#6D8790" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
         </DockPanel>
-    </DockPanel>
+    </Grid>
 </Window>

@@ -9,7 +9,10 @@ using TacticalDisplay.Core.Services;
 
 namespace TacticalDisplay.App.ViewModels;
 
-public sealed record FlightItem(FlightRecord Flight, string Title);
+public sealed record FlightItem(FlightRecord Flight, string Date, string Route)
+{
+    public string Name => $"{Date} {Route}";
+}
 
 /// <summary>What the flight log needs to know at one moment.</summary>
 public sealed record FlightSample(OwnshipState Own, double? FuelKg, string? Area, string Callsign, string? AircraftType,
@@ -65,6 +68,12 @@ public sealed class FlightLogViewModel : ViewModelBase
 
     public IReadOnlyList<FlightItem> Items { get => _items; private set => SetField(ref _items, value); }
     public IReadOnlyList<FlightReportGroup> Groups { get => _groups; private set => SetField(ref _groups, value); }
+    public FlightReportHeader? Header => _selected is null ? null : FlightReport.Header(_selected.Flight, InUtc);
+    /// <summary>The flight and its times side by side, the route below them, and the measured values as tiles.</summary>
+    public FlightReportGroup? FlightGroup => Groups.ElementAtOrDefault(0);
+    public FlightReportGroup? TimesGroup => Groups.ElementAtOrDefault(1);
+    public FlightReportGroup? RouteGroup => Groups.ElementAtOrDefault(2);
+    public FlightReportGroup? MeasuredGroup => Groups.ElementAtOrDefault(3);
     public bool HasFlights => Items.Count > 0;
     public bool HasNoFlights => Items.Count == 0;
     public string Message { get => _message; private set => SetField(ref _message, value); }
@@ -313,7 +322,7 @@ public sealed class FlightLogViewModel : ViewModelBase
     private void ShowFlights()
     {
         var shown = _selected?.Flight;
-        Items = _flights.Select(flight => new FlightItem(flight, FlightReport.Title(flight, InUtc))).ToArray();
+        Items = _flights.Select(flight => new FlightItem(flight, FlightReport.Date(flight, InUtc), FlightReport.Route(flight))).ToArray();
         SetField(ref _selected, Items.FirstOrDefault(item => item.Flight == shown) ?? Items.FirstOrDefault(), nameof(Selected));
         Raise(nameof(HasFlights));
         Raise(nameof(HasNoFlights));
@@ -323,6 +332,7 @@ public sealed class FlightLogViewModel : ViewModelBase
     private void ShowReport()
     {
         Groups = _selected is null ? [] : FlightReport.Build(_selected.Flight, InUtc, _settings.AarFuelUnit == "LB", CopyRow);
+        foreach (var name in new[] { nameof(Header), nameof(FlightGroup), nameof(TimesGroup), nameof(RouteGroup), nameof(MeasuredGroup) }) Raise(name);
         Raise(nameof(RecordingText));
         Raise(nameof(CanRefresh));
     }

@@ -5,7 +5,7 @@ using TacticalDisplay.Core.Models;
 
 namespace TacticalDisplay.App.ViewModels;
 
-/// <summary>One line of the report with a button that copies it.</summary>
+/// <summary>One value of the report. A click copies it.</summary>
 public sealed class FlightReportRow(string name, string value, string note, Action<FlightReportRow> copy) : ViewModelBase
 {
     private bool _isCopied;
@@ -15,18 +15,27 @@ public sealed class FlightReportRow(string name, string value, string note, Acti
     public string Note { get; } = note;
     public bool HasNote => Note.Length > 0;
     public bool HasValue => Value.Length > 0;
-    public string ShownValue => HasValue ? Value : "Not known";
-    public string CopyText => _isCopied ? "COPIED" : "COPY";
-    public string CopyName => $"Copy {Name}";
+    public bool IsCopied => _isCopied;
+    public string CopyName => $"{Name}: {Value}. Copy";
     public RelayCommand CopyCommand => new(() => copy(this));
     internal void SetCopied(bool isCopied)
     {
         _isCopied = isCopied;
-        Raise(nameof(CopyText));
+        Raise(nameof(IsCopied));
     }
 }
 
-public sealed record FlightReportGroup(string Name, IReadOnlyList<FlightReportRow> Rows);
+public sealed record FlightReportGroup(string Name, IReadOnlyList<FlightReportRow> Rows)
+{
+    public IReadOnlyList<FlightReportRow> KnownRows { get; } = Rows.Where(row => row.HasValue).ToArray();
+    public bool IsEmpty => KnownRows.Count == 0;
+}
+
+/// <summary>The top of the report.</summary>
+public sealed record FlightReportHeader(string Identity, string Date, string From, string To, string FromTime, string ToTime, string FlightTime, string Note)
+{
+    public bool HasNote => Note.Length > 0;
+}
 
 /// <summary>The texts of the flight report.</summary>
 public static partial class FlightReport
@@ -38,12 +47,30 @@ public static partial class FlightReport
     [GeneratedRegex(@"\bREG/([A-Z0-9-]+)", RegexOptions.IgnoreCase)]
     private static partial Regex Registration();
 
-    public static string Title(FlightRecord flight, bool inUtc)
+    public static string Date(FlightRecord flight, bool inUtc) => Zone(Start(flight), inUtc).ToString("d MMM yyyy  HH:mm", CultureInfo.InvariantCulture);
+
+    public static string Route(FlightRecord flight)
     {
-        var start = flight.TakeoffUtc ?? flight.OffBlockUtc ?? flight.LandingUtc ?? flight.LastSeenUtc;
         var (from, to) = (Origin(flight), Destination(flight));
-        var route = from.Length + to.Length > 0 ? $"{(from.Length > 0 ? from : "?")} - {(to.Length > 0 ? to : "?")}" : "Route not known";
-        return $"{(inUtc ? start.ToUniversalTime() : start.ToLocalTime()).ToString("dd/MM HH:mm", CultureInfo.InvariantCulture)}   {route}{(flight.IsFinished ? string.Empty : "   (now)")}";
+        return from.Length + to.Length > 0 ? $"{(from.Length > 0 ? from : "?")} → {(to.Length > 0 ? to : "?")}" : "Route not known";
+    }
+
+    public static FlightReportHeader Header(FlightRecord flight, bool inUtc)
+    {
+        static string OrDash(string text) => text.Length > 0 ? text : "––––";
+        string Clock(DateTimeOffset? time) => time is { } known ? Zone(known, inUtc).ToString("HH:mm", CultureInfo.InvariantCulture) : "--:--";
+        var landed = Measured(flight.Plan?.Destination, flight.LandingAirport, "landed at");
+        var notes = new[]
+        {
+            flight.IsFinished ? string.Empty : "This flight is not finished yet.",
+            flight.StartedInAir ? "VTSD was started in the air, so it does not know the takeoff." : string.Empty,
+            flight.IsFinished && flight.LandingUtc is null ? "VTSD lost the simulator before the landing." : string.Empty,
+            flight.Plan is null ? "No VATSIM flight plan was found." : landed.Length > 0 ? $"You landed at {flight.LandingAirport}." : string.Empty
+        };
+        return new(string.Join("  ·  ", new[] { flight.Plan?.Callsign, flight.Plan?.AircraftType, TailNumber(flight) }.Where(text => !string.IsNullOrEmpty(text))),
+            Zone(Start(flight), inUtc).ToString("dddd d MMMM yyyy", CultureInfo.InvariantCulture) + (inUtc ? "  ·  UTC" : string.Empty),
+            OrDash(Origin(flight)), OrDash(Destination(flight)), Clock(flight.TakeoffUtc), Clock(flight.LandingUtc),
+            Duration(flight.LandingUtc - flight.TakeoffUtc), string.Join(" ", notes.Where(note => note.Length > 0)));
     }
 
     public static IReadOnlyList<FlightReportGroup> Build(FlightRecord flight, bool inUtc, bool inPounds, Action<FlightReportRow> copy)
@@ -55,9 +82,9 @@ public static partial class FlightReport
         var hasRefueled = flight.GivenKg + flight.ReceivedKg >= 1;
         var times = new List<FlightReportRow>
         {
-            Row("Departed", Time(flight.TakeoffUtc, inUtc), flight.StartedInAir ? "VTSD was started in the air" : "Takeoff"),
-            Row("Arrived", Time(flight.LandingUtc, inUtc), flight.Landings > 1 ? $"Last of {flight.Landings} landings" : flight.LandingUtc is null ? string.Empty : "Landing"),
-            Row("Flight time", Duration(flight.LandingUtc - flight.TakeoffUtc), "Takeoff to landing"),
+            Row("Departed", Time(flight.TakeoffUtc, inUtc)),
+            Row("Arrived", Time(flight.LandingUtc, inUtc), flight.Landings > 1 ? $"Last of {flight.Landings} landings" : string.Empty),
+            Row("Flight time", Duration(flight.LandingUtc - flight.TakeoffUtc)),
             Row("Off block", Time(flight.OffBlockUtc, inUtc)),
             Row("On block", Time(flight.OnBlockUtc, inUtc)),
             Row("Block time", Duration(flight.OnBlockUtc - flight.OffBlockUtc))
@@ -66,7 +93,7 @@ public static partial class FlightReport
         {
             Row("Highest altitude", $"{Math.Round(flight.MaxAltitudeFt / 100) * 100:0} ft", $"{flight.MaxAltitudeFt * MetersPerFoot:0} m"),
             Row("Distance flown", $"{flight.DistanceNm.ToString("0", CultureInfo.InvariantCulture)} NM", $"{flight.DistanceNm * KilometersPerNm:0} km"),
-            Row("Fuel used", Fuel(flight.FuelUsedKg), hasRefueled ? "Without the fuel given or received" : string.Empty)
+            Row("Fuel used", Fuel(flight.FuelUsedKg), hasRefueled ? "without refueling" : string.Empty)
         };
         if (flight.GivenKg >= 1) measured.Add(Row("Fuel given", Fuel(flight.GivenKg)));
         if (flight.ReceivedKg >= 1) measured.Add(Row("Fuel received", Fuel(flight.ReceivedKg)));
@@ -77,7 +104,7 @@ public static partial class FlightReport
             [
                 Row("Callsign", plan?.Callsign),
                 Row("Aircraft", plan?.AircraftType),
-                Row("Tail number", Registration().Match(plan?.Remarks ?? string.Empty) is { Success: true } tail ? tail.Groups[1].Value.ToUpperInvariant() : null),
+                Row("Tail number", TailNumber(flight)),
                 Row("Commander", plan?.Name),
                 Row("CID", plan?.Cid)
             ]),
@@ -98,6 +125,12 @@ public static partial class FlightReport
     public static string Text(IEnumerable<FlightReportGroup> groups) => string.Join(Environment.NewLine,
         groups.SelectMany(group => group.Rows).Where(row => row.HasValue).Select(row => $"{row.Name}: {row.Value}"));
 
+    private static string? TailNumber(FlightRecord flight) =>
+        Registration().Match(flight.Plan?.Remarks ?? string.Empty) is { Success: true } tail ? tail.Groups[1].Value.ToUpperInvariant() : null;
+
+    private static DateTimeOffset Start(FlightRecord flight) => flight.TakeoffUtc ?? flight.OffBlockUtc ?? flight.LandingUtc ?? flight.LastSeenUtc;
+    private static DateTimeOffset Zone(DateTimeOffset time, bool inUtc) => inUtc ? time.ToUniversalTime() : time.ToLocalTime();
+
     private static string Origin(FlightRecord flight) => flight.Plan?.Origin is { Length: > 0 } planned ? planned : flight.TakeoffAirport;
     private static string Destination(FlightRecord flight) => flight.Plan?.Destination is { Length: > 0 } planned ? planned : flight.LandingAirport;
 
@@ -106,7 +139,7 @@ public static partial class FlightReport
         : string.Equals(planned, measured, StringComparison.OrdinalIgnoreCase) ? string.Empty : $"From the flight plan. You {verb} {measured}";
 
     private static string Time(DateTimeOffset? time, bool inUtc) => time is not { } known ? string.Empty
-        : (inUtc ? known.ToUniversalTime() : known.ToLocalTime()).ToString("dd'/'MM'/'yyyy, HH:mm", CultureInfo.InvariantCulture);
+        : Zone(known, inUtc).ToString("dd'/'MM'/'yyyy, HH:mm", CultureInfo.InvariantCulture);
 
     private static string Duration(TimeSpan? time) => time is not { } known || known < TimeSpan.Zero ? string.Empty
         : $"{(int)Math.Round(known.TotalMinutes) / 60}:{(int)Math.Round(known.TotalMinutes) % 60:00}";

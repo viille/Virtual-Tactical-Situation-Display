@@ -596,7 +596,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public bool TankerTracks { get => Settings.TankerTracks; set { Settings.TankerTracks = value; OnFunctionSwitched(); } }
     public bool RefuelingSounds { get => Settings.RefuelingSounds; set { Settings.RefuelingSounds = value; OnFunctionSwitched(); } }
 
-    public bool FlightReports { get => Settings.FlightReports; set { Settings.FlightReports = value; Flights.OnSwitched(); Buttons.Refresh(); OnFunctionSwitched(); } }
+    public bool FlightReports { get => Settings.FlightReports; set { Settings.FlightReports = value; Flights.OnSwitched(); OnFunctionSwitched(); } }
     public bool RecordFlights { get => Settings.RecordFlights; set { Settings.RecordFlights = value; Flights.OnSwitched(); OnFunctionSwitched(); } }
 
     private void OnFunctionSwitched([System.Runtime.CompilerServices.CallerMemberName] string? name = null)

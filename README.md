@@ -72,7 +72,6 @@ The buttons are around the scope. The tablet has the same ones in the same place
 - `ATC`: open VATSIM ATC and its frequencies
 - `BE`: bullseye
 - `FUEL`: bingo fuel for an airport or a tanker
-- `REPORT`: times, route, and fuel of your last flights
 
 **Bingo fuel:** press `FUEL` and choose an airport or an available tanker. The scope and the tablet then show the fuel at which you must leave, and how long you can stay. VTSD calls five minutes before that and at bingo fuel, and warns when the destination is out of reach. Bingo fuel is the way in a straight line, at the fuel use measured on this flight, plus your reserve. It does not know the wind on the way, a detour, or an approach, so keep a reserve for them. VTSD needs about 10 NM of flight to measure the fuel use. It works in MSFS and X-Plane 12.
 
@@ -80,7 +79,7 @@ A warning appears at the bottom before you reach the ADIZ and inside it. If you 
 
 The warnings also sound on the computer, not on the tablet. Press `ACK` in the warning to acknowledge it: the sound stops until the situation gets worse. You can also set an `Acknowledge alert (ACK)` hotkey. Until it has a key or button, `ACK HOTKEY NOT SET` at the bottom of the window reminds you; click it to choose one, or to turn the reminder off. Active TSA and TRA areas give a single call before you fly into one, before you leave it, and before its reservation ends. VTSD does not know which area is yours: active areas side by side count as one, so there is no call when you cross into an area that someone else has reserved beside yours. The volume and the output device are in the settings under `Sound`.
 
-**Flight report:** VTSD notices your takeoff and landing by itself. After you have parked, `FLIGHT REPORT READY` appears at the bottom. The report has the times, your VATSIM flight plan, the fuel used, given, and received, and the time in TSA and TRA areas, with a `COPY` button for each field. You paste them into the report of your group yourself; VTSD sends the report nowhere. For the flight plan, sign in with VATSIM or set your callsign. VTSD keeps the last 30 flights on your computer.
+**Flight report:** VTSD notices your takeoff and landing by itself. After you have parked, `FLIGHT REPORT READY` appears at the bottom until you open it. Earlier reports are in the settings under `Functions`. The report has the times, your VATSIM flight plan, the fuel used, given, and received, and the time in TSA and TRA areas, and a click on a line copies it. `COPY ALL` copies everything. You paste it into the report of your group yourself; VTSD sends the report nowhere. For the flight plan, sign in with VATSIM or set your callsign. VTSD keeps the last 30 flights on your computer.
 
 **Record flights for Tacview:** turn it on in the settings under `Functions`. VTSD then records each flight from taxi to parking: your aircraft, the traffic you see with its symbols, bank and pitch where the simulator gives them, warnings, and refueling steps. `OPEN RECORDINGS` shows the files, which open in Tacview. They have the callsigns and positions of other pilots and stay on your computer, so ask before you share them.
 

@@ -62,6 +62,8 @@ public sealed class FlightLogTests : IDisposable
         Assert.Equal("0:49", Row(log, "Block time").Value);
         Assert.Equal("TST422", Row(log, "Tail number").Value);
         Assert.Equal("EFHK", Row(log, "Origin").Value);
+        Assert.Equal(("EFHK", "EFRO", "0:44", ""), (log.Header!.From, log.Header.To, log.Header.FlightTime, log.Header.Note));
+        Assert.Equal("TEST422  ·  F18  ·  TST422", log.Header.Identity);
         Assert.Matches(@"^\d\d/\d\d/\d{4}, \d\d:\d\d$", Row(log, "Departed").Value);
         Assert.False(Directory.Exists(Path.Combine(_directory, "recordings")));
         log.Close();
@@ -78,9 +80,9 @@ public sealed class FlightLogTests : IDisposable
         log.Open();
         Row(log, "Callsign").CopyCommand.Execute(null);
         Assert.Equal("TEST422", _copied[^1]);
-        Assert.Equal("COPIED", Row(log, "Callsign").CopyText);
+        Assert.True(Row(log, "Callsign").IsCopied);
         Row(log, "CID").CopyCommand.Execute(null);
-        Assert.Equal("COPY", Row(log, "Callsign").CopyText);
+        Assert.False(Row(log, "Callsign").IsCopied);
         log.CopyAllCommand.Execute(null);
         Assert.Contains("Flight time: 0:44", _copied[^1], StringComparison.Ordinal);
     }
@@ -109,6 +111,16 @@ public sealed class FlightLogTests : IDisposable
         Assert.Contains("Event=TakenOff|1|", text, StringComparison.Ordinal);
         Assert.Contains("Event=Landed|1|", text, StringComparison.Ordinal);
         Assert.Single(text.Split('\n'), line => line.Contains("RUSSIAN BORDER", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ExplainsWhatIsMissing()
+    {
+        var header = FlightReport.Header(new FlightRecord { StartedInAir = true, IsFinished = true, LastSeenUtc = _start }, inUtc: true);
+        Assert.Equal("--:--", header.FromTime);
+        Assert.Contains("started in the air", header.Note, StringComparison.Ordinal);
+        Assert.Contains("before the landing", header.Note, StringComparison.Ordinal);
+        Assert.Contains("No VATSIM flight plan", header.Note, StringComparison.Ordinal);
     }
 
     [Fact]
