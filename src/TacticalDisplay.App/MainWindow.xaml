@@ -526,7 +526,7 @@
                                                                 <DataTemplate>
                                                                     <DockPanel>
                                                                         <TextBlock DockPanel.Dock="Right" Text="{Binding Frequency}" FontWeight="SemiBold" Foreground="#D9F2EC" />
-                                                                        <TextBlock DockPanel.Dock="Left" Text="{Binding PushNumber}" FontWeight="Bold" MinWidth="20" TextAlignment="Right" Margin="0,0,6,0"
+                                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding PushNumber}" FontWeight="Bold" MinWidth="20" TextAlignment="Right" Margin="0,0,8,0"
                                                                                    Foreground="{Binding DataContext.AtcBrush, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
                                                                                    ToolTip="Push number: the same for everyone on TacticalLink">
                                                                             <TextBlock.Style>

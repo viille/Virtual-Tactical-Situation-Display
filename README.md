@@ -152,7 +152,7 @@ Open the settings > `Online` > `VTSD Cloud` to sign in with VATSIM. You can then
 
 A column beside the scope lists the frequencies: UNICOM first, then the sector you are in, the airports in range from the nearest, and the other sectors. Click its header to fold it.
 
-**Push numbers:** while you are connected to TacticalLink, each frequency has a short number, for example `4  EFHK_TWR  118.600`. Everyone on TacticalLink has the same numbers, so a flight can call "push 4". ATIS has no number. A number stays with its station, also when the controller reconnects within 15 minutes. The list then always reaches 100 NM, so that a called number is not missing because of a shorter range. You can turn the numbers off in the settings under `Functions`.
+**Push numbers:** while you are connected to TacticalLink, each frequency has a short number, for example `EFHK_TWR  4  118.600`. Everyone on TacticalLink has the same numbers, so a flight can call "push 4". ATIS has no number. A number stays with its station, also when the controller reconnects within 15 minutes. The list then always reaches 100 NM, so that a called number is not missing because of a shorter range. You can turn the numbers off in the settings under `Functions`.
 
 Sectors are found from the controller's callsign, so the drawn area can differ from the one the controller really covers. Altitude limits are not shown, and positions without a known location are listed under `Settings`.
 

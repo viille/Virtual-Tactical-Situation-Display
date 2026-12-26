@@ -1323,9 +1323,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
     .atc-note { color: #8ea5ad; }
     .atc-title { margin-top: 6px; color: var(--atc, #78beff); font-weight: 700; }
     .atc-row { display: flex; gap: 6px; }
-    .atc-row span:first-child { min-width: 20px; text-align: right; color: var(--atc, #78beff); font-weight: 700; }
-    .atc-row.plain span:first-child { display: none; }
-    .atc-row span:last-child { margin-left: auto; }
+    .atc-row span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .atc-row span:nth-child(2) { min-width: 20px; margin-right: 2px; text-align: right; color: var(--atc, #78beff); font-weight: 700; }
+    .atc-row.plain span:nth-child(2) { display: none; }
     .bingo { position: absolute; top: 34px; left: 8px; z-index: 5; padding: 3px 8px; border: 1px solid #355a56; background: rgba(7,16,21,0.7); color: #9afad7; font: 600 13px Consolas, monospace; white-space: pre-wrap; max-width: calc(100% - 16px); box-sizing: border-box; pointer-events: none; }
     .bingo[hidden] { display: none; }
     .bingo.caution { border-color: #f0c060; color: #f0c060; }
@@ -2595,7 +2595,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       const numbered = (snapshot.atcList || []).some(group => group.positions.some(position => position.pushNumber));
       for (const group of snapshot.atcList || []) {
         row('atc-title', group.title);
-        for (const position of group.positions) row(numbered ? 'atc-row' : 'atc-row plain', position.pushNumber ? String(position.pushNumber) : '', position.callsign, position.frequency);
+        for (const position of group.positions) row(numbered ? 'atc-row' : 'atc-row plain', position.callsign, position.pushNumber ? String(position.pushNumber) : '', position.frequency);
       }
     }
 
