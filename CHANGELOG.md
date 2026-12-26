@@ -61,14 +61,10 @@
 - Refueling panel for several receivers (`SeveralReceivers`, off by default): a tile for each boom and hose, buttons that name the receiver, `CALL TO LEFT` for the next one, and `BREAK AWAY - ALL`. A waiting receiver sees its place in the queue and who is at the tanker. The tablet has the same as a list. The map of the tanker marks each receiver with its boom or hose (`AarStationMark`), and the voice says it before the call (`AlertCall`).
 - Receivers can choose a tanker that is busy, and wait in its queue. The server already allowed it.
 - TacticalLink server: a refueling and a request wait 60 seconds instead of 12 for a crew that has lost the connection, and the refueling continues by itself when both are back (`ContinueWhenBothAreBack`). The tanker gives the clearances again. `RECONCILE` is now called `CONTINUE REFUELING` in VTSD and is rarely needed.
-- Ask the TacticalLink server for the refueling state when the connection opens and then every five seconds. Each answer led to the next question, which used up the message limit of the server.
 - TacticalLink: repeat only commands after a reconnect, not periodic messages, for two minutes instead of 24 hours, and at most ten a second.
 - X-Plane 12: a fuel write that was sent but cannot be measured is `Unknown`, as in MSFS, and no longer zero kilograms.
 - MSFS: ask the AAR Bridge again every ten seconds when it could not read the tanks at first (`RetryFuelReadAsync`).
 - TacticalLink server: a refueling that was already suspended ends when a crew leaves (`LimitSuspension`), a restarted program cancels its requests for the other crew too, and the oldest command results are forgotten instead of refusing new commands.
-- Updater: start the installed version again when an update cannot be installed.
-- Callsigns: keep the matches when the own pilot is missing from the VATSIM data.
-- `SIGN OUT` clears the browser data of the kneepad through WebView2 (`KneepadBrowserData`). It looked in the wrong folder and signed nobody out.
 - Tablet: accept the pairing code only on the page, where a wrong one costs a second.
 
 ## 0.16.4 - 2026-12-25
@@ -86,6 +82,12 @@ All changes since 0.16.2, the previous final version. The release candidate sect
 - AAR: embed MSFS AAR Bridge 1.1.10, which no longer empties full tanks, and correct the fuel accounting. AAR stays experimental until its live test with two aircraft in 0.17.
 - Cloud: send usage events only with consent, follow the owner's offline setting, and keep syncing when one collection fails.
 - Releases: run the tests, and check the bridge package, release notes, and changelog before publishing.
+
+## 0.16.4-rc.11 - 2026-12-26
+- TacticalLink: ask the server for the refueling state when the connection opens and then every five seconds. Each answer led to the next question, which used up the message limit of the server.
+- Callsigns: keep the matches when the own pilot is missing from the VATSIM data, for example during an outage.
+- Updater: start the installed version again when an update cannot be installed.
+- `Clear WebView Cookies` clears the browser data of the kneepad through WebView2 (`KneepadBrowserData`). It looked in the wrong folder and signed nobody out.
 
 ## 0.16.4-rc.10 - 2026-12-26
 - MSFS: do not show the ownship as a target. The traffic scan returns the user aircraft with an object ID that varies, and it was compared with the constant 0. It is now recognized by `IS USER SIM`, which is trusted only within 500 m of the ownship so that a wrong flag cannot hide players farther away.
