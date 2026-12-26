@@ -99,7 +99,8 @@ public sealed class TacviewWriter
                 TargetCategory.Enemy => "Red",
                 TargetCategory.Package => "Green",
                 TargetCategory.Support => "Orange",
-                _ => "Grey"
+                // Tacview has no grey or white.
+                _ => "Violet"
             });
             if (properties != track.Properties) text += track.Properties = properties;
             lines.Add((contact.Timestamp, text));

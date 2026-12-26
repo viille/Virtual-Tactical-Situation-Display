@@ -22,7 +22,9 @@ public sealed class DemoTrafficFeed : ITrafficDataFeed, IOwnFuelSource
         }
 
         _loopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _loopTask = Task.Run(() => LoopAsync(_loopCts.Token), CancellationToken.None);
+        // Taken now: a stop can clear the field before the loop begins.
+        var token = _loopCts.Token;
+        _loopTask = Task.Run(() => LoopAsync(token), CancellationToken.None);
         IsConnected = true;
         ConnectionChanged?.Invoke(this, true);
         return Task.CompletedTask;

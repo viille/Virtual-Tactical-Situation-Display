@@ -157,7 +157,9 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         DataSourceDebugLog.Info(LogSource, $"Start requested | pollRateHz={_settings.PollRateHz:0.##} rangeNm={_settings.SelectedRangeNm}");
         _isRunning = true;
         _loopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _loopTask = Task.Run(() => RunAsync(_loopCts.Token), CancellationToken.None);
+        // Taken now: a stop can clear the field before the loop begins.
+        var token = _loopCts.Token;
+        _loopTask = Task.Run(() => RunAsync(token), CancellationToken.None);
         return Task.CompletedTask;
     }
 

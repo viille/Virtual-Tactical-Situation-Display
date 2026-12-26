@@ -52,6 +52,19 @@ public sealed class TacviewRecordingTests : IDisposable
         Assert.Equal(2, TacviewReader.Read(new StringReader(output.ToString())).EndSecond);
     }
 
+    [Theory]
+    [InlineData(TargetCategory.Friend, "Blue")]
+    [InlineData(TargetCategory.Enemy, "Red")]
+    [InlineData(TargetCategory.Package, "Green")]
+    [InlineData(TargetCategory.Support, "Orange")]
+    [InlineData(TargetCategory.Unknown, "Violet")]
+    public void EachSymbolHasAColorThatTacviewKnows(TargetCategory category, string color)
+    {
+        var output = new StringWriter();
+        new TacviewWriter(output, "x", Start).Write(Own(1), "A", null, null, [Contact("7", 1, 61)], _ => category, Start.AddSeconds(1));
+        Assert.EndsWith($",Color={color}", Lines(output).Single(line => line.StartsWith("2,T", StringComparison.Ordinal)), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void WithoutBankTacviewGetsTheHeading()
     {
