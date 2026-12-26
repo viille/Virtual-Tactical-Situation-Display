@@ -62,12 +62,12 @@ public sealed class SettingsWindowTests
             LayOut(content);
         }
 
-        // Every function can be turned off and on.
+        // Every function can be turned off and on. All are on at first, but several receivers have not been flown yet.
         foreach (var name in (string[])["AdizWarnings", "AreaAlerts", "BingoFuel", "PushNumbers", "AirRefueling", "RefuelingSounds", "TankerGuidance", "TankerTracks", "SeveralReceivers", "FlightReports"])
         {
             var function = typeof(MainViewModel).GetProperty(name)!;
             var saved = viewModel.Settings.GetType().GetProperty(name)!;
-            Assert.True((bool)function.GetValue(viewModel)!, name);
+            Assert.True((bool)function.GetValue(viewModel)! == (name != "SeveralReceivers"), name);
             function.SetValue(viewModel, false);
             Assert.False((bool)saved.GetValue(viewModel.Settings)!, name);
             LayOut(content);
