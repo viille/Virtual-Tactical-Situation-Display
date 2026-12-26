@@ -28,6 +28,11 @@ public static class DemoScenario
         ("A8", "BORDER01", new(60.05, 26.25, 5, 320, 90, true, 18000))
     ];
 
+    public const double FuelCapacityKg = 5000;
+
+    /// <summary>Enough for about half an hour until bingo for the airport, and then the tanks are full again.</summary>
+    public static double GetFuelKg(TimeSpan elapsed) => 2200 - elapsed.TotalSeconds % 2400 * 0.8;
+
     /// <param name="elapsed">The time since the demo started. Positions follow from it alone, so errors do not add up.</param>
     public static TrafficSnapshot GetTraffic(TimeSpan elapsed, DateTimeOffset timestamp)
     {

@@ -5,13 +5,15 @@ using TacticalDisplay.App.Services;
 
 namespace TacticalDisplay.App.ViewModels;
 
-/// <summary>The three steps of the first-start guide: simulator, sign-in, and connection test.</summary>
+/// <summary>The first-start guide: simulator, sign-in, connection test, and the question about diagnostics.</summary>
 public sealed class FirstStartViewModel : ViewModelBase, IDisposable
 {
     private static readonly Uri LinkHealthUri = new("https://link.vtsd.app/healthz");
     private readonly MainViewModel _main;
     private readonly CancellationTokenSource _closed = new();
     private CancellationTokenSource? _signIn;
+    /// <summary>The last page asks about diagnostics, unless that is answered already.</summary>
+    private readonly int _steps;
     private int _step = 1;
     private GuideSimulator? _simulator;
     private string? _runningMode;
@@ -24,6 +26,7 @@ public sealed class FirstStartViewModel : ViewModelBase, IDisposable
     {
         _main = main;
         Cloud = cloud;
+        _steps = main.Settings.DiagnosticTelemetryConsentAsked ? 3 : 4;
         Cloud.PropertyChanged += OnCloudChanged;
         // On a new installation Demo is only the default, not a choice.
         if (!isFirstStart || DataSourceModes.UsesSimulatorConnection(main.Settings.DataSourceMode)) _simulator = Find(main.Settings.DataSourceMode);
@@ -47,16 +50,19 @@ public sealed class FirstStartViewModel : ViewModelBase, IDisposable
     public bool IsSimulatorStep => _step == 1;
     public bool IsSignInStep => _step == 2;
     public bool IsTestStep => _step == 3;
-    public string StepText => $"Step {_step} of 3";
+    public bool IsDiagnosticsStep => _step == 4;
+    public bool ShowNext => !IsDiagnosticsStep;
+    public string StepText => $"Step {_step} of {_steps}";
     public string Title => _step switch
     {
         1 => "Which simulator do you use?",
         2 => "Do you fly with others?",
-        _ => "Connection test"
+        3 => "Connection test",
+        _ => "Help to improve VTSD?"
     };
     public bool CanGoBack => _step > 1 && !_isBusy;
     public bool CanGoOn => !_isBusy && _simulator is not null;
-    public string NextText => _step == 3 ? "START USING VTSD" : _step == 2 && !Cloud.IsSignedIn ? "SKIP" : "NEXT";
+    public string NextText => _step == _steps ? "START USING VTSD" : _step == 2 && !Cloud.IsSignedIn ? "SKIP" : "NEXT";
     public bool CanStartSignIn => Cloud.CanSignIn && !Cloud.IsBusy;
 
     public string Problem
@@ -80,7 +86,7 @@ public sealed class FirstStartViewModel : ViewModelBase, IDisposable
     /// <returns>False when the guide is finished.</returns>
     public async Task<bool> GoOnAsync()
     {
-        if (_step == 3) return false;
+        if (_step == _steps) return false;
         if (_step == 1)
         {
             SetBusy(true);
@@ -95,6 +101,8 @@ public sealed class FirstStartViewModel : ViewModelBase, IDisposable
         SetStep(_step + 1);
         return true;
     }
+
+    public void AnswerDiagnostics(bool allowed) => _main.SetDiagnosticTelemetryConsent(allowed);
 
     public void GoBack()
     {
@@ -147,7 +155,7 @@ public sealed class FirstStartViewModel : ViewModelBase, IDisposable
     {
         _step = step;
         Problem = string.Empty;
-        foreach (var name in (string[])[nameof(IsSimulatorStep), nameof(IsSignInStep), nameof(IsTestStep), nameof(StepText), nameof(Title), nameof(CanGoBack), nameof(NextText)]) Raise(name);
+        foreach (var name in (string[])[nameof(IsSimulatorStep), nameof(IsSignInStep), nameof(IsTestStep), nameof(IsDiagnosticsStep), nameof(ShowNext), nameof(StepText), nameof(Title), nameof(CanGoBack), nameof(NextText)]) Raise(name);
         if (step == 3 && Cloud.IsSignedIn) _ = AskLinkServerAsync();
         Refresh();
     }

@@ -51,7 +51,7 @@ public sealed class AlertSoundQueue
         AlertSound.Breakaway => 4,
         AlertSound.TurnAway or AlertSound.BorderTurnAway => 3,
         AlertSound.AdizTurnAway => 2,
-        AlertSound.AdizAhead => 1,
+        AlertSound.AdizAhead or AlertSound.Bingo => 1,
         _ => 0
     };
 }

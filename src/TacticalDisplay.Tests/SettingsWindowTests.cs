@@ -68,17 +68,19 @@ public sealed class SettingsWindowTests
         LayOut(pages);
         Assert.False(steps.CanGoOn);
         steps.Simulator = steps.Simulators.Single(simulator => simulator.Mode == "XPlane 12");
-        for (var step = 1; step <= 3; step++)
+        for (var step = 1; step <= 4; step++)
         {
             LayOut(pages);
             var next = Dispatcher.CurrentDispatcher.Invoke(steps.GoOnAsync);
             Wait(next);
-            Assert.Equal(step < 3, next.Result);
+            Assert.Equal(step < 4, next.Result);
         }
 
         Assert.Equal(GuideCheckState.Waiting, steps.Checks[0].State);
 
+        Assert.True(steps.IsDiagnosticsStep);
         steps.Dispose();
+        LayOut(new Border { Child = new TacticalDisplay.App.Controls.BingoPanel { DataContext = viewModel.Bingo } });
         LayOut(Detach(new TargetNameDialog([], "HAWK11", null, ManualAffiliation.Package)));
         Stop(viewModel);
         Assert.Equal(string.Empty, errors.Text);

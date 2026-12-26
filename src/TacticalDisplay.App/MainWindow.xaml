@@ -424,6 +424,18 @@
                         <Border Style="{StaticResource MfdSideTickStyle}" />
                         <ToggleButton Content="BE" ToolTip="Bullseye: set or clear the reference point" Command="{Binding ToggleBullseyeCommand}" IsChecked="{Binding BullseyeButtonActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
+                        <ToggleButton x:Name="FuelButton" Content="FUEL" ToolTip="Bingo fuel: when to leave for an airport or a tanker" IsChecked="{Binding Bingo.IsOpen, Mode=TwoWay}">
+                            <ToggleButton.Style>
+                                <!-- A click outside closes the panel, so the same click on the button must not open it again. -->
+                                <Style TargetType="ToggleButton" BasedOn="{StaticResource MfdSideToggleButtonStyle}">
+                                    <Style.Triggers><DataTrigger Binding="{Binding Bingo.IsOpen}" Value="True"><Setter Property="IsHitTestVisible" Value="False" /></DataTrigger></Style.Triggers>
+                                </Style>
+                            </ToggleButton.Style>
+                        </ToggleButton>
+                        <Popup x:Name="FuelPopup" IsOpen="{Binding Bingo.IsOpen, Mode=TwoWay}" PlacementTarget="{Binding ElementName=FuelButton}" Placement="Left" StaysOpen="False" AllowsTransparency="False">
+                            <controls:BingoPanel DataContext="{Binding Bingo}" />
+                        </Popup>
+                        <Border Style="{StaticResource MfdSideTickStyle}" />
                         <StackPanel Visibility="{Binding CanShowAarPanel, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <ToggleButton Content="AAR" ToolTip="Air refueling panel" Command="{Binding ToggleAarPanelCommand}" IsChecked="{Binding ShowAarPanel, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                             <Border Style="{StaticResource MfdSideTickStyle}" />
@@ -546,6 +558,20 @@
                                            FontSize="14"
                                            FontWeight="SemiBold"
                                            Foreground="#9AFAD7" />
+                            </Border>
+                            <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,38,0,0" Padding="8,3" Background="#B0071015" BorderThickness="1" IsHitTestVisible="False">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="BorderBrush" Value="#355A56" />
+                                        <Setter Property="TextElement.Foreground" Value="#9AFAD7" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Bingo.IsCaution}" Value="True"><Setter Property="BorderBrush" Value="#F0C060" /><Setter Property="TextElement.Foreground" Value="#F0C060" /></DataTrigger>
+                                            <DataTrigger Binding="{Binding Bingo.IsWarning}" Value="True"><Setter Property="BorderBrush" Value="#FF5F5F" /><Setter Property="TextElement.Foreground" Value="#FF8A8A" /></DataTrigger>
+                                            <DataTrigger Binding="{Binding Bingo.Readout}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock Text="{Binding Bingo.Readout, Mode=OneWay}" FontFamily="Consolas" FontSize="13" FontWeight="SemiBold" />
                             </Border>
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,14">
                                 <!-- At the bottom, so that it never covers the heading. The margin leaves room for the intercept readout. -->

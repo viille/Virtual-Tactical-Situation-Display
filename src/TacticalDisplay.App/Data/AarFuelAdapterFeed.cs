@@ -3,7 +3,7 @@ using TacticalDisplay.Core.Services;
 
 namespace TacticalDisplay.App.Data;
 
-public sealed class AarFuelAdapterFeed : ITrafficDataFeed, IAarPoseSource, IAarFuelAdapter, IAarBridgeRuntimeStatusSource
+public sealed class AarFuelAdapterFeed : ITrafficDataFeed, IAarPoseSource, IAarFuelAdapter, IAarBridgeRuntimeStatusSource, IOwnFuelSource
 {
     private readonly ITrafficDataFeed _inner;
     private readonly IAarFuelAdapter _adapter;
@@ -42,6 +42,7 @@ public sealed class AarFuelAdapterFeed : ITrafficDataFeed, IAarPoseSource, IAarF
     public bool CanWriteFuel => _adapter.CanWriteFuel;
 
     public AarFuelReading? ReadFuel() => _adapter.ReadFuel();
+    public AarFuelReading? ReadOwnFuel() => _inner is IAarFuelAdapter inner ? inner.ReadFuel() : _adapter.ReadFuel();
     public Task<AarFuelApplyResult> ApplyFuelDeltaKgAsync(double deltaKg, CancellationToken cancellationToken) => _adapter.ApplyFuelDeltaKgAsync(deltaKg, cancellationToken);
     public async Task StartAsync(CancellationToken cancellationToken)
     {

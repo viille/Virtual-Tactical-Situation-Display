@@ -45,6 +45,15 @@ public partial class FirstStartWindow : Window
         }
     }
 
+    private void OnDiagnosticsYesClick(object sender, RoutedEventArgs e) => Finish(true);
+    private void OnDiagnosticsNoClick(object sender, RoutedEventArgs e) => Finish(false);
+
+    private void Finish(bool allowDiagnostics)
+    {
+        _guide.AnswerDiagnostics(allowDiagnostics);
+        Close();
+    }
+
     private async void OnSignInClick(object sender, RoutedEventArgs e)
     {
         await _guide.SignInAsync(uri => Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true }));

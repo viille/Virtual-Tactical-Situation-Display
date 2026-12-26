@@ -88,6 +88,25 @@ public sealed partial class AarViewModel
         IsJoinAltitudeWrong = way.State != AarRendezvousState.InPosition && way.DistanceNm < 10 && height > -(AarRendezvous.JoinDepthFt - 100);
     }
 
+    /// <summary>Fuel moves between this aircraft and another one.</summary>
+    public bool IsFuelMoving => _client.State.ActiveOperation is { Phase: AarOperationPhase.Contact or AarOperationPhase.Refueling or AarOperationPhase.Suspended or AarOperationPhase.Disconnecting };
+
+    /// <summary>
+    /// The way to a tanker for bingo fuel. It is longer than the distance when the tanker flies away. The way is null when the tanker cannot be caught;
+    /// the whole result is null without its position.
+    /// </summary>
+    internal (double DistanceNm, double CourseDeg, double? WayNm)? FindWayToTanker(string participantId, DateTimeOffset now)
+    {
+        if (_ownship() is not { } own || FindTelemetry(participantId) is not { } tanker ||
+            AarRendezvous.Calculate(AarMover.From(own), AarMover.From(tanker), now, FindTrack(participantId)) is not { } way) return null;
+        return way.State switch
+        {
+            AarRendezvousState.Joining => (way.DistanceNm, way.CourseDeg!.Value, way.TimeSeconds!.Value / 3600 * own.SpeedKt!.Value),
+            AarRendezvousState.NoSolution when own.SpeedKt >= 60 => (way.DistanceNm, way.BearingToTankerDeg, null),
+            _ => (way.DistanceNm, way.BearingToTankerDeg, way.DistanceNm)
+        };
+    }
+
     private TacticalTelemetry? FindTelemetry(string participantId) => _link.NearbyPeers.FirstOrDefault(peer => peer.ParticipantId == participantId)?.LatestTelemetry;
 
     private AarRendezvous? FindApproach(string receiverId, DateTimeOffset now) =>

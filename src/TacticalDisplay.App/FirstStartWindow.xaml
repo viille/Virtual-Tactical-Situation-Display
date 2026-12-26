@@ -44,7 +44,13 @@
         <DockPanel DockPanel.Dock="Bottom" LastChildFill="False" Margin="0,14,0,0">
             <Button DockPanel.Dock="Left" Content="BACK" Click="OnBackClick" IsEnabled="{Binding CanGoBack}"
                     Visibility="{Binding CanGoBack, Converter={StaticResource BooleanToVisibilityConverter}}" />
-            <Button DockPanel.Dock="Right" Content="{Binding NextText}" Click="OnNextClick" IsEnabled="{Binding CanGoOn}" IsDefault="True" Background="#1F5B4C" MinWidth="120" />
+            <Button DockPanel.Dock="Right" Content="{Binding NextText}" Click="OnNextClick" IsEnabled="{Binding CanGoOn}" IsDefault="True" Background="#1F5B4C" MinWidth="120"
+                    Visibility="{Binding ShowNext, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            <!-- Equal buttons: neither answer is suggested. -->
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding IsDiagnosticsStep, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Button Content="NO, THANKS" Click="OnDiagnosticsNoClick" MinWidth="120" />
+                <Button Content="YES, SHARE" Click="OnDiagnosticsYesClick" MinWidth="120" Margin="10,0,0,0" />
+            </StackPanel>
         </DockPanel>
         <Grid>
             <StackPanel Visibility="{Binding IsSimulatorStep, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -121,6 +127,14 @@
                 </ItemsControl>
                 <TextBlock Text="{Binding Summary, Mode=OneWay}" FontSize="15" Margin="0,8,0,0" />
                 <TextBlock Text="Press ? in VTSD to see what the buttons and symbols mean." Foreground="#A9C5BE" Margin="0,4,0,0" />
+            </StackPanel>
+
+            <StackPanel Visibility="{Binding IsDiagnosticsStep, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="May VTSD also share technical information?" FontSize="16" FontWeight="SemiBold" />
+                <TextBlock Text="It shows which features are used and what fails. It is never about your flight." Margin="0,6,0,0" />
+                <TextBlock Text="With YES, VTSD sends: app settings and system information, such as data source mode, map toggles, web display setting, OS version, and kneepad page count, and VTSD Cloud events such as sign-in and sync results." Foreground="#A9C5BE" Margin="0,14,0,0" />
+                <TextBlock Text="With both answers, VTSD sends once a day, and after an update, an anonymous message with only an installation ID and the app version." Foreground="#A9C5BE" Margin="0,10,0,0" />
+                <TextBlock Text="You can change your answer in the settings under Support." Foreground="#A9C5BE" Margin="0,10,0,0" />
             </StackPanel>
         </Grid>
     </DockPanel>

@@ -28,3 +28,5 @@ public sealed record AtcListGroup(string Title, IReadOnlyList<AtcPosition> Posit
 
 /// <param name="Unplaced">Open positions whose location is not known.</param>
 public sealed record AtcOverview(IReadOnlyList<AtcSector> Sectors, IReadOnlyList<AtcPosition> Unplaced);
+
+public sealed record Airport(string Id, string Name, AirspaceCoordinate Location);

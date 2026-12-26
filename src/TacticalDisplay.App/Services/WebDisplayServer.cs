@@ -605,6 +605,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
             AlertText = _viewModel.AlertText,
             CanClearAdiz = _viewModel.CanClearAdiz,
             IsAlertUrgent = _viewModel.IsAlertUrgent,
+            BingoText = _viewModel.Bingo.Readout,
+            BingoLevel = _viewModel.Bingo.IsWarning ? "warning" : _viewModel.Bingo.IsCaution ? "caution" : "",
             ShowAtcSectors = settings.ShowAtcSectors,
             ActiveColor = MapColors.Active(settings).Rgb,
             UpcomingColor = MapColors.Upcoming(settings).Rgb,
@@ -966,6 +968,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
         public string AlertText { get; init; } = "";
         public bool CanClearAdiz { get; init; }
         public bool IsAlertUrgent { get; init; }
+        public string BingoText { get; init; } = "";
+        public string BingoLevel { get; init; } = "";
         public bool ShowAtcSectors { get; init; }
         public string ActiveColor { get; init; } = "";
         public string UpcomingColor { get; init; } = "";
@@ -1316,6 +1320,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
     .atc-note { color: #8ea5ad; }
     .atc-title { margin-top: 6px; color: var(--atc, #78beff); font-weight: 700; }
     .atc-row { display: flex; justify-content: space-between; gap: 6px; }
+    .bingo { position: absolute; top: 34px; left: 8px; z-index: 5; padding: 3px 8px; border: 1px solid #355a56; background: rgba(7,16,21,0.7); color: #9afad7; font: 600 13px Consolas, monospace; white-space: pre-wrap; max-width: calc(100% - 16px); box-sizing: border-box; pointer-events: none; }
+    .bingo[hidden] { display: none; }
+    .bingo.caution { border-color: #f0c060; color: #f0c060; }
+    .bingo.warning { border-color: #ff5f5f; color: #ff8a8a; }
     .adiz {
       position: absolute;
       bottom: 40px; /* never over the heading, which is at the top */
@@ -1718,6 +1726,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     <div class="display-surface">
       <div id="map"></div>
       <canvas id="scope"></canvas>
+      <div id="bingo" class="bingo" hidden></div>
       <div class="adiz">
         <div id="adizWarning" class="adiz-warning" hidden>
           <button type="button" data-command="ack" class="adiz-text" title="Tap to acknowledge: the sound stops"><span id="adizText" role="alert"></span></button>
@@ -1921,6 +1930,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
       fields.adizClearedBtn.hidden = !snapshot.hasAdizClearance;
       fields.adizClearBtn.hidden = !snapshot.canClearAdiz;
       fields.adizWarning.hidden = !snapshot.alertText;
+      const bingo = document.getElementById('bingo');
+      bingo.hidden = !snapshot.bingoText;
+      bingo.textContent = snapshot.bingoText || '';
+      bingo.className = `bingo ${snapshot.bingoLevel || ''}`;
       if (fields.adizText.textContent !== (snapshot.alertText || '')) fields.adizText.textContent = snapshot.alertText || '';
       fields.adizWarning.classList.toggle('urgent', !!snapshot.isAlertUrgent);
       setToggle(fields.atcBtn, snapshot.showAtcSectors, 'ATC');

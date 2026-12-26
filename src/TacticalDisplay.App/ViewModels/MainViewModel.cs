@@ -173,6 +173,8 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             () => _tacticalLink.LocalCapabilities.Contains("aar.receiver"), () => IsTacticalLinkConnected,
             UpdateAarSampling, _runCts.Token);
         _aarViewModel.PropertyChanged += OnAarViewModelPropertyChanged;
+        Bingo = new BingoViewModel(Settings, () => _repository.Ownship, () => (_feed as IOwnFuelSource)?.ReadOwnFuel(), _aarViewModel,
+            _atcService.GetCatalogAsync, SaveSettings, _runCts.Token);
         _aarClient.EventReceived += OnAarEventReceived;
         _feed.ConnectionChanged += OnConnectionChanged;
         _feed.SnapshotReceived += OnSnapshotReceived;
@@ -316,6 +318,8 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public bool HasConnectionGuidance => ConnectionGuidanceText.Length > 0;
     public bool IsDemo => !DataSourceModes.UsesSimulatorConnection(Settings.DataSourceMode);
     public string DemoBannerText => ConnectionGuidance.DemoBanner;
+
+    public BingoViewModel Bingo { get; }
 
     /// <summary>Not saved: the pilot has to ask for a clearance on every flight.</summary>
     public bool HasAdizClearance
@@ -1601,11 +1605,14 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         var areaSounds = false;
         if (warning is null && ownship is not null && Settings.AreaAlerts)
             areaWarning = _areaMonitor.Update(ownship, Airspaces, now, out areaSounds);
-        IsAlertUrgent = warning?.IsUrgent == true;
+        var bingoSound = Bingo.Update(now);
+        var bingoText = Bingo.AlertText;
+        IsAlertUrgent = warning?.IsUrgent == true || warning is null && bingoText.Length > 0 && Bingo.IsWarning;
         CanClearAdiz = warning?.CanBeCleared == true;
-        AlertText = warning?.Text ?? areaWarning?.Text ?? string.Empty;
+        AlertText = warning?.Text ?? (bingoText.Length > 0 ? bingoText : areaWarning?.Text ?? string.Empty);
         // Without new data the position is old, and nobody can turn the aircraft away.
-        if ((warning is not null || areaWarning is not null) && Picture?.OutdatedText is not null) return;
+        if ((warning is not null || areaWarning is not null || bingoSound is not null) && Picture?.OutdatedText is not null) return;
+        if (bingoSound is { } bingo) PlayAlert(bingo);
         if (_alertSoundPolicy.Update(warning?.Level, now) is { } level)
         {
             PlayAlert(level switch
@@ -1655,6 +1662,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         var now = DateTimeOffset.UtcNow;
         _alertSoundPolicy.Acknowledge(now);
+        Bingo.Acknowledge();
         // The refueling calls that wait have not been heard yet.
         _alertSoundQueue.Silence(sound => !AlertSoundQueue.IsRefueling(sound), now);
         _alertSoundPlayer.Stop();
@@ -2483,6 +2491,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Picture = null;
         _adizMonitor.Reset();
         _areaMonitor.Reset();
+        Bingo.Reset();
         UpdateAlerts();
         TrafficText = "0 contacts";
         _refreshCounter = 0;

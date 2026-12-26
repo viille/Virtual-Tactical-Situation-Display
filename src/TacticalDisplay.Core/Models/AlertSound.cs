@@ -16,5 +16,7 @@ public enum AlertSound
     Contact,
     Disconnect,
     RefuelingComplete,
-    Breakaway
+    Breakaway,
+    BingoSoon,
+    Bingo
 }

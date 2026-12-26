@@ -54,6 +54,10 @@ public sealed class TacticalDisplaySettings
     public bool ShowAtcSectors { get; set; }
     public bool AreaAlerts { get; set; } = true;
     public bool RefuelingSounds { get; set; } = true;
+    /// <summary>Fuel to have left on arrival. Null means a tenth of the tanks.</summary>
+    public double? BingoReserveKg { get; set; }
+    /// <summary>The tanks of the aircraft that the reserve was set for.</summary>
+    public double? BingoReserveCapacityKg { get; set; }
     public AlertSoundMode AlertSounds { get; set; } = AlertSoundMode.ToneAndVoice;
     public double AlertVolume { get; set; } = 0.8;
     /// <summary>Empty for the default device of Windows.</summary>

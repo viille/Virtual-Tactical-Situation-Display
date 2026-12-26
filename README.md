@@ -18,6 +18,7 @@ You need Windows and the [Microsoft Edge WebView2 Runtime](https://developer.mic
 2. The first-start guide opens by itself. Choose your simulator, or `No simulator now` to see made-up traffic.
 3. Sign in with VATSIM if you want TacticalLink and shared maps. You can skip this.
 4. The connection test shows what works and what to do next. VTSD connects by itself when the simulator is ready.
+5. Choose whether VTSD may also share technical information. It is never about your flight.
 
 You can open the guide again in the settings under `Simulator`, or choose the simulator there yourself and click `CONNECT`.
 
@@ -54,7 +55,7 @@ Press `?` in VTSD at any time to open the built-in guide.
 
 ## Main Controls
 
-The buttons are around the scope. The tablet has the same ones in the same places, without `TAC`, `WEB`, settings, and pin, which belong to the computer.
+The buttons are around the scope. The tablet has the same ones in the same places, without `TAC`, `WEB`, `FUEL`, settings, and pin, which belong to the computer.
 
 **Left: range and traffic**
 - `RNG` + and −: see farther or closer
@@ -69,6 +70,9 @@ The buttons are around the scope. The tablet has the same ones in the same place
 - `LARA`: reserved military airspace from V-LARA. Active reservations are filled in yellow, and upcoming ones have a dashed yellow outline. The ADIZ is always shown in red, also when `LARA` is off. You can choose other colors than yellow, and than blue for ATC, in the settings under `Colors`: six ready ones, or any color except red with the rainbow button
 - `ATC`: open VATSIM ATC and its frequencies
 - `BE`: bullseye
+- `FUEL`: bingo fuel for an airport or a tanker
+
+**Bingo fuel:** press `FUEL` and choose an airport or an available tanker. The scope and the tablet then show the fuel at which you must leave, and how long you can stay. VTSD calls five minutes before that and at bingo fuel, and warns when the destination is out of reach. Bingo fuel is the way in a straight line, at the fuel use measured on this flight, plus your reserve. It does not know the wind on the way, a detour, or an approach, so keep a reserve for them. VTSD needs about 10 NM of flight to measure the fuel use. It works in MSFS and X-Plane 12.
 
 A warning appears at the bottom before you reach the ADIZ and inside it. If you have a clearance, press `CLEARANCE` in the warning. `ADIZ CLEARED` then stays on the display; press it to turn the warnings on again. The Russian border always warns.
 
@@ -222,7 +226,7 @@ In planned order:
 - [x] tanker track on the map, shared with the receivers, with altitude, speed, and time to the next turn
 - [x] sounds for a new request, contact, disconnect, breakaway, and completed transfer
 - [ ] separate contact areas for boom and drogue refueling, by aircraft type
-- [ ] bingo fuel: when to leave for the selected airport or tanker
+- [x] bingo fuel: when to leave for the selected airport or tanker
 - [x] settings in their own window, so that the scope keeps its size
 - [x] your own colors for active reservations, upcoming reservations, and open ATC, with a button that brings the defaults back; red stays the same for everyone
 - [ ] practice mode with a simulated tanker or receiver, for training either role without another pilot
