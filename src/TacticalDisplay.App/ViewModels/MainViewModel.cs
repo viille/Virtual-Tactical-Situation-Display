@@ -2473,6 +2473,8 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (_feed is IAarBridgeRuntimeStatusSource oldBridgeStatus) oldBridgeStatus.BridgeRuntimeStateChanged -= OnAarBridgeRuntimeStateChanged;
         await _feed.StopAsync();
         await _feed.DisposeAsync();
+        // The new source reports only when it connects, so the state of the old one would stay.
+        SimConnected = false;
 
         if (DataSourceModes.IsMsfs(source) && !DataSourceModes.IsMsfs(Settings.DataSourceMode)) TargetMarks.ForgetMsfsTargets(_manualTargetMetadata);
         Settings.DataSourceMode = source;

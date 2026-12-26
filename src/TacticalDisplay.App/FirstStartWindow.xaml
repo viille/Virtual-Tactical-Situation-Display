@@ -72,8 +72,8 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <StackPanel>
-                                <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" />
-                                <TextBlock Text="{Binding Text}" Foreground="#A9C5BE" Margin="0,2,0,0" />
+                                <TextBlock Text="{Binding Name}" Foreground="#D9F2EC" FontSize="16" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding Text}" Foreground="#A9C5BE" TextWrapping="Wrap" Margin="0,2,0,0" />
                             </StackPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
@@ -106,8 +106,8 @@
                                 <DockPanel>
                                     <TextBlock x:Name="Mark" DockPanel.Dock="Left" Text="✓" Foreground="#9AFAD7" FontSize="18" FontWeight="Bold" Width="30" VerticalAlignment="Center" />
                                     <StackPanel>
-                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
-                                        <TextBlock Text="{Binding Text}" Foreground="#A9C5BE" Margin="0,1,0,0" />
+                                        <TextBlock Text="{Binding Title}" Foreground="#D9F2EC" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Text}" Foreground="#A9C5BE" TextWrapping="Wrap" Margin="0,1,0,0" />
                                     </StackPanel>
                                 </DockPanel>
                             </Border>

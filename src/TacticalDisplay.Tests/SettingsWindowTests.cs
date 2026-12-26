@@ -67,12 +67,16 @@ public sealed class SettingsWindowTests
         var pages = Detach(guide);
         LayOut(pages);
         Assert.False(steps.CanGoOn);
-        steps.Simulator = steps.Simulators[^1];
+        steps.Simulator = steps.Simulators.Single(simulator => simulator.Mode == "XPlane 12");
         for (var step = 1; step <= 3; step++)
         {
             LayOut(pages);
-            Assert.Equal(step < 3, Dispatcher.CurrentDispatcher.Invoke(steps.GoOnAsync).GetAwaiter().GetResult());
+            var next = Dispatcher.CurrentDispatcher.Invoke(steps.GoOnAsync);
+            Wait(next);
+            Assert.Equal(step < 3, next.Result);
         }
+
+        Assert.Equal(GuideCheckState.Waiting, steps.Checks[0].State);
 
         steps.Dispose();
         LayOut(Detach(new TargetNameDialog([], "HAWK11", null, ManualAffiliation.Package)));
@@ -81,17 +85,18 @@ public sealed class SettingsWindowTests
     }
 
     /// <summary>The demo traffic waits for this thread, so it must keep running until everything has stopped.</summary>
-    private static void Stop(MainViewModel viewModel)
+    private static void Stop(MainViewModel viewModel) => Wait(Dispatcher.CurrentDispatcher.Invoke(() => viewModel.DisposeAsync().AsTask()));
+
+    private static void Wait(Task task)
     {
-        var stopped = Dispatcher.CurrentDispatcher.Invoke(() => viewModel.DisposeAsync().AsTask());
         var time = Stopwatch.StartNew();
-        while (!stopped.IsCompleted && time.Elapsed < TimeSpan.FromSeconds(20))
+        while (!task.IsCompleted && time.Elapsed < TimeSpan.FromSeconds(20))
         {
             Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
             Thread.Sleep(10);
         }
 
-        Assert.True(stopped.IsCompletedSuccessfully, $"The view model did not stop: {stopped.Status} {stopped.Exception}");
+        Assert.True(task.IsCompletedSuccessfully, $"The view model did not finish: {task.Status} {task.Exception}");
     }
 
     private static Border Detach(Window window)
