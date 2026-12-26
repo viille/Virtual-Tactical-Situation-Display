@@ -49,6 +49,33 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- Tag tells whether the color is selected. -->
+        <Style x:Key="SwatchStyle" TargetType="Button">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame" Padding="3" BorderThickness="2" BorderBrush="Transparent" Background="#071015">
+                            <Border Width="20" Height="20" Background="{TemplateBinding Background}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#607D8B" /></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#607D8B" /></Trigger>
+                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#FFFFFF" /></DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- The hues of the slider, from MapColors.MinHue to MaxHue. -->
+        <LinearGradientBrush x:Key="HueBrush" StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Offset="0" Color="#FF8000" />
+            <GradientStop Offset="0.103" Color="#FFFF00" />
+            <GradientStop Offset="0.31" Color="#00FF00" />
+            <GradientStop Offset="0.517" Color="#00FFFF" />
+            <GradientStop Offset="0.724" Color="#0000FF" />
+            <GradientStop Offset="0.931" Color="#FF00FF" />
+            <GradientStop Offset="1" Color="#FF00AA" />
+        </LinearGradientBrush>
         <Style TargetType="TextBox">
             <Setter Property="Foreground" Value="#D9F2EC" />
             <Setter Property="Background" Value="#071015" />
@@ -205,32 +232,48 @@
                                     <ItemsControl ItemsSource="{Binding MapColorChoices}" Focusable="False">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <DockPanel Margin="0,0,0,6">
-                                                    <TextBlock Text="{Binding Title}" Width="150" Foreground="#D9F2EC" VerticalAlignment="Center" />
-                                                    <ItemsControl ItemsSource="{Binding Options}" Focusable="False">
-                                                        <ItemsControl.ItemsPanel>
-                                                            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
-                                                        </ItemsControl.ItemsPanel>
-                                                        <ItemsControl.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <Button Command="{Binding Select}" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}" Cursor="Hand" Margin="0,0,4,0">
-                                                                    <Button.Template>
-                                                                        <ControlTemplate TargetType="Button">
-                                                                            <Border x:Name="Frame" Padding="3" BorderThickness="2" BorderBrush="Transparent" Background="#071015">
-                                                                                <Rectangle Width="20" Height="20" Fill="{Binding Brush}" />
-                                                                            </Border>
-                                                                            <ControlTemplate.Triggers>
-                                                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#607D8B" /></Trigger>
-                                                                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#607D8B" /></Trigger>
-                                                                                <DataTrigger Binding="{Binding IsSelected}" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#FFFFFF" /></DataTrigger>
-                                                                            </ControlTemplate.Triggers>
-                                                                        </ControlTemplate>
-                                                                    </Button.Template>
-                                                                </Button>
-                                                            </DataTemplate>
-                                                        </ItemsControl.ItemTemplate>
-                                                    </ItemsControl>
-                                                </DockPanel>
+                                                <StackPanel Margin="0,0,0,6">
+                                                    <DockPanel HorizontalAlignment="Left">
+                                                        <TextBlock Text="{Binding Title}" Width="150" Foreground="#D9F2EC" VerticalAlignment="Center" />
+                                                        <Button DockPanel.Dock="Right" Command="{Binding SelectCustom}" Tag="{Binding IsCustom}" Background="{StaticResource HueBrush}" Style="{StaticResource SwatchStyle}"
+                                                                ToolTip="Your own color" AutomationProperties.Name="{Binding Title, StringFormat={}{0}: your own color}" Cursor="Hand" VerticalAlignment="Center" />
+                                                        <ItemsControl ItemsSource="{Binding Options}" Focusable="False">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <Button Tag="{Binding IsSelected}" Background="{Binding Brush}" Style="{StaticResource SwatchStyle}" Command="{Binding Select}" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}" Cursor="Hand" Margin="0,0,4,0" />
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </DockPanel>
+                                                    <StackPanel Margin="150,2,0,4" MaxWidth="360" HorizontalAlignment="Stretch"
+                                                                Visibility="{Binding IsCustom, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                        <DockPanel Margin="0,3,0,0">
+                                                            <TextBlock Text="Color" Width="90" Foreground="#7CB9A9" VerticalAlignment="Center" />
+                                                            <Grid>
+                                                                <Rectangle Height="6" Margin="5,0,5,0" VerticalAlignment="Center" Fill="{StaticResource HueBrush}" Opacity="0.9" />
+                                                                <Slider Background="Transparent" Minimum="30" Maximum="320" LargeChange="5" SmallChange="5" IsMoveToPointEnabled="True" AutomationProperties.Name="Color"
+                                                                        Value="{Binding Hue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                            </Grid>
+                                                        </DockPanel>
+                                                        <DockPanel Margin="0,3,0,0">
+                                                            <TextBlock Text="Strength" Width="90" Foreground="#7CB9A9" VerticalAlignment="Center" />
+                                                            <Grid>
+                                                                <Slider Minimum="0" Maximum="1" LargeChange="0.05" SmallChange="0.05" IsMoveToPointEnabled="True" AutomationProperties.Name="Strength"
+                                                                        Value="{Binding Strength, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                            </Grid>
+                                                        </DockPanel>
+                                                        <DockPanel Margin="0,3,0,0">
+                                                            <TextBlock Text="Brightness" Width="90" Foreground="#7CB9A9" VerticalAlignment="Center" />
+                                                            <Grid>
+                                                                <Slider Minimum="0.5" Maximum="1" LargeChange="0.05" SmallChange="0.05" IsMoveToPointEnabled="True" AutomationProperties.Name="Brightness"
+                                                                        Value="{Binding Brightness, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                            </Grid>
+                                                        </DockPanel>
+                                                    </StackPanel>
+                                                </StackPanel>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
@@ -250,7 +293,7 @@
                                         <Run Text="support" Foreground="#F0C864" FontWeight="Bold" />
                                         <Run Text="enemy" Foreground="#FF5F5F" FontWeight="Bold" />
                                     </TextBlock>
-                                    <TextBlock Text="The tablet uses the same colors. The ADIZ is always red." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                    <TextBlock Text="The rainbow button gives you any color except red: only the ADIZ and danger are red. The tablet uses the same colors." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,2,0,0" />
                                     <Button Content="DEFAULT COLORS" Command="{Binding ResetMapColorsCommand}" HorizontalAlignment="Left" Margin="0,6,0,0" />
                                 </StackPanel>
                             </GroupBox>

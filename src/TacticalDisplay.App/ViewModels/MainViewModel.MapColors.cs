@@ -6,18 +6,16 @@ using TacticalDisplay.Core.Services;
 
 namespace TacticalDisplay.App.ViewModels;
 
-public sealed record MapColorOption(string Name, Brush Brush, bool IsSelected, ICommand Select);
-public sealed record MapColorChoice(string Title, IReadOnlyList<MapColorOption> Options);
-
 public sealed partial class MainViewModel
 {
     private ICommand? _resetMapColorsCommand;
+    private IReadOnlyList<MapColorChoice>? _mapColorChoices;
 
-    public IReadOnlyList<MapColorChoice> MapColorChoices =>
+    public IReadOnlyList<MapColorChoice> MapColorChoices => _mapColorChoices ??=
     [
-        CreateColorChoice("Active reservations", MapColors.Active(Settings), name => Settings.ActiveAirspaceColor = name),
-        CreateColorChoice("Upcoming reservations", MapColors.Upcoming(Settings), name => Settings.UpcomingAirspaceColor = name),
-        CreateColorChoice("Open ATC", MapColors.Atc(Settings), name => Settings.AtcColor = name)
+        CreateColorChoice("Active reservations", () => MapColors.Active(Settings), name => Settings.ActiveAirspaceColor = name),
+        CreateColorChoice("Upcoming reservations", () => MapColors.Upcoming(Settings), name => Settings.UpcomingAirspaceColor = name),
+        CreateColorChoice("Open ATC", () => MapColors.Atc(Settings), name => Settings.AtcColor = name)
     ];
 
     public TacticalPicture ColorPreviewPicture => MapColorPreview.CreatePicture(DateTimeOffset.UtcNow);
@@ -25,35 +23,28 @@ public sealed partial class MainViewModel
     public IReadOnlyList<AtcSector> ColorPreviewAtcSectors => MapColorPreview.AtcSectors;
     public TacticalDisplaySettings ColorPreviewSettings => MapColorPreview.CreateSettings(Settings);
 
-    public Brush AtcBrush => CreateColorBrush(MapColors.Atc(Settings));
+    public Brush AtcBrush => MapColorChoice.CreateBrush(MapColors.Atc(Settings));
 
     public ICommand ResetMapColorsCommand => _resetMapColorsCommand ??= new RelayCommand(() =>
     {
         Settings.ActiveAirspaceColor = Settings.UpcomingAirspaceColor = MapColors.DefaultReservation;
         Settings.AtcColor = MapColors.DefaultAtc;
-        OnMapColorsChanged();
+        OnMapColorsChanged(isFinal: true);
+        foreach (var choice in MapColorChoices) choice.Refresh();
     });
 
-    private MapColorChoice CreateColorChoice(string title, MapColor selected, Action<string> set) =>
-        new(title, MapColors.All.Select(color => new MapColorOption(color.Name, CreateColorBrush(color), color == selected, new RelayCommand(() =>
-        {
-            set(color.Name);
-            OnMapColorsChanged();
-        }))).ToArray());
-
-    private void OnMapColorsChanged()
+    private MapColorChoice CreateColorChoice(string title, Func<MapColor> get, Action<string> set) => new(title, get, (name, isFinal) =>
     {
-        SaveSettings();
-        Raise(nameof(MapColorChoices));
+        set(name);
+        OnMapColorsChanged(isFinal);
+    });
+
+    private void OnMapColorsChanged(bool isFinal)
+    {
+        // The settings window saves the last step of a slider when it closes.
+        if (isFinal) SaveSettings();
         Raise(nameof(AtcBrush));
         Raise(nameof(ColorPreviewSettings));
         Raise(nameof(Settings));
-    }
-
-    private static Brush CreateColorBrush(MapColor color)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(color.Red, color.Green, color.Blue));
-        brush.Freeze();
-        return brush;
     }
 }

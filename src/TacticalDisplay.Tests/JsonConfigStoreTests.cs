@@ -78,6 +78,36 @@ public sealed class JsonConfigStoreTests
         Assert.Equal((active, "Yellow", atc), (MapColors.Active(settings).Name, MapColors.Upcoming(settings).Name, MapColors.Atc(settings).Name));
     }
 
+    [Theory]
+    [InlineData("#ff8040", "Yellow")]
+    [InlineData("#FF0000", "Yellow")]
+    [InlineData("#101820", "Yellow")]
+    [InlineData("#12", "Yellow")]
+    [InlineData("#GG8000", "Yellow")]
+    [InlineData("#c0ff20", "#C0FF20")]
+    [InlineData("#FFF0F0", "#FFF0F0")]
+    public void MapColors_ReadsOwnColorsButNoneThatLooksLikeDangerOrIsTooDark(string setting, string expected) =>
+        Assert.Equal(expected, MapColors.Active(new TacticalDisplaySettings { ActiveAirspaceColor = setting }).Name);
+
+    /// <summary>Whatever the sliders give must still be there after a restart.</summary>
+    [Fact]
+    public void MapColors_EverySliderPositionIsKept()
+    {
+        for (var hue = 0; hue <= 360; hue += 2)
+            for (var strength = 0; strength <= 20; strength++)
+                for (var brightness = 10; brightness <= 20; brightness++)
+                {
+                    var color = MapColors.CreateCustom(hue, strength / 20.0, brightness / 20.0);
+                    Assert.Equal(color, MapColors.Atc(new TacticalDisplaySettings { AtcColor = color.Name }));
+                }
+
+        Assert.Equal("#00FF00", MapColors.CreateCustom(120, 1, 1).Name);
+        Assert.Equal((210, 0.5, 1.0), Round(MapColors.Describe(MapColors.CreateCustom(210, 0.5, 1))));
+
+        static (double, double, double) Round((double Hue, double Strength, double Brightness) color) =>
+            (Math.Round(color.Hue), Math.Round(color.Strength, 1), Math.Round(color.Brightness, 1));
+    }
+
     /// <summary>Red means the ADIZ and danger, so none of the choices may look like it.</summary>
     [Fact]
     public void NoMapColorLooksRed() => Assert.All(MapColors.All, color => Assert.True(color.Green >= 150));

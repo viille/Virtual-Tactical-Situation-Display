@@ -35,7 +35,7 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - In a refueling with two aircraft, the tanker hears a new request, contact, disconnect, and refueling complete, each once. The receiver hears only a breakaway, and the tanker hears that too.
 - An active TSA or TRA calls before it is entered, before it is left at the side and at the altitude limit, and 15 and 5 minutes before its reservation ends. With the altimeter at 1013 hPa and weather far from the standard, the altitude call matches the altimeter in MSFS and X-Plane 12. Turning inside it does not cause calls all the time, and neither does crossing between areas booked side by side.
 - The gear opens the settings in their own window and brings them to the front when pressed again; `Ctrl+H` also closes them. The window stays above VTSD, above the simulator only with the pin on, comes back in the same place, and is visible after its screen has been removed. Hotkeys, Cloud, and the debug report open over it, and all changes are still there after a restart.
-- New map colors show at once in the preview, on the scope, in the ATC list, and on the tablet, stay after a restart, and `DEFAULT COLORS` brings yellow and blue back. The ADIZ stays red.
+- New map colors, also from the sliders of the rainbow button while they move, show at once in the preview, on the scope, in the ATC list, and on the tablet, stay after a restart, and `DEFAULT COLORS` brings yellow and blue back. The ADIZ stays red.
 - Reserved airspace shows its altitude block. Active reservations are filled yellow; upcoming ones have a dashed yellow outline and the start time.
 - The buttons are in the same places on the desktop and the tablet, and all fit when the window is at its smallest.
 
