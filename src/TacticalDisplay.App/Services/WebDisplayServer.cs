@@ -606,6 +606,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
             CanClearAdiz = _viewModel.CanClearAdiz,
             IsAlertUrgent = _viewModel.IsAlertUrgent,
             BingoText = _viewModel.Bingo.Readout,
+            HiddenButtons = _viewModel.Buttons.Hidden,
             BingoLevel = _viewModel.Bingo.IsWarning ? "warning" : _viewModel.Bingo.IsCaution ? "caution" : "",
             ShowAtcSectors = settings.ShowAtcSectors,
             ActiveColor = MapColors.Active(settings).Rgb,
@@ -969,6 +970,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         public bool CanClearAdiz { get; init; }
         public bool IsAlertUrgent { get; init; }
         public string BingoText { get; init; } = "";
+        public IReadOnlyList<string> HiddenButtons { get; init; } = [];
         public string BingoLevel { get; init; } = "";
         public bool ShowAtcSectors { get; init; }
         public string ActiveColor { get; init; } = "";
@@ -1315,6 +1317,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     .aar-panel details summary { padding: 10px 0; color: #83f2d0; cursor: pointer; }
     .aar-lost { padding: 6px; background: #a01414; color: #fff; font-weight: 700; text-align: center; }
     #aarBreakBtn { border-color: #ff8a8a; background: #c42b2b; color: #fff; }
+    [data-button][hidden], [data-button][hidden] + .side-tick { display: none; }
     #aarBreakBtn[hidden], #aarBtn[hidden], #aarBtn[hidden] + .side-tick, #aarBreakBtn[hidden] + .side-tick { display: none; }
     .atc-unicom, .atc-row span:last-child { color: #d9f2ec; font-weight: 600; }
     .atc-note { color: #8ea5ad; }
@@ -1552,15 +1555,15 @@ public sealed class WebDisplayServer : IAsyncDisposable
   <div class="mfd-frame">
     <div class="top-controls">
       <button type="button" data-command="orientation" id="orientationBtn">N/HDG</button>
-      <div class="tick"></div>
-      <span class="half-label">MAP</span>
-      <div class="half-keys">
+      <div class="tick" data-button="MAPLIGHT"></div>
+      <span class="half-label" data-button="MAPLIGHT">MAP</span>
+      <div class="half-keys" data-button="MAPLIGHT">
         <button type="button" data-command="map-opacity-up">+</button>
         <button type="button" data-command="map-opacity-down">&#x2212;</button>
       </div>
-      <div class="tick"></div>
-      <span class="half-label">LBL</span>
-      <div class="half-keys">
+      <div class="tick" data-button="LBLLIGHT"></div>
+      <span class="half-label" data-button="LBLLIGHT">LBL</span>
+      <div class="half-keys" data-button="LBLLIGHT">
         <button type="button" data-command="map-overlay-opacity-up">+</button>
         <button type="button" data-command="map-overlay-opacity-down">&#x2212;</button>
       </div>
@@ -1576,30 +1579,30 @@ public sealed class WebDisplayServer : IAsyncDisposable
         <button type="button" data-command="range-up">+</button>
       </div>
       <div class="side-tick"></div>
-      <div class="rocker">
+      <div class="rocker" data-button="TGT">
         <span>TGT</span>
         <button type="button" data-command="target-down">&#x2212;</button>
         <button type="button" data-command="target-up">+</button>
       </div>
       <div class="side-tick"></div>
-      <button type="button" data-command="labels" id="labelsBtn">LBL</button>
+      <button type="button" data-command="labels" id="labelsBtn" data-button="LBL">LBL</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="trails" id="trailsBtn">TRAIL</button>
+      <button type="button" data-command="trails" id="trailsBtn" data-button="TRAIL">TRAIL</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="declutter" id="declutterBtn">DCLR</button>
+      <button type="button" data-command="declutter" id="declutterBtn" data-button="DCLR">DCLR</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="intercept" id="interceptBtn">INT</button>
+      <button type="button" data-command="intercept" id="interceptBtn" data-button="INT">INT</button>
       <div class="side-tick"></div>
     </div>
     <div class="right-controls">
       <div class="side-tick"></div>
       <button type="button" data-command="map-switch" id="mapBtn">MAP</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="lara" id="laraBtn">LARA</button>
+      <button type="button" data-command="lara" id="laraBtn" data-button="LARA">LARA</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="atc" id="atcBtn">ATC</button>
+      <button type="button" data-command="atc" id="atcBtn" data-button="ATC">ATC</button>
       <div class="side-tick"></div>
-      <button type="button" data-command="bullseye" id="bullseyeBtn">BE</button>
+      <button type="button" data-command="bullseye" id="bullseyeBtn" data-button="BE">BE</button>
       <div class="side-tick"></div>
       <button type="button" id="aarBtn" hidden>AAR</button>
       <div class="side-tick"></div>
@@ -1750,7 +1753,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     </div>
     <div class="bottom">
       <div class="bottom-controls">
-        <button type="button" data-command="kneepad" id="kneepadBtn">KNEE</button>
+        <button type="button" data-command="kneepad" id="kneepadBtn" data-button="KNEE">KNEE</button>
       </div>
       <div class="status">
         <span id="range" class="muted">RANGE -- NM</span>
@@ -1930,6 +1933,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       fields.adizClearedBtn.hidden = !snapshot.hasAdizClearance;
       fields.adizClearBtn.hidden = !snapshot.canClearAdiz;
       fields.adizWarning.hidden = !snapshot.alertText;
+      for (const item of document.querySelectorAll('[data-button]')) item.hidden = (snapshot.hiddenButtons || []).includes(item.dataset.button);
       const bingo = document.getElementById('bingo');
       bingo.hidden = !snapshot.bingoText;
       bingo.textContent = snapshot.bingoText || '';

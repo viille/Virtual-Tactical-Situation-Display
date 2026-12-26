@@ -81,12 +81,16 @@ public sealed class SettingsWindowTests
         LayOut(pages);
         Assert.False(steps.CanGoOn);
         steps.Simulator = steps.Simulators.Single(simulator => simulator.Mode == "XPlane 12");
-        for (var step = 1; step <= 4; step++)
+        for (var step = 1; step <= 5; step++)
         {
             LayOut(pages);
             var next = Dispatcher.CurrentDispatcher.Invoke(steps.GoOnAsync);
             Wait(next);
-            Assert.Equal(step < 4, next.Result);
+            Assert.Equal(step < 5, next.Result);
+            if (step != 2) continue;
+            Assert.True(steps.IsButtonsStep);
+            steps.ButtonChoice = steps.ButtonChoices[1];
+            Assert.True(viewModel.Buttons.ShowsEssential);
         }
 
         Assert.Equal(GuideCheckState.Waiting, steps.Checks[0].State);

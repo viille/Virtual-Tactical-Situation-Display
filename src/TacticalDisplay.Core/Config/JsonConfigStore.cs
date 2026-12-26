@@ -363,6 +363,7 @@ public sealed class JsonConfigStore
         settings.AirspaceOpacity = System.Math.Clamp(settings.AirspaceOpacity, 0.1, 1.0);
         settings.AlertVolume = System.Math.Clamp(settings.AlertVolume, 0.0, 1.0);
         settings.AlertOutputDevice ??= string.Empty;
+        settings.HiddenButtons ??= [];
         settings.MapOpacity = System.Math.Clamp(settings.MapOpacity, 0.0, 1.0);
         settings.MapLabelBackgroundOpacity = System.Math.Clamp(settings.MapLabelBackgroundOpacity, 0.0, 1.0);
         settings.TargetSymbolScale = System.Math.Clamp(settings.TargetSymbolScale, 0.6, 1.8);

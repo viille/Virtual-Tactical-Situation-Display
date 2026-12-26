@@ -21,6 +21,7 @@
 - Open the settings in their own window (`SettingsWindow`) beside the scope. It keeps its place and size, follows the pin, and saves changes without a button.
 - Bingo fuel (`BingoMonitor`, `FuelUseMeter`) for an airport from the VAT-Spy data or an available tanker: the fuel and time to leave on the scope and tablet, with calls five minutes before, at bingo, and when the destination is out of reach. The use is measured for each mile over the ground, without fuel that is transferred. MSFS fuel comes from SimConnect, so the AAR Bridge is not needed.
 - Add a `Functions` tab to the settings: ADIZ and border warnings, TSA and TRA calls, bingo fuel, air refueling, refueling calls, tanker guidance, and tanker tracks can each be turned off.
+- Choose the buttons beside the radar (`ScopeButtons`) in the `Functions` tab and the first-start guide: all, only the essential ones, or each separately. The tablet follows. Hotkeys still work, and a hidden `DCLR`, `INT`, `KNEE`, or `TAC` comes back while it is on.
 - Ask about extended telemetry in the first-start guide instead of a separate box.
 - Show a first-start guide (`FirstStartWindow`) on a new installation: simulator, VATSIM sign-in, and connection test. It opens again from the settings under Simulator. The test asks the TacticalLink server for `/healthz` and does not connect, so it does not share the position.
 - Do not show a new simulator as connected because the previous source was. With XPUIPC this never corrected itself.

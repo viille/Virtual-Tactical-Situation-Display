@@ -281,17 +281,21 @@
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center">
                         <Button Content="N/HDG" ToolTip="Turn the display: north up or your heading up" Command="{Binding ToggleOrientationCommand}" Style="{StaticResource MfdButtonStyle}" />
-                        <Border Style="{StaticResource MfdTickStyle}" />
-                        <TextBlock Text="MAP" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
-                        <StackPanel VerticalAlignment="Center" Margin="4,0">
-                            <Button Content="+" ToolTip="Map: brighter" Command="{Binding IncreaseMapOpacityCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
-                            <Button Content="&#x2212;" ToolTip="Map: dimmer" Command="{Binding DecreaseMapOpacityCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
+                        <StackPanel Orientation="Horizontal" Visibility="{Binding Buttons[MAPLIGHT], Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Border Style="{StaticResource MfdTickStyle}" />
+                            <TextBlock Text="MAP" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
+                            <StackPanel VerticalAlignment="Center" Margin="4,0">
+                                <Button Content="+" ToolTip="Map: brighter" Command="{Binding IncreaseMapOpacityCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
+                                <Button Content="&#x2212;" ToolTip="Map: dimmer" Command="{Binding DecreaseMapOpacityCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
+                            </StackPanel>
                         </StackPanel>
-                        <Border Style="{StaticResource MfdTickStyle}" />
-                        <TextBlock Text="LBL" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
-                        <StackPanel VerticalAlignment="Center" Margin="4,0">
-                            <Button Content="+" ToolTip="Label background: stronger" Command="{Binding IncreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
-                            <Button Content="&#x2212;" ToolTip="Label background: fainter" Command="{Binding DecreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
+                        <StackPanel Orientation="Horizontal" Visibility="{Binding Buttons[LBLLIGHT], Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Border Style="{StaticResource MfdTickStyle}" />
+                            <TextBlock Text="LBL" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#8EA5AD" />
+                            <StackPanel VerticalAlignment="Center" Margin="4,0">
+                                <Button Content="+" ToolTip="Label background: stronger" Command="{Binding IncreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
+                                <Button Content="&#x2212;" ToolTip="Label background: fainter" Command="{Binding DecreaseMapOverlayOpacityCommand}" Style="{StaticResource MfdHalfButtonStyle}" />
+                            </StackPanel>
                         </StackPanel>
                     </StackPanel>
                     <StackPanel Grid.Row="0"
@@ -356,11 +360,11 @@
                                 Orientation="Horizontal"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Top">
-                        <ToggleButton Content="KNEE" ToolTip="Kneepad: briefing text, images, and web pages" Command="{Binding ToggleKneepadCommand}" IsChecked="{Binding ShowKneepad, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
-                        <Border Style="{StaticResource MfdTickStyle}" />
-                        <ToggleButton Content="TAC" ToolTip="TacticalLink and refueling: share your position with other VTSD pilots" Command="{Binding ToggleTacticalLinkMenuCommand}" IsChecked="{Binding ShowTacticalLinkMenu, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
-                        <Border Style="{StaticResource MfdTickStyle}" />
-                        <ToggleButton Content="WEB" ToolTip="Tablet display: start or stop. The address is at the bottom of the window" IsChecked="{Binding WebServerEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource MfdToggleButtonStyle}" />
+                        <ToggleButton Content="KNEE" Visibility="{Binding Buttons[KNEE], Converter={StaticResource BooleanToVisibilityConverter}}" ToolTip="Kneepad: briefing text, images, and web pages" Command="{Binding ToggleKneepadCommand}" IsChecked="{Binding ShowKneepad, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
+                        <Border Style="{StaticResource MfdTickStyle}" Visibility="{Binding Buttons[KNEE-], Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <ToggleButton Content="TAC" Visibility="{Binding Buttons[TAC], Converter={StaticResource BooleanToVisibilityConverter}}" ToolTip="TacticalLink and refueling: share your position with other VTSD pilots" Command="{Binding ToggleTacticalLinkMenuCommand}" IsChecked="{Binding ShowTacticalLinkMenu, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
+                        <Border Style="{StaticResource MfdTickStyle}" Visibility="{Binding Buttons[TAC-], Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <ToggleButton Content="WEB" Visibility="{Binding Buttons[WEB], Converter={StaticResource BooleanToVisibilityConverter}}" ToolTip="Tablet display: start or stop. The address is at the bottom of the window" IsChecked="{Binding WebServerEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource MfdToggleButtonStyle}" />
                     </StackPanel>
                     <!-- Range and traffic. -->
                     <StackPanel Grid.Row="1" Grid.Column="0" VerticalAlignment="Center">
@@ -376,41 +380,51 @@
                             </Grid>
                         </Border>
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <Border Style="{StaticResource MfdRockerStyle}">
-                            <Grid>
-                                <StackPanel Orientation="Horizontal">
-                                    <Button Content="&#x2212;" ToolTip="Target symbols: smaller" Command="{Binding DecreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdRockerEndStyle}" />
-                                    <Button Content="+" ToolTip="Target symbols: larger" Command="{Binding IncreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdRockerEndStyle}" />
-                                </StackPanel>
-                                <TextBlock Text="TGT" Style="{StaticResource MfdRockerNameStyle}" />
-                                <Border Width="1" Height="16" Margin="0,0,0,4" HorizontalAlignment="Center" VerticalAlignment="Bottom" Background="#617480" IsHitTestVisible="False" />
-                            </Grid>
-                        </Border>
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <Button Content="LBL" ToolTip="Labels: change how much is shown next to each target" Command="{Binding ToggleLabelsCommand}" Style="{StaticResource MfdSideButtonStyle}" />
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="TRAIL" ToolTip="Trails: show where the traffic has been" Command="{Binding ToggleTrailsCommand}" IsChecked="{Binding Settings.TrailsEnabled, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="DCLR" ToolTip="Declutter: show only the nearest traffic" Command="{Binding ToggleDeclutterCommand}" IsChecked="{Binding Settings.Declutter, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton ToolTip="Intercept: press this, then click a target to get a heading to it" Command="{Binding ToggleInterceptCommand}" IsChecked="{Binding InterceptModeActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}">
-                            <TextBlock Text="{Binding InterceptToggleText}">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="#D9F2EC" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding InterceptModeActive}" Value="True">
-                                                <Setter Property="Foreground" Value="#E9FFF8" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding InterceptSelectionArmed}" Value="True">
-                                                <Setter Property="Foreground" Value="#FFD25A" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </ToggleButton>
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
+                        <StackPanel Visibility="{Binding Buttons[TGT], Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Border Style="{StaticResource MfdRockerStyle}">
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="&#x2212;" ToolTip="Target symbols: smaller" Command="{Binding DecreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdRockerEndStyle}" />
+                                        <Button Content="+" ToolTip="Target symbols: larger" Command="{Binding IncreaseTargetSymbolScaleCommand}" Style="{StaticResource MfdRockerEndStyle}" />
+                                    </StackPanel>
+                                    <TextBlock Text="TGT" Style="{StaticResource MfdRockerNameStyle}" />
+                                    <Border Width="1" Height="16" Margin="0,0,0,4" HorizontalAlignment="Center" VerticalAlignment="Bottom" Background="#617480" IsHitTestVisible="False" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource MfdSideTickStyle}" />
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding Buttons[LBL], Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Button Content="LBL" ToolTip="Labels: change how much is shown next to each target" Command="{Binding ToggleLabelsCommand}" Style="{StaticResource MfdSideButtonStyle}" />
+                            <Border Style="{StaticResource MfdSideTickStyle}" />
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding Buttons[TRAIL], Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ToggleButton Content="TRAIL" ToolTip="Trails: show where the traffic has been" Command="{Binding ToggleTrailsCommand}" IsChecked="{Binding Settings.TrailsEnabled, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                            <Border Style="{StaticResource MfdSideTickStyle}" />
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding Buttons[DCLR], Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ToggleButton Content="DCLR" ToolTip="Declutter: show only the nearest traffic" Command="{Binding ToggleDeclutterCommand}" IsChecked="{Binding Settings.Declutter, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                            <Border Style="{StaticResource MfdSideTickStyle}" />
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding Buttons[INT], Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ToggleButton ToolTip="Intercept: press this, then click a target to get a heading to it" Command="{Binding ToggleInterceptCommand}" IsChecked="{Binding InterceptModeActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}">
+                                <TextBlock Text="{Binding InterceptToggleText}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="#D9F2EC" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding InterceptModeActive}" Value="True">
+                                                    <Setter Property="Foreground" Value="#E9FFF8" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding InterceptSelectionArmed}" Value="True">
+                                                    <Setter Property="Foreground" Value="#FFD25A" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </ToggleButton>
+                            <Border Style="{StaticResource MfdSideTickStyle}" />
+                        </StackPanel>
                     </StackPanel>
 
                     <!-- What the map shows. -->
@@ -418,12 +432,18 @@
                         <Border Style="{StaticResource MfdSideTickStyle}" />
                         <ToggleButton Content="{Binding MapButtonText}" ToolTip="Map: standard, tactical with controlled airspace, or off" Command="{Binding SwitchMapCommand}" IsChecked="{Binding Settings.ShowMapLayer, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="LARA" ToolTip="Reserved military airspace from V-LARA" Command="{Binding ToggleAirspaceCommand}" IsChecked="{Binding Settings.ShowAirspaceBoundaries, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="ATC" Command="{Binding ToggleAtcSectorsCommand}" IsChecked="{Binding Settings.ShowAtcSectors, Mode=OneWay}" ToolTip="{Binding AtcToolTipText}" Style="{StaticResource MfdSideToggleButtonStyle}" />
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
-                        <ToggleButton Content="BE" ToolTip="Bullseye: set or clear the reference point" Command="{Binding ToggleBullseyeCommand}" IsChecked="{Binding BullseyeButtonActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
-                        <Border Style="{StaticResource MfdSideTickStyle}" />
+                        <StackPanel Visibility="{Binding Buttons[LARA], Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ToggleButton Content="LARA" ToolTip="Reserved military airspace from V-LARA" Command="{Binding ToggleAirspaceCommand}" IsChecked="{Binding Settings.ShowAirspaceBoundaries, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                            <Border Style="{StaticResource MfdSideTickStyle}" />
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding Buttons[ATC], Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ToggleButton Content="ATC" Command="{Binding ToggleAtcSectorsCommand}" IsChecked="{Binding Settings.ShowAtcSectors, Mode=OneWay}" ToolTip="{Binding AtcToolTipText}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                            <Border Style="{StaticResource MfdSideTickStyle}" />
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding Buttons[BE], Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ToggleButton Content="BE" ToolTip="Bullseye: set or clear the reference point" Command="{Binding ToggleBullseyeCommand}" IsChecked="{Binding BullseyeButtonActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                            <Border Style="{StaticResource MfdSideTickStyle}" />
+                        </StackPanel>
                         <StackPanel Visibility="{Binding BingoFuel, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <ToggleButton x:Name="FuelButton" Content="FUEL" ToolTip="Bingo fuel: when to leave for an airport or a tanker" IsChecked="{Binding Bingo.IsOpen, Mode=TwoWay}">
                                 <ToggleButton.Style>

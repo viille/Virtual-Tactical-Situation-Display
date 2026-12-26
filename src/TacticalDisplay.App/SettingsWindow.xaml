@@ -144,6 +144,27 @@
                                     <TextBlock Text="On the map while the panel is open. Your own track always shows." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="44,2,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                 </StackPanel>
                             </GroupBox>
+                            <GroupBox Header="Buttons" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="Which buttons are beside the radar, also on the tablet. A hidden button keeps its hotkey. DCLR, INT, KNEE, and TAC come back while they are on." Foreground="#7CB9A9" TextWrapping="Wrap" />
+                                    <WrapPanel Margin="0,8,0,4">
+                                        <Button Content="ESSENTIAL" Command="{Binding Buttons.ShowEssentialCommand}" ToolTip="Only the buttons that a new pilot needs" Width="110" Margin="0,0,8,0" />
+                                        <Button Content="ALL" Command="{Binding Buttons.ShowAllCommand}" ToolTip="Every button" Width="110" />
+                                    </WrapPanel>
+                                    <ItemsControl ItemsSource="{Binding Buttons.All}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding IsShown, Mode=TwoWay}" Margin="0,5,0,0" AutomationProperties.Name="{Binding Name}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding Name}" Foreground="#D9F2EC" FontFamily="Consolas" FontWeight="SemiBold" Width="70" />
+                                                        <TextBlock Text="{Binding Text}" Foreground="#7CB9A9" />
+                                                    </StackPanel>
+                                                </CheckBox>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </GroupBox>
                             <TextBlock Text="Map layers, open ATC, and reservations are under Display. Sounds, VATSIM callsigns, and the tablet have their own switches under Sound and Online." Foreground="#7CB9A9" TextWrapping="Wrap" />
                         </StackPanel>
                     </ScrollViewer>

@@ -5,7 +5,9 @@ using TacticalDisplay.App.Services;
 
 namespace TacticalDisplay.App.ViewModels;
 
-/// <summary>The first-start guide: simulator, sign-in, connection test, and the question about diagnostics.</summary>
+public sealed record GuideButtonChoice(string Name, string Text, bool OnlyEssential);
+
+/// <summary>The first-start guide: simulator, sign-in, buttons, connection test, and the question about diagnostics.</summary>
 public sealed class FirstStartViewModel : ViewModelBase, IDisposable
 {
     private static readonly Uri LinkHealthUri = new("https://link.vtsd.app/healthz");
@@ -26,7 +28,7 @@ public sealed class FirstStartViewModel : ViewModelBase, IDisposable
     {
         _main = main;
         Cloud = cloud;
-        _steps = main.Settings.DiagnosticTelemetryConsentAsked ? 3 : 4;
+        _steps = main.Settings.DiagnosticTelemetryConsentAsked ? 4 : 5;
         Cloud.PropertyChanged += OnCloudChanged;
         // On a new installation Demo is only the default, not a choice.
         if (!isFirstStart || DataSourceModes.UsesSimulatorConnection(main.Settings.DataSourceMode)) _simulator = Find(main.Settings.DataSourceMode);
@@ -34,6 +36,24 @@ public sealed class FirstStartViewModel : ViewModelBase, IDisposable
     }
 
     public CloudSettingsViewModel Cloud { get; }
+
+    public IReadOnlyList<GuideButtonChoice> ButtonChoices { get; } =
+    [
+        new("All buttons", "Everything is one click away.", false),
+        new("Only the essential buttons", "A simpler display, good for the first flights: range, map, reserved airspace, open ATC, kneepad, and TacticalLink.", true)
+    ];
+
+    /// <summary>Null when the user has made an own choice in the settings. It then stays as it is.</summary>
+    public GuideButtonChoice? ButtonChoice
+    {
+        get => _main.Buttons.ShowsAll ? ButtonChoices[0] : _main.Buttons.ShowsEssential ? ButtonChoices[1] : null;
+        set
+        {
+            if (value is null || value == ButtonChoice) return;
+            _main.Buttons.Choose(value.OnlyEssential);
+            Raise();
+        }
+    }
     public IReadOnlyList<GuideSimulator> Simulators => FirstStartGuide.Simulators;
 
     public GuideSimulator? Simulator
@@ -49,15 +69,17 @@ public sealed class FirstStartViewModel : ViewModelBase, IDisposable
     public string RunningText => _runningMode is null ? string.Empty : $"{Find(_runningMode)?.Name} is running on this computer.";
     public bool IsSimulatorStep => _step == 1;
     public bool IsSignInStep => _step == 2;
-    public bool IsTestStep => _step == 3;
-    public bool IsDiagnosticsStep => _step == 4;
+    public bool IsButtonsStep => _step == 3;
+    public bool IsTestStep => _step == 4;
+    public bool IsDiagnosticsStep => _step == 5;
     public bool ShowNext => !IsDiagnosticsStep;
     public string StepText => $"Step {_step} of {_steps}";
     public string Title => _step switch
     {
         1 => "Which simulator do you use?",
         2 => "Do you fly with others?",
-        3 => "Connection test",
+        3 => "Which buttons do you want to see?",
+        4 => "Connection test",
         _ => "Help to improve VTSD?"
     };
     public bool CanGoBack => _step > 1 && !_isBusy;
@@ -155,8 +177,8 @@ public sealed class FirstStartViewModel : ViewModelBase, IDisposable
     {
         _step = step;
         Problem = string.Empty;
-        foreach (var name in (string[])[nameof(IsSimulatorStep), nameof(IsSignInStep), nameof(IsTestStep), nameof(IsDiagnosticsStep), nameof(ShowNext), nameof(StepText), nameof(Title), nameof(CanGoBack), nameof(NextText)]) Raise(name);
-        if (step == 3 && Cloud.IsSignedIn) _ = AskLinkServerAsync();
+        foreach (var name in (string[])[nameof(IsSimulatorStep), nameof(IsSignInStep), nameof(IsButtonsStep), nameof(IsTestStep), nameof(IsDiagnosticsStep), nameof(ShowNext), nameof(StepText), nameof(Title), nameof(CanGoBack), nameof(NextText)]) Raise(name);
+        if (step == 4 && Cloud.IsSignedIn) _ = AskLinkServerAsync();
         Refresh();
     }
 

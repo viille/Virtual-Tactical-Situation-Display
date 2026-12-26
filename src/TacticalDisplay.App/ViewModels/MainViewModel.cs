@@ -173,6 +173,18 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             () => _tacticalLink.LocalCapabilities.Contains("aar.receiver"), () => IsTacticalLinkConnected,
             UpdateAarSampling, _runCts.Token);
         _aarViewModel.PropertyChanged += OnAarViewModelPropertyChanged;
+        Buttons = new ScopeButtons(Settings, id => id switch
+        {
+            "DCLR" => Settings.Declutter,
+            "INT" => InterceptModeActive,
+            "KNEE" => ShowKneepad,
+            "TAC" => ShowTacticalLinkMenu,
+            _ => false
+        }, SaveSettings);
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(Settings) or nameof(InterceptModeActive) or nameof(ShowKneepad) or nameof(ShowTacticalLinkMenu)) Buttons.Refresh();
+        };
         Bingo = new BingoViewModel(Settings, () => _repository.Ownship, () => (_feed as IOwnFuelSource)?.ReadOwnFuel(), _aarViewModel,
             _atcService.GetCatalogAsync, SaveSettings, _runCts.Token);
         _aarClient.EventReceived += OnAarEventReceived;
@@ -320,6 +332,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public string DemoBannerText => ConnectionGuidance.DemoBanner;
 
     public BingoViewModel Bingo { get; }
+    public ScopeButtons Buttons { get; }
 
     /// <summary>Not saved: the pilot has to ask for a clearance on every flight.</summary>
     public bool HasAdizClearance

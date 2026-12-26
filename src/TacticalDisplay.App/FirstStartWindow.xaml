@@ -104,6 +104,40 @@
                 <TextBlock Text="{Binding Problem}" Foreground="#F0C060" Margin="0,10,0,0" />
             </StackPanel>
 
+            <StackPanel Visibility="{Binding IsButtonsStep, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <ListBox ItemsSource="{Binding ButtonChoices}" SelectedItem="{Binding ButtonChoice, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Padding="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Buttons">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="Frame" Background="#192F38" BorderBrush="#355A56" BorderThickness="2" Padding="14,10" Margin="0,0,0,8"><ContentPresenter /></Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="#284651" /></Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Frame" Property="BorderBrush" Value="#9AFAD7" />
+                                                <Setter TargetName="Frame" Property="Background" Value="#1F4A42" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel>
+                                <TextBlock Text="{Binding Name}" Foreground="#D9F2EC" FontSize="16" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding Text}" Foreground="#A9C5BE" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Text="You can show or hide each button later, in the settings under Functions." Foreground="#A9C5BE" />
+            </StackPanel>
+
             <StackPanel Visibility="{Binding IsTestStep, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <ItemsControl ItemsSource="{Binding Checks}" Focusable="False">
                     <ItemsControl.ItemTemplate>

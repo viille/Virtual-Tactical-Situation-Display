@@ -17,8 +17,9 @@ You need Windows and the [Microsoft Edge WebView2 Runtime](https://developer.mic
 1. Download `TacticalDisplay.App.exe` from the [latest release](https://github.com/viille/Virtual-Tactical-Situation-Display/releases/latest) and start it.
 2. The first-start guide opens by itself. Choose your simulator, or `No simulator now` to see made-up traffic.
 3. Sign in with VATSIM if you want TacticalLink and shared maps. You can skip this.
-4. The connection test shows what works and what to do next. VTSD connects by itself when the simulator is ready.
-5. Choose whether VTSD may also share technical information. It is never about your flight.
+4. Choose all buttons, or only the essential ones for a simpler display.
+5. The connection test shows what works and what to do next. VTSD connects by itself when the simulator is ready.
+6. Choose whether VTSD may also share technical information. It is never about your flight.
 
 You can open the guide again in the settings under `Simulator`, or choose the simulator there yourself and click `CONNECT`.
 
@@ -79,6 +80,8 @@ A warning appears at the bottom before you reach the ADIZ and inside it. If you 
 The warnings also sound on the computer, not on the tablet. Click or tap the warning text to acknowledge it: the sound stops until the situation gets worse. You can also set an `Acknowledge alert (ACK)` hotkey. Active TSA and TRA areas give a single call before you fly into one, before you leave it, and before its reservation ends. VTSD does not know which area is yours: active areas side by side count as one, so there is no call when you cross into an area that someone else has reserved beside yours. The volume and the output device are in the settings under `Sound`.
 
 **Choose your functions:** the settings have a `Functions` tab, where you can turn off the ADIZ and border warnings, the TSA and TRA calls, bingo fuel, and air refueling with its voice calls, TACAN, and tanker tracks. Everything is on at first.
+
+The same tab has a list of the buttons beside the radar. Hide the ones you do not use, or press `ESSENTIAL` for a simple display and `ALL` to bring everything back. Hidden buttons keep their hotkeys. `RNG`, `N/HDG`, `MAP`, warnings, and `BREAKAWAY` always stay, and `DCLR`, `INT`, `KNEE`, and `TAC` come back while they are on. The tablet follows the same choice.
 
 **Top: how it looks**
 - `N/HDG`: north up or your heading up
@@ -234,7 +237,7 @@ In planned order:
 - [ ] practice mode with a simulated tanker or receiver, for training either role without another pilot
 - [x] first-start guide in three steps: simulator, sign-in, and connection test
 - [ ] push numbers for the open ATC frequencies around the aircraft on TacticalLink, anywhere in the world, given out by the server so that everyone in the group has the same ones and a flight can call "push 4" instead of a frequency; ATIS is listed without a number
-- [ ] basic mode with only the most important buttons
+- [x] choose which buttons you see, with a quick choice of only the essential ones
 
 ### 0.18: shared tactical picture
 

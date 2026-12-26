@@ -52,6 +52,8 @@ public sealed class TacticalDisplaySettings
     public bool ShowAirspaceBoundaries { get; set; } = true;
     public bool ShowControlledAirspaceLayer { get; set; }
     public bool ShowAtcSectors { get; set; }
+    /// <summary>Buttons beside the radar that the user does not want.</summary>
+    public string[] HiddenButtons { get; set; } = [];
     /// <summary>The ADIZ and the Russian border.</summary>
     public bool AdizWarnings { get; set; } = true;
     public bool AreaAlerts { get; set; } = true;
