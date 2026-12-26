@@ -13,7 +13,7 @@ public sealed class TacviewWriter
     private const int OwnId = 1;
     private const double MetersPerFoot = 0.3048;
     /// <summary>Aircraft this close are recorded as often as the own one, for formation flying and refueling.</summary>
-    private const double CloseNm = 3;
+    private const double CloseNm = 10;
     private static readonly TimeSpan CloseInterval = TimeSpan.FromSeconds(0.18);
     private static readonly TimeSpan FarInterval = TimeSpan.FromSeconds(0.95);
     private static readonly TimeSpan FuelInterval = TimeSpan.FromSeconds(5);

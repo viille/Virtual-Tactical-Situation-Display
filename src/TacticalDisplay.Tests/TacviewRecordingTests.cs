@@ -53,7 +53,7 @@ public sealed class TacviewRecordingTests : IDisposable
         var output = new StringWriter();
         var writer = new TacviewWriter(output, "x", Start);
         for (var i = 0; i < 25; i++)
-            writer.Write(Own(i / 5.0), "A", null, null, [Contact("near", i / 5.0, 60.01), Contact("far", i / 5.0, 62)], _ => TargetCategory.Unknown, Start.AddSeconds(i / 5.0));
+            writer.Write(Own(i / 5.0), "A", null, null, [Contact("near", i / 5.0, 60 + 9.5 / 60), Contact("far", i / 5.0, 60 + 10.5 / 60)], _ => TargetCategory.Unknown, Start.AddSeconds(i / 5.0));
         Assert.Equal(25, Lines(output).Count(line => line.StartsWith("2,T", StringComparison.Ordinal)));
         Assert.Equal(5, Lines(output).Count(line => line.StartsWith("3,T", StringComparison.Ordinal)));
         // Names are written once, because they do not change.
