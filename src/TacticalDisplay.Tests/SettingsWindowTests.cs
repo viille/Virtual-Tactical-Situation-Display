@@ -47,6 +47,8 @@ public sealed class SettingsWindowTests
         PresentationTraceSources.DataBindingSource.Listeners.Add(errors);
         PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Error;
 
+        // The view model reaches this thread through the application.
+        _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var viewModel = new MainViewModel { SelectedDataSource = "MSFS" };
         using var hotkeys = new GlobalHotkeyService(Dispatcher.CurrentDispatcher, _ => { });
         var window = new SettingsWindow(viewModel, hotkeys);
@@ -59,7 +61,22 @@ public sealed class SettingsWindowTests
         }
 
         LayOut(Detach(new TargetNameDialog([], "HAWK11", null, ManualAffiliation.Package)));
+        Stop(viewModel);
         Assert.Equal(string.Empty, errors.Text);
+    }
+
+    /// <summary>The demo traffic waits for this thread, so it must keep running until everything has stopped.</summary>
+    private static void Stop(MainViewModel viewModel)
+    {
+        var stopped = Dispatcher.CurrentDispatcher.Invoke(() => viewModel.DisposeAsync().AsTask());
+        var time = Stopwatch.StartNew();
+        while (!stopped.IsCompleted && time.Elapsed < TimeSpan.FromSeconds(20))
+        {
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            Thread.Sleep(10);
+        }
+
+        Assert.True(stopped.IsCompletedSuccessfully, $"The view model did not stop: {stopped.Status} {stopped.Exception}");
     }
 
     private static Border Detach(Window window)
