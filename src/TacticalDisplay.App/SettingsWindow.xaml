@@ -252,11 +252,11 @@
                                                                 Visibility="{Binding IsCustom, Converter={StaticResource BooleanToVisibilityConverter}}">
                                                         <DockPanel Margin="0,3,0,0">
                                                             <TextBlock Text="Color" Width="90" Foreground="#7CB9A9" VerticalAlignment="Center" />
-                                                            <Grid>
-                                                                <Rectangle Height="6" Margin="5,0,5,0" VerticalAlignment="Center" Fill="{StaticResource HueBrush}" Opacity="0.9" />
-                                                                <Slider Background="Transparent" Minimum="30" Maximum="320" LargeChange="5" SmallChange="5" IsMoveToPointEnabled="True" AutomationProperties.Name="Color"
+                                                            <StackPanel>
+                                                                <Rectangle Height="10" Margin="5,0,5,2" Fill="{StaticResource HueBrush}" />
+                                                                <Slider Minimum="30" Maximum="320" LargeChange="5" SmallChange="5" IsMoveToPointEnabled="True" AutomationProperties.Name="Color"
                                                                         Value="{Binding Hue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                                                            </Grid>
+                                                            </StackPanel>
                                                         </DockPanel>
                                                         <DockPanel Margin="0,3,0,0">
                                                             <TextBlock Text="Strength" Width="90" Foreground="#7CB9A9" VerticalAlignment="Center" />
