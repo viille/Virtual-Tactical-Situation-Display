@@ -57,6 +57,8 @@ public sealed class AarPanelTests
     [Fact]
     public void CallsFollowTheVFiAFPhraseology()
     {
+        foreach (var isTanker in new[] { true, false })
+            Assert.Equal("VIPER1, BREAK AWAY, BREAK AWAY", Signal(Operation(AarOperationPhase.Breakaway), isTanker).Call);
         Assert.Equal(["VIPER1, GO ECHELON LEFT",
             "VIPER1, CLEARED ASTERN",
             "VIPER1, YOU ARE CLEARED TO CONTACT. REPORT STABLE",

@@ -148,7 +148,7 @@
     <Border Background="#071015" BorderBrush="#355A56" BorderThickness="1" Padding="8">
         <DockPanel>
             <!-- Always the same place for both crews. -->
-            <Button DockPanel.Dock="Bottom" Content="BREAKAWAY" Command="{Binding BreakawayAarOperationCommand}" Height="54" Margin="0,6,0,0"
+            <Button DockPanel.Dock="Bottom" Content="BREAK AWAY" Command="{Binding BreakawayAarOperationCommand}" Height="54" Margin="0,6,0,0"
                     FontSize="20" FontWeight="Bold" Foreground="#FFFFFF" Background="#C42B2B" BorderBrush="#FF8A8A"
                     ToolTip="Ends the refueling at once for both crews" />
             <TextBlock DockPanel.Dock="Bottom" Text="{Binding AarStatusText}" Style="{StaticResource Caption}" Margin="0,4,0,0" MaxHeight="44" ToolTip="{Binding AarStatusText}" />

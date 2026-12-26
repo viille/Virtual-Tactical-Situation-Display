@@ -387,6 +387,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         foreach (var operation in _operations.Values.Where(item => item.Slot == "Active" && !IsTerminal(item.State) &&
                      (item.TankerId == participantId || item.ReceiverId == participantId)).ToArray())
         {
+            var contactArea = GetContactArea(operation);
             var tankerHistory = GetParticipant(operation.TankerId).Poses;
             var receiverHistory = GetParticipant(operation.ReceiverId).Poses;
             if (tankerHistory.Count == 0 || receiverHistory.Count == 0) continue;
@@ -396,14 +397,14 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             var tankerPose = At(tankerHistory, commonTime);
             var receiverPose = At(receiverHistory, commonTime);
             if (tankerPose is null || receiverPose is null ||
-                !AarContactGeometry.TryMeasure(tankerPose, receiverPose, _contactConfiguration, _clock.GetUtcNow(), out var relative))
+                !AarContactGeometry.TryMeasure(tankerPose, receiverPose, contactArea, _clock.GetUtcNow(), out var relative))
             {
                 if (operation.State is "Contact" or "Refueling") ReturnToAstern(operation);
                 continue;
             }
 
-            var capture = AarContactGeometry.IsInsideCapture(relative, _contactConfiguration);
-            var release = AarContactGeometry.IsInsideRelease(relative, _contactConfiguration);
+            var capture = AarContactGeometry.IsInsideCapture(relative, contactArea);
+            var release = AarContactGeometry.IsInsideRelease(relative, contactArea);
             var now = commonTime;
             if (operation.State == "ClearedContact" && operation.ClearanceValid)
             {
@@ -591,7 +592,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             Suspend(operation, "CONTACT_GEOMETRY_UNCERTAIN");
             return;
         }
-        if (!AarContactGeometry.IsInsideRelease(relative, _contactConfiguration))
+        if (!AarContactGeometry.IsInsideRelease(relative, GetContactArea(operation)))
         {
             ReturnToAstern(operation);
             return;
@@ -1053,7 +1054,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         var receiverPose = At(receiverPoses, timestamp);
         return tankerPose is not null && receiverPose is not null &&
             AarContactGeometry.TryMeasure(tankerPose, receiverPose, _contactConfiguration, _clock.GetUtcNow(), out var relative) &&
-            AarContactGeometry.IsInsideCapture(relative, _contactConfiguration);
+            AarContactGeometry.IsInsideCapture(relative, GetContactArea(operation));
     }
 
     private CommandResponse CancelCommitment(ModuleCommandContext context, AarPeerSnapshot peer)
@@ -1413,7 +1414,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             if (At(tanker.Poses, poseTime) is not { } tankerPose || At(receiver.Poses, poseTime) is not { } receiverPose ||
                 !AarContactGeometry.TryMeasure(tankerPose, receiverPose, _contactConfiguration, now, out var relative)) return;
             // The contact was lost in the meantime, so the tanker has to clear the receiver again.
-            if (!AarContactGeometry.IsInsideRelease(relative, _contactConfiguration)) recovery = recovery with { State = "Astern", ClearanceValid = false, FuelOnAuthorized = false };
+            if (!AarContactGeometry.IsInsideRelease(relative, GetContactArea(operation))) recovery = recovery with { State = "Astern", ClearanceValid = false, FuelOnAuthorized = false };
         }
         operation.FuelRecovery = null;
         operation.State = recovery.State;
@@ -1584,14 +1585,18 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
     private const double FuelLimitMarginKg = 10;
     public static double ResolveV016AarFlow(AarAircraftProfile tanker, AarAircraftProfile receiver)
     {
-        var tankerLimit = tanker.TankerSystems
+        // A probe takes fuel from a drogue, so the rate of the boom does not apply to it. A pair without a common method keeps all its systems.
+        var pairs = tanker.TankerSystems.SelectMany(from => receiver.ReceiverSystems.Where(to => IsSameMethod(from.Method, to.Method)).Select(to => (from, to))).ToArray();
+        var tankerSystems = pairs.Length > 0 ? pairs.Select(pair => pair.from).Distinct() : tanker.TankerSystems;
+        var receiverSystems = pairs.Length > 0 ? pairs.Select(pair => pair.to).Distinct() : receiver.ReceiverSystems;
+        var tankerLimit = tankerSystems
             .Where(system => system.ValueProvenance == "confirmed_aircraft_specific_value")
             .Select(system => system.MaxOffloadKgPerSecond)
             .Where(IsConfirmedPositiveLimit)
             .Select(value => value!.Value)
             .DefaultIfEmpty(DefaultAarLimitKgPerSecond)
             .Min();
-        var receiverLimit = receiver.ReceiverSystems
+        var receiverLimit = receiverSystems
             .Where(system => system.ValueProvenance == "confirmed_aircraft_specific_value")
             .Select(system => system.MaxReceiveKgPerSecond)
             .Where(IsConfirmedPositiveLimit)
@@ -1600,6 +1605,19 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             .Min();
         return Math.Min(tankerLimit, receiverLimit);
     }
+
+    private static bool IsSameMethod(string tankerMethod, string receiverMethod) => (tankerMethod == "Boom") == (receiverMethod == "BoomReceptacle");
+
+    /// <summary>The hoses under the wings are far from the middle of the tanker, so a probe receiver there needs a wider area.</summary>
+    private AarContactConfiguration GetContactArea(AarOperation operation) =>
+        operation.TankerProfile.TankerSystems.Any(system => system.Method == "WingDrogue") &&
+        operation.ReceiverProfile.ReceiverSystems.Any(system => system.Method == "Probe")
+            ? _contactConfiguration with
+            {
+                MaximumCaptureLateralMeters = Math.Max(_contactConfiguration.MaximumCaptureLateralMeters, 28),
+                ReleaseMaximumLateralMeters = Math.Max(_contactConfiguration.ReleaseMaximumLateralMeters, 36)
+            }
+            : _contactConfiguration;
 
     private static bool IsConfirmedPositiveLimit(double? value) => value is > 0 && double.IsFinite(value.Value);
 

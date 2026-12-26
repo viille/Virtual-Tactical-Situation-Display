@@ -938,6 +938,52 @@ public sealed class AarModuleHandlerTests
     }
 
     [Theory]
+    [InlineData("Probe", 10d)]
+    [InlineData("BoomReceptacle", 60d)]
+    public void OnlyABoomReceiverGetsTheRateOfTheBoom(string receiverMethod, double expected)
+    {
+        var tanker = Rig.TankerProfile with
+        {
+            TankerSystems = [new("Boom", 60, "confirmed_aircraft_specific_value", []), new("WingDrogue", null, "unknown", [])]
+        };
+        var receiver = Rig.ReceiverProfile with { ReceiverSystems = [new(receiverMethod, 900, "confirmed_aircraft_specific_value", [])] };
+
+        Assert.Equal(expected, AarModuleHandler.ResolveV016AarFlow(tanker, receiver));
+    }
+
+    [Theory]
+    [InlineData("WingDrogue", "Probe", 20, "Contact")]
+    [InlineData("WingDrogue", "Probe", -20, "Contact")]
+    [InlineData("WingDrogue", "Probe", 32, "ClearedContact")]
+    [InlineData("WingDrogue", "BoomReceptacle", 20, "ClearedContact")]
+    [InlineData("CenterlineDrogue", "Probe", 20, "ClearedContact")]
+    public async Task OnlyAProbeReceiverCanMakeContactUnderTheWing(string tankerMethod, string receiverMethod, double rightMeters, string expected)
+    {
+        var rig = new Rig(Rig.TankerProfile with { TankerSystems = [new("Boom", null, "unknown", []), new(tankerMethod, null, "unknown", [])] },
+            Rig.ReceiverProfile with { ReceiverSystems = [new(receiverMethod, null, "unknown", [])] });
+        await rig.PrepareTankerAndReceiver();
+        var request = await rig.Request("receiver", "tanker", 100);
+        var accepted = await rig.Send("tanker", "ACCEPT_REQUEST", new { requestId = rig.RequestIdFrom(request) });
+        var operationId = accepted.LastPayload.GetProperty("operationId").GetString()!;
+        await rig.Send("tanker", "CLEAR_ASTERN", new { }, operationId: operationId);
+        await rig.Send("tanker", "CLEAR_CONTACT", new { }, operationId: operationId);
+
+        var now = DateTimeOffset.UtcNow;
+        var tankerPose = new { timestampUtc = now, latitudeDeg = 60d, longitudeDeg = 25d, altitudeMeters = 10000d, headingDeg = 0d, velocityNorthMps = 100d, velocityEastMps = 0d, velocityDownMps = 0d };
+        await rig.Send("tanker", "POSE_UPDATE", tankerPose);
+        await rig.Send("receiver", "POSE_UPDATE", tankerPose with
+        {
+            timestampUtc = now.AddMilliseconds(5),
+            latitudeDeg = 60d - (30d / 111000d),
+            longitudeDeg = 25d + (rightMeters / 55800d),
+            altitudeMeters = 9990d
+        });
+        await rig.Send("tanker", "POSE_UPDATE", tankerPose with { timestampUtc = now.AddMilliseconds(10) });
+
+        Assert.Equal(expected, rig.OperationState(operationId));
+    }
+
+    [Theory]
     [InlineData("Boom", "BoomReceptacle")]
     [InlineData("Boom", "Probe")]
     [InlineData("CenterlineDrogue", "BoomReceptacle")]

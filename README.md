@@ -87,7 +87,7 @@ The warnings also sound on the computer, not on the tablet. Press `ACK` in the w
 
 **Choose your functions:** the settings have a `Functions` tab, where you can turn off the ADIZ and border warnings, the TSA and TRA calls, bingo fuel, push numbers, and air refueling with its voice calls, TACAN, and tanker tracks. Everything is on at first. The flight report and the Tacview recording have their switches under `Logbook`; the recording is off at first.
 
-The same tab has a list of the buttons beside the radar. Hide the ones you do not use, or press `ESSENTIAL` for a simple display and `ALL` to bring everything back. Hidden buttons keep their hotkeys. `RNG`, `N/HDG`, `MAP`, warnings, and `BREAKAWAY` always stay, and `DCLR`, `INT`, `KNEE`, and `TAC` come back while they are on. The tablet follows the same choice.
+The same tab has a list of the buttons beside the radar. Hide the ones you do not use, or press `ESSENTIAL` for a simple display and `ALL` to bring everything back. Hidden buttons keep their hotkeys. `RNG`, `N/HDG`, `MAP`, warnings, and `BREAK AWAY` always stay, and `DCLR`, `INT`, `KNEE`, and `TAC` come back while they are on. The tablet follows the same choice.
 
 **Top: how it looks**
 - `N/HDG`: north up or your heading up
@@ -231,7 +231,7 @@ In planned order:
 - [x] smooth fuel flow in MSFS that continues by itself after a short interruption, for more aircraft, with MSFS AAR Bridge 1.2.0
 - [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway; until then it is marked as experimental
 - [ ] smoother refueling for both crews: `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling
-- [x] refueling panel beside the radar for the tanker: the receiver's distance and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAKAWAY` always in the same place
+- [x] refueling panel beside the radar for the tanker: the receiver's distance and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAK AWAY` always in the same place
 - [x] refueling panel for the receiver: signal lights, received fuel, rate, and space left, and a request form with fuel or dry-hookup; both panels show the radio call for each phase
 - [x] the same refueling panels on the tablet, which open and close separately from the computer
 - [ ] receiver guidance on the scope and tablet: lateral and vertical offset from the contact position

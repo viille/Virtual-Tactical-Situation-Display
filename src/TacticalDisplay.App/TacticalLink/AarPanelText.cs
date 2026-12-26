@@ -42,7 +42,7 @@ internal static class AarPanelText
             AarOperationPhase.Complete => isTanker
                 ? new(AarLight.None, false, "DISCONNECTED", "Receiver to the right side", $"{receiver}, GO ECHELON RIGHT")
                 : new(AarLight.None, false, "GO ECHELON RIGHT", "Leave on the right side of the tanker", $"GO ECHELON RIGHT, {receiver}"),
-            AarOperationPhase.Breakaway => new(AarLight.Red, true, "BREAKAWAY", isTanker ? "Keep your heading" : "Move back and down"),
+            AarOperationPhase.Breakaway => new(AarLight.Red, true, "BREAK AWAY", isTanker ? "Keep your heading" : "Move back and down", $"{receiver}, BREAK AWAY, BREAK AWAY"),
             _ => new(AarLight.None, false, "STAND BY", string.Empty)
         };
     }

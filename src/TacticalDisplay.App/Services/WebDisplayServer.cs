@@ -1732,7 +1732,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
           <button type="button" data-aar="join" data-show="showJoin" data-text="joinText"></button>
         </div>
         <div class="muted" id="aarStatus"></div>
-        <button type="button" class="aar-breakaway" data-aar="breakaway" data-enable="canBreakaway">BREAKAWAY</button>
+        <button type="button" class="aar-breakaway" data-aar="breakaway" data-enable="canBreakaway">BREAK AWAY</button>
       </section>
     </div>
     <div class="display-surface">
