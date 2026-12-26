@@ -146,6 +146,7 @@
             </Button>
         </DataTemplate>
     </Window.Resources>
+    <Grid x:Name="Root">
     <Grid DataContext="{Binding Flights}">
         <TextBlock Visibility="{Binding HasNoFlights, Converter={StaticResource BooleanToVisibilityConverter}}" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="#D9F2EC" FontSize="14">
             <Run Text="No flights yet" FontSize="22" Foreground="#9AFAD7" /><LineBreak /><LineBreak />
@@ -199,7 +200,7 @@
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
-                        <TextBlock Text="{Binding DataContext.Replay.Message, RelativeSource={RelativeSource AncestorType=Window}}" Foreground="#F0C060" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding DataContext.Replay.Message, ElementName=Root}" Foreground="#F0C060" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding RecordingText}" Foreground="#8EA5AD" FontSize="11" TextWrapping="Wrap" />
                     </StackPanel>
                 </DockPanel>
@@ -264,5 +265,6 @@
                 </ScrollViewer>
             </DockPanel>
         </DockPanel>
+    </Grid>
     </Grid>
 </Window>

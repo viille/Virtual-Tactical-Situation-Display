@@ -102,7 +102,8 @@ public sealed class SettingsWindowTests
         ShowReplay(viewModel);
         LayOut(Detach(new TargetNameDialog([], "HAWK11", null, ManualAffiliation.Package)));
         Stop(viewModel);
-        Assert.Equal(string.Empty, errors.Text);
+        // The whole text, because an equality check shows only its start.
+        Assert.True(errors.Text.Length == 0, errors.Text);
     }
 
     private static void ShowReplay(MainViewModel viewModel)
