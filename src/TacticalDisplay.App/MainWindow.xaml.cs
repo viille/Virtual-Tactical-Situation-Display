@@ -190,6 +190,22 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task CheckForUpdatesAsync(Action<string> showStatus)
+    {
+        showStatus("Checking for updates...");
+        try
+        {
+            var result = await _updateCheckService.CheckForUpdateAsync(_viewModel.ReceivePrereleaseUpdates, CancellationToken.None);
+            showStatus(result is null ? $"You have the latest version (v{UpdateCheckService.GetCurrentVersion()})." : $"{result.LatestTag} is available.");
+            if (result is not null) await OfferReleaseAsync(result);
+        }
+        catch (Exception ex)
+        {
+            DataSourceDebugLog.Warn("Update", $"Update check failed | {ex.Message}");
+            showStatus("Updates could not be checked. Check the network connection and try again.");
+        }
+    }
+
     private async Task OfferReleaseAsync(UpdateCheckResult result)
     {
         // The startup check and the beta setting can both lead here.
@@ -216,7 +232,7 @@ public partial class MainWindow : Window
 
     private bool ConfirmDowngrade(UpdateCheckResult result) =>
         MessageBox.Show(
-            this,
+            DialogOwner,
             $"The latest final version is older than the beta version you are using.\n\n" +
             $"Current: v{result.CurrentVersion}\n" +
             $"Final: {result.LatestTag}\n\n" +
@@ -302,6 +318,7 @@ public partial class MainWindow : Window
             ShowFirstStartGuide(isFirstStart: false);
             await LoadCloudOverlaysAsync();
         };
+        window.CheckForUpdates = CheckForUpdatesAsync;
         window.InstallFinalVersionRequested += (_, _) => _ = OfferFinalVersionAsync(reportFailure: true);
         window.DebugReportRequested += (_, _) => new DebugReportDialog(GetReportedVersion(), _viewModel.Settings, _telemetryService) { Owner = DialogOwner }.ShowDialog();
         window.Closed += (_, _) => _settingsWindow = null;

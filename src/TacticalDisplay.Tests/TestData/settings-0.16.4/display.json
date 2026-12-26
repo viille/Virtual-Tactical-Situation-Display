@@ -1,0 +1,204 @@
+{
+  "DataSourceMode": "SimConnect",
+  "MsfsExePath": "C:\\msfs\\FlightSimulator.exe",
+  "PreferredSimConnectDllPath": "C:\\x\\SimConnect.dll",
+  "Msfs2024CommunityFolder": "D:\\Community",
+  "XPlane12ApiBaseUrl": "http://localhost:9999/",
+  "EnableWebServer": false,
+  "EnableWebServerLanAccess": false,
+  "EnableVatsimCallsignLookup": false,
+  "VatsimDataFeedUrl": "https://example.com/feed.json",
+  "VatsimCallsignRefreshSeconds": 30,
+  "OwnCallsign": "HAWK1",
+  "TacticalLinkAutoReconnect": false,
+  "TacticalLinkTelemetryRateHz": 20,
+  "AarFuelUnit": "LB",
+  "TacticalLinkInterestRadiusNm": 180,
+  "TacticalLinkDebugDiagnostics": true,
+  "ReceivePrereleaseUpdates": true,
+  "EnableDiagnosticTelemetry": true,
+  "DiagnosticTelemetryConsentAsked": true,
+  "EnableDataSourceDebugLogging": true,
+  "WindowWidth": 1111,
+  "WindowHeight": 777,
+  "MinTrackedAltitudeFt": 300,
+  "MaxTrackedAltitudeFt": 50000,
+  "RangeScaleOptionsNm": [
+    5,
+    20,
+    60
+  ],
+  "SelectedRangeNm": 20,
+  "OrientationMode": 0,
+  "DirectionReferenceMode": 1,
+  "ShowMapLayer": false,
+  "MapOpacity": 0.5850000000000001,
+  "MapLabelBackgroundOpacity": 0.675,
+  "ShowRangeRings": false,
+  "TargetSymbolScale": 0.9,
+  "ShowAirspaceBoundaries": false,
+  "ShowControlledAirspaceLayer": true,
+  "ShowAtcSectors": true,
+  "AtcListCollapsed": true,
+  "ShowOnlyActiveAirspaceBoundaries": false,
+  "ShowUpcomingAirspaceBookings": true,
+  "AirspaceOpacity": 0.9,
+  "AirspaceFirCode": "eett",
+  "AirspaceFirCodes": [
+    "eett"
+  ],
+  "AirspaceDataBaseUrl": "https://example.com/data",
+  "AirspaceActivationUrl": "https://example.com/eett.json",
+  "AirspaceActivationUrls": [
+    "https://example.com/eett.json"
+  ],
+  "ShowBullseye": true,
+  "BullseyeLatitudeDeg": 61.5,
+  "BullseyeLongitudeDeg": 24.25,
+  "KneepadContentMode": "Url",
+  "KneepadMissionInformation": "second",
+  "KneepadImagePath": "C:\\k\\map.png",
+  "KneepadUrl": "https://example.com/k",
+  "KneepadPages": [
+    {
+      "ContentMode": "Mission",
+      "MissionInformation": "first",
+      "ImagePath": "",
+      "Url": ""
+    },
+    {
+      "ContentMode": "Url",
+      "MissionInformation": "second",
+      "ImagePath": "C:\\k\\map.png",
+      "Url": "https://example.com/k"
+    },
+    {
+      "ContentMode": "Image",
+      "MissionInformation": "",
+      "ImagePath": "C:\\k\\2.png",
+      "Url": ""
+    }
+  ],
+  "SelectedKneepadPageIndex": 1,
+  "Declutter": true,
+  "TrailsEnabled": false,
+  "LabelMode": 2,
+  "CategoryFilter": 3,
+  "TrailLengthSeconds": 120,
+  "PollRateHz": 5,
+  "RenderRateFps": 21.6,
+  "TurnRateHz": 30,
+  "StaleSeconds": 3.6,
+  "RemoveAfterSeconds": 10.8,
+  "Hotkeys": [
+    {
+      "Action": "range-up",
+      "Keyboard": "Ctrl\u002BAlt\u002BF2",
+      "Gamepad": "",
+      "IsEnabled": true
+    },
+    {
+      "Action": "range-down",
+      "Keyboard": "Ctrl\u002BAlt\u002BF3",
+      "Gamepad": "A",
+      "IsEnabled": true
+    },
+    {
+      "Action": "orientation",
+      "Keyboard": "Ctrl\u002BAlt\u002BF4",
+      "Gamepad": "",
+      "IsEnabled": false
+    },
+    {
+      "Action": "map",
+      "Keyboard": "Ctrl\u002BAlt\u002BF5",
+      "Gamepad": "A",
+      "IsEnabled": true
+    },
+    {
+      "Action": "declutter",
+      "Keyboard": "Ctrl\u002BAlt\u002BF6",
+      "Gamepad": "",
+      "IsEnabled": true
+    },
+    {
+      "Action": "trails",
+      "Keyboard": "Ctrl\u002BAlt\u002BF7",
+      "Gamepad": "A",
+      "IsEnabled": false
+    },
+    {
+      "Action": "bullseye",
+      "Keyboard": "Ctrl\u002BAlt\u002BF8",
+      "Gamepad": "",
+      "IsEnabled": true
+    },
+    {
+      "Action": "intercept",
+      "Keyboard": "Ctrl\u002BAlt\u002BF9",
+      "Gamepad": "A",
+      "IsEnabled": true
+    },
+    {
+      "Action": "labels",
+      "Keyboard": "Ctrl\u002BAlt\u002BF10",
+      "Gamepad": "",
+      "IsEnabled": false
+    },
+    {
+      "Action": "airspace",
+      "Keyboard": "Ctrl\u002BAlt\u002BF11",
+      "Gamepad": "A",
+      "IsEnabled": true
+    },
+    {
+      "Action": "area",
+      "Keyboard": "Ctrl\u002BAlt\u002BF12",
+      "Gamepad": "",
+      "IsEnabled": true
+    },
+    {
+      "Action": "atc",
+      "Keyboard": "Ctrl\u002BAlt\u002BF1",
+      "Gamepad": "A",
+      "IsEnabled": false
+    },
+    {
+      "Action": "pin",
+      "Keyboard": "Ctrl\u002BAlt\u002BF2",
+      "Gamepad": "",
+      "IsEnabled": true
+    },
+    {
+      "Action": "fullscreen",
+      "Keyboard": "Ctrl\u002BAlt\u002BF3",
+      "Gamepad": "A",
+      "IsEnabled": true
+    },
+    {
+      "Action": "settings",
+      "Keyboard": "Ctrl\u002BAlt\u002BF4",
+      "Gamepad": "",
+      "IsEnabled": false
+    },
+    {
+      "Action": "kneepad",
+      "Keyboard": "Ctrl\u002BAlt\u002BF5",
+      "Gamepad": "A",
+      "IsEnabled": true
+    },
+    {
+      "Action": "kneepad-prev",
+      "Keyboard": "Ctrl\u002BAlt\u002BF6",
+      "Gamepad": "",
+      "IsEnabled": true
+    },
+    {
+      "Action": "kneepad-next",
+      "Keyboard": "Ctrl\u002BAlt\u002BF7",
+      "Gamepad": "A",
+      "IsEnabled": false
+    }
+  ],
+  "TrafficMinimum200FtMigrated": true
+}

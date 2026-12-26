@@ -9,6 +9,7 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 
 ## App
 - The update window shows the release notes to the end, and Later leaves VTSD running.
+- `Check for Updates` in the settings offers a newer version, says when there is none, and reports a missing network connection.
 - An update succeeds, and a damaged file leaves the installed version in place without a Windows error window.
 - The beta setting is remembered after a restart. Turning it off in a candidate build offers the final version, and going back works.
 - Changing a setting while `display.json` is locked shows a warning and does not close the app.
@@ -47,6 +48,7 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 
 ## Traffic
 - MSFS traffic shows, and formation members get the right callsigns. The debug log has the `atcId` and `model` of aircraft drawn by other programs.
+- The own aircraft does not show as a target in MSFS, on the ground or in fast flight, and a wingman in close formation does. Other players show in MSFS multiplayer and on VATSIM.
 - Right-clicking a target lists the pilots nearby. A corrected callsign moves from the aircraft that had it, stays, and reaches another TacticalLink member.
 - A tight formation that VTSD cannot tell apart shows the name of the flight.
 - With an older bridge installed, the notice shows and UPDATE BRIDGE installs the new one.

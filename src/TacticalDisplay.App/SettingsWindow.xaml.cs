@@ -37,10 +37,21 @@ public partial class SettingsWindow : Window
     public event EventHandler? FirstStartGuideRequested;
     public event EventHandler? InstallFinalVersionRequested;
     public event EventHandler? DebugReportRequested;
+    /// <summary>Checks for a newer version, offers it, and tells the result in words.</summary>
+    public Func<Action<string>, Task>? CheckForUpdates { get; set; }
 
     private void OnFirstStartGuideClick(object sender, RoutedEventArgs e) => FirstStartGuideRequested?.Invoke(this, EventArgs.Empty);
     private void OnOpenCloudClick(object sender, RoutedEventArgs e) => OpenCloudRequested?.Invoke(this, EventArgs.Empty);
     private void OnInstallFinalVersionClicked(object sender, RoutedEventArgs e) => InstallFinalVersionRequested?.Invoke(this, EventArgs.Empty);
+    private async void OnCheckForUpdatesClicked(object sender, RoutedEventArgs e)
+    {
+        if (CheckForUpdates is not { } check) return;
+        CheckForUpdatesButton.IsEnabled = false;
+        UpdateCheckStatusText.Visibility = Visibility.Visible;
+        await check(text => UpdateCheckStatusText.Text = text);
+        CheckForUpdatesButton.IsEnabled = true;
+    }
+
     private void OnSendDebugReportClicked(object sender, RoutedEventArgs e) => DebugReportRequested?.Invoke(this, EventArgs.Empty);
 
     protected override void OnSourceInitialized(EventArgs e)
