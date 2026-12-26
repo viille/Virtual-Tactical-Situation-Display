@@ -387,6 +387,8 @@
                         <ToggleButton Content="TAC" Visibility="{Binding Buttons[TAC], Converter={StaticResource BooleanToVisibilityConverter}}" ToolTip="TacticalLink and refueling: share your position with other VTSD pilots" Command="{Binding ToggleTacticalLinkMenuCommand}" IsChecked="{Binding ShowTacticalLinkMenu, Mode=OneWay}" Style="{StaticResource MfdToggleButtonStyle}" />
                         <Border Style="{StaticResource MfdTickStyle}" Visibility="{Binding Buttons[TAC-], Converter={StaticResource BooleanToVisibilityConverter}}" />
                         <ToggleButton Content="WEB" Visibility="{Binding Buttons[WEB], Converter={StaticResource BooleanToVisibilityConverter}}" ToolTip="Tablet display: start or stop. The address is at the bottom of the window" IsChecked="{Binding WebServerEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource MfdToggleButtonStyle}" />
+                        <Border Style="{StaticResource MfdTickStyle}" Visibility="{Binding Buttons[WEB-], Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <Button Content="REPORT" Visibility="{Binding Buttons[REPORT], Converter={StaticResource BooleanToVisibilityConverter}}" ToolTip="Flight report: times, route, and fuel of your last flights, to copy" Click="OnFlightReportClick" Style="{StaticResource MfdButtonStyle}" />
                     </StackPanel>
                     <!-- Range and traffic. -->
                     <StackPanel Grid.Row="1" Grid.Column="0" VerticalAlignment="Center">
@@ -1269,6 +1271,20 @@
                 <TextBlock Text="AAR BRIDGE: ACTION NEEDED" ToolTip="{Binding MsfsAarBridgeNoticeText}"
                            Visibility="{Binding HasMsfsAarBridgeNotice, Converter={StaticResource BooleanToVisibilityConverter}}"
                            FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#F0C060" Margin="8,0" />
+                <TextBlock Text="RECORDING" ToolTip="VTSD records this flight for Tacview. The file stays on this computer."
+                           Visibility="{Binding Flights.IsRecording, Converter={StaticResource BooleanToVisibilityConverter}}"
+                           FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#F0C060" Margin="8,0" />
+                <Button Click="OnFlightReportClick" Focusable="False" Cursor="Hand"
+                        ToolTip="Click to see the times, route, and fuel of the flight, and to copy them."
+                        Visibility="{Binding Flights.IsReportReady, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="Transparent">
+                                <TextBlock Text="FLIGHT REPORT READY" TextDecorations="Underline" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#F0C060" Margin="8,0" />
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
                 <Button Click="OnAckHotkeyNoticeClick" Focusable="False" Cursor="Hand"
                         ToolTip="A warning sounds until you acknowledge it. Click to choose a key or button for ACK, or to turn this reminder off."
                         Visibility="{Binding HasAckHotkeyNotice, Converter={StaticResource BooleanToVisibilityConverter}}">

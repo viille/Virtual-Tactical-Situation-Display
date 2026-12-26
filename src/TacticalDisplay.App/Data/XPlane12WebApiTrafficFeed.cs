@@ -37,7 +37,9 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
         "sim/cockpit2/tcas/indicators/relative_altitude_mtrs",
         "sim/cockpit2/tcas/targets/position/hpath",
         "sim/cockpit2/tcas/targets/position/psi",
-        "sim/cockpit2/tcas/targets/position/V_msc"
+        "sim/cockpit2/tcas/targets/position/V_msc",
+        "sim/cockpit2/tcas/targets/position/the",
+        "sim/cockpit2/tcas/targets/position/phi"
     ];
 
     private readonly TacticalDisplaySettings _settings;
@@ -156,6 +158,9 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
 
         await TryResolveOptionalDataRefAsync("sim/flightmodel/position/mag_psi", cancellationToken);
         await TryResolveOptionalDataRefAsync("sim/flightmodel2/position/pressure_altitude", cancellationToken);
+        await TryResolveOptionalDataRefAsync("sim/flightmodel/failures/onground_any", cancellationToken);
+        await TryResolveOptionalDataRefAsync("sim/flightmodel/position/theta", cancellationToken);
+        await TryResolveOptionalDataRefAsync("sim/flightmodel/position/phi", cancellationToken);
         if (_aarFuelAdapter is not null)
         {
             try { await _aarFuelAdapter.InitializeAsync(cancellationToken).ConfigureAwait(false); }
@@ -246,6 +251,8 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
         var trackTask = GetOptionalNumericArrayAsync("sim/cockpit2/tcas/targets/position/hpath", cancellationToken);
         var headingTask = GetOptionalNumericArrayAsync("sim/cockpit2/tcas/targets/position/psi", cancellationToken);
         var speedTask = GetOptionalNumericArrayAsync("sim/cockpit2/tcas/targets/position/V_msc", cancellationToken);
+        var pitchTask = GetOptionalNumericArrayAsync("sim/cockpit2/tcas/targets/position/the", cancellationToken);
+        var bankTask = GetOptionalNumericArrayAsync("sim/cockpit2/tcas/targets/position/phi", cancellationToken);
 
         await Task.WhenAll(
             ownshipTask,
@@ -258,7 +265,9 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
             altitudeTask,
             trackTask,
             headingTask,
-            speedTask);
+            speedTask,
+            pitchTask,
+            bankTask);
 
         var ownship = ownshipTask.Result;
         var contacts = BuildDirectTcasTrafficContacts(
@@ -270,7 +279,9 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
             elevationsTask.Result,
             trackTask.Result,
             headingTask.Result,
-            speedTask.Result);
+            speedTask.Result,
+            pitchTask.Result,
+            bankTask.Result);
 
         var source = "tcas-position";
         if (contacts.Count == 0)
@@ -385,7 +396,9 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
         IReadOnlyList<double> elevationsMeters,
         IReadOnlyList<double> tracksDeg,
         IReadOnlyList<double> headingsDeg,
-        IReadOnlyList<double> speedsMetersPerSecond)
+        IReadOnlyList<double> speedsMetersPerSecond,
+        IReadOnlyList<double> pitchesDeg,
+        IReadOnlyList<double> banksDeg)
     {
         var count = new[]
         {
@@ -419,7 +432,9 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
                 altitudeFt,
                 ReadHeading(tracksDeg, headingsDeg, i),
                 ReadSpeed(speedsMetersPerSecond, i),
-                timestamp));
+                timestamp,
+                PitchDeg: i < pitchesDeg.Count ? pitchesDeg[i] : null,
+                BankDeg: i < banksDeg.Count ? banksDeg[i] : null));
         }
 
         return contacts;
@@ -434,9 +449,12 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
         var trackTask = GetDoubleAsync(_dataRefIds["sim/flightmodel/position/hpath"], cancellationToken);
         var magneticHeadingTask = GetOptionalDoubleAsync("sim/flightmodel/position/mag_psi", cancellationToken);
         var pressureAltitudeTask = GetOptionalDoubleAsync("sim/flightmodel2/position/pressure_altitude", cancellationToken);
+        var onGroundTask = GetOptionalDoubleAsync("sim/flightmodel/failures/onground_any", cancellationToken);
+        var pitchTask = GetOptionalDoubleAsync("sim/flightmodel/position/theta", cancellationToken);
+        var bankTask = GetOptionalDoubleAsync("sim/flightmodel/position/phi", cancellationToken);
         var groundspeedTask = GetDoubleAsync(_dataRefIds["sim/flightmodel/position/groundspeed"], cancellationToken);
 
-        await Task.WhenAll(latitudeTask, longitudeTask, elevationTask, headingTask, trackTask, magneticHeadingTask, pressureAltitudeTask, groundspeedTask);
+        await Task.WhenAll(latitudeTask, longitudeTask, elevationTask, headingTask, trackTask, magneticHeadingTask, pressureAltitudeTask, onGroundTask, pitchTask, bankTask, groundspeedTask);
 
         var trueHeading = GeoMath.NormalizeDegrees(headingTask.Result);
         var magneticVariation = magneticHeadingTask.Result.HasValue
@@ -453,7 +471,10 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
             timestamp,
             magneticVariation,
             GeoMath.NormalizeDegrees(trackTask.Result),
-            PressureAltitudeFt: pressureAltitudeTask.Result);
+            PressureAltitudeFt: pressureAltitudeTask.Result,
+            IsOnGround: onGroundTask.Result is { } onGround ? onGround != 0 : null,
+            PitchDeg: pitchTask.Result,
+            BankDeg: bankTask.Result);
 
         DataSourceDebugLog.ThrottledDebug(
             LogSource,

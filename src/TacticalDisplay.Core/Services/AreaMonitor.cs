@@ -107,6 +107,18 @@ public sealed class AreaMonitor
         return _shown;
     }
 
+    /// <summary>The active TSA or TRA that the aircraft is in, or null.</summary>
+    public static string? FindArea(OwnshipState ownship, IReadOnlyList<AirspaceArea> airspaces, DateTimeOffset now)
+    {
+        var pressureErrorFt = FindPressureError(ownship);
+        return airspaces.Where(area => IsReservable(area.Type) && IsOver(area, ownship.LatitudeDeg, ownship.LongitudeDeg))
+            .Select(area => AirspaceBookingVisibility.Resolve(area, now, showUpcoming: false))
+            .FirstOrDefault(area => area.IsActive && IsAtLevel(area, ownship.AltitudeFt, pressureErrorFt))?.Name;
+    }
+
+    private static double FindPressureError(OwnshipState ownship) =>
+        ownship.PressureAltitudeFt - ownship.AltitudeFt is { } error && System.Math.Abs(error) <= MaximumPressureErrorFt ? error : 0;
+
     // Without the name: a reservation often covers many small areas side by side, and each of them must not call on its own.
     private static (AreaWarningKind Kind, bool IsLastCall) Key(AreaWarning warning) =>
         (warning.Kind, warning.IsLastClosingCall);
@@ -124,7 +136,7 @@ public sealed class AreaMonitor
     private AreaWarning? Evaluate(OwnshipState ownship, IReadOnlyList<AirspaceArea> airspaces, DateTimeOffset now)
     {
         var climbFpm = MeasureClimb(ownship.AltitudeFt, now);
-        var pressureErrorFt = ownship.PressureAltitudeFt - ownship.AltitudeFt is { } error && System.Math.Abs(error) <= MaximumPressureErrorFt ? error : 0;
+        var pressureErrorFt = FindPressureError(ownship);
         if (ownship.SpeedKt is not { } speed || speed < MovingSpeedKt) return null;
 
         var active = airspaces.Where(area => IsReservable(area.Type))

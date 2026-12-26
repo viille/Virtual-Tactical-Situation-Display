@@ -123,6 +123,9 @@ public sealed class XPlane12WebApiTrafficFeedTests
                 "sim/flightmodel/position/groundspeed" => "100",
                 "sim/flightmodel/position/mag_psi" => "20",
                 "sim/flightmodel2/position/pressure_altitude" => "33500",
+                "sim/flightmodel/failures/onground_any" => "0",
+                "sim/flightmodel/position/theta" => "3",
+                "sim/flightmodel/position/phi" => "-20",
                 _ when name.StartsWith("sim/multiplayer/position/", StringComparison.Ordinal) => "0",
                 _ => "[]"
             };

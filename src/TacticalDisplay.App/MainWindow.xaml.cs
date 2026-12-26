@@ -49,6 +49,7 @@ public partial class MainWindow : Window
     private readonly GlobalHotkeyService _hotkeyService;
     private WebDisplayServer? _webDisplayServer;
     private SettingsWindow? _settingsWindow;
+    private FlightReportWindow? _flightReportWindow;
     private int _updateCheckStarted;
     private bool _isClosing;
     private bool _shutdownCompleted;
@@ -294,6 +295,22 @@ public partial class MainWindow : Window
 
     /// <summary>Over the settings when they are open, so that they do not cover a question about them.</summary>
     private Window DialogOwner => _settingsWindow is { IsVisible: true } settings ? settings : this;
+
+    private void OnFlightReportClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.Flights.Open();
+        if (_flightReportWindow is { } open)
+        {
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+            open.Activate();
+            return;
+        }
+
+        var window = new FlightReportWindow(_viewModel) { Owner = this };
+        window.Closed += (_, _) => _flightReportWindow = null;
+        _flightReportWindow = window;
+        window.Show();
+    }
 
     private void OnAckHotkeyNoticeClick(object sender, RoutedEventArgs e)
     {
@@ -1315,6 +1332,7 @@ public partial class MainWindow : Window
             _renderThreadMonitor?.Dispose();
             StoreWindowSize();
             _settingsWindow?.Close();
+            _flightReportWindow?.Close();
             return Task.CompletedTask;
         }, TimeSpan.FromSeconds(1));
         await RunShutdownStepAsync("browsers", () =>

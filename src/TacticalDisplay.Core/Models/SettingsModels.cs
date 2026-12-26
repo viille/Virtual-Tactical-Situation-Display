@@ -64,6 +64,10 @@ public sealed class TacticalDisplaySettings
     public bool TankerGuidance { get; set; } = true;
     public bool TankerTracks { get; set; } = true;
     public bool RefuelingSounds { get; set; } = true;
+    public bool FlightReports { get; set; } = true;
+    public bool FlightReportsInUtc { get; set; }
+    /// <summary>Off at first: a recording has the callsigns and positions of other pilots.</summary>
+    public bool RecordFlights { get; set; }
     /// <summary>Fuel to have left on arrival. Null means a tenth of the tanks.</summary>
     public double? BingoReserveKg { get; set; }
     /// <summary>The tanks of the aircraft that the reserve was set for.</summary>

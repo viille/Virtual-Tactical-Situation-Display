@@ -30,6 +30,7 @@ public sealed class TrafficRepository
     public TrafficRepository(TimeProvider? clock = null) => _clock = clock ?? TimeProvider.System;
 
     public OwnshipState? Ownship => _ownship;
+    public IReadOnlyCollection<TrackedContact> Contacts => _contacts.Values;
 
     public void ApplySnapshot(
         TrafficSnapshot snapshot,

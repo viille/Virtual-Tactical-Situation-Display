@@ -384,6 +384,9 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "FUEL WEIGHT PER GALLON", "pounds", (uint)SimConnectDataType.Float64, 0, 10);
         // Not "PRESSURE ALTITUDE": users report that it follows the true altitude.
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "AMBIENT PRESSURE", "millibars", (uint)SimConnectDataType.Float64, 0, 19);
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "SIM ON GROUND", "bool", (uint)SimConnectDataType.Float64, 0, 20);
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "PLANE PITCH DEGREES", "degrees", (uint)SimConnectDataType.Float64, 0, 21);
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "PLANE BANK DEGREES", "degrees", (uint)SimConnectDataType.Float64, 0, 22);
 
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "PLANE LATITUDE", "degrees", (uint)SimConnectDataType.Float64, 0, 11);
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "PLANE LONGITUDE", "degrees", (uint)SimConnectDataType.Float64, 0, 12);
@@ -396,6 +399,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "ATC MODEL", string.Empty, (uint)SimConnectDataType.String32, 0, 18);
         // The scan also returns the user's own aircraft, with an object ID that varies.
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "IS USER SIM", "bool", (uint)SimConnectDataType.Float64, 0, 19);
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "PLANE PITCH DEGREES", "degrees", (uint)SimConnectDataType.Float64, 0, 23);
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "PLANE BANK DEGREES", "degrees", (uint)SimConnectDataType.Float64, 0, 24);
     }
 
     private bool DrainDispatch(NativeSimConnectApi api, IntPtr simHandle)
@@ -560,7 +565,10 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                     ownshipRaw.MagneticVariationDeg,
                     GeoMath.NormalizeDegrees(ownshipRaw.GroundTrackDeg),
                     _sessionGeneration,
-                    PressureAltitude.FromPressure(ownshipRaw.AmbientPressureHpa));
+                    PressureAltitude.FromPressure(ownshipRaw.AmbientPressureHpa),
+                    ownshipRaw.IsOnGround != 0,
+                    -ownshipRaw.PitchDownDeg,
+                    -ownshipRaw.BankLeftDeg);
                 _latestOwnship = ownship;
             }
             if (AarSamplingEnabled) AarPoseSampled?.Invoke(this, ownship);
@@ -600,7 +608,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                 var contact = new TrafficContactState(
                     recv.dwObjectID.ToString(), null, trafficRaw.Latitude, trafficRaw.Longitude,
                     trafficRaw.AltitudeFt, GeoMath.NormalizeDegrees(trafficRaw.HeadingDeg), trafficRaw.SpeedKt, now,
-                    GroundTrackDeg: GeoMath.NormalizeDegrees(trafficRaw.GroundTrackDeg), AircraftType: AircraftTypeMatcher.Normalize(trafficRaw.AtcModel), SimulatorId: simulatorId);
+                    GroundTrackDeg: GeoMath.NormalizeDegrees(trafficRaw.GroundTrackDeg), AircraftType: AircraftTypeMatcher.Normalize(trafficRaw.AtcModel), SimulatorId: simulatorId,
+                    PitchDeg: -trafficRaw.PitchDownDeg, BankDeg: -trafficRaw.BankLeftDeg);
                 _lastTrafficSampleAt = now;
                 _hasReceivedTrafficThisSession = true;
                 if (_ownshipMirrors.Observe(recv.dwObjectID, _latestOwnship, contact, isUserAircraft: trafficRaw.IsUserSim != 0))
@@ -1194,6 +1203,10 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         public double FuelCapacityGallons;
         public double FuelWeightPerGallonLbs;
         public double AmbientPressureHpa;
+        public double IsOnGround;
+        // In MSFS, nose down and left wing down are positive.
+        public double PitchDownDeg;
+        public double BankLeftDeg;
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
@@ -1210,6 +1223,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
         public string AtcModel;
         public double IsUserSim;
+        public double PitchDownDeg;
+        public double BankLeftDeg;
     }
 
     private enum SimConnectRecvId : uint

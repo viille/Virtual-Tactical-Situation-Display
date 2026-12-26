@@ -49,7 +49,8 @@ public sealed class ScopeButtons : ViewModelBase
             Button("LBLLIGHT", "LBL + −", "Background of the labels"),
             Button("KNEE", "KNEE", "Kneepad", true),
             Button("TAC", "TAC", "TacticalLink and refueling", true),
-            Button("WEB", "WEB", "Tablet display on or off")
+            Button("WEB", "WEB", "Tablet display on or off"),
+            Button("REPORT", "REPORT", "Report of your last flights")
         ];
         ShowAllCommand = new RelayCommand(() => Choose(false));
         ShowEssentialCommand = new RelayCommand(() => Choose(true));
@@ -66,11 +67,12 @@ public sealed class ScopeButtons : ViewModelBase
     /// <summary>The buttons that are not on the screen now.</summary>
     public IReadOnlyList<string> Hidden => _hidden;
 
-    /// <summary>For the window. "KNEE-" and "TAC-" are the lines between the buttons at the bottom.</summary>
+    /// <summary>For the window. "KNEE-", "TAC-", and "WEB-" are the lines between the buttons at the bottom.</summary>
     public bool this[string id] => id switch
     {
-        "KNEE-" => this["KNEE"] && (this["TAC"] || this["WEB"]),
-        "TAC-" => this["TAC"] && this["WEB"],
+        "KNEE-" => this["KNEE"] && (this["TAC"] || this["WEB"] || this["REPORT"]),
+        "TAC-" => this["TAC"] && (this["WEB"] || this["REPORT"]),
+        "WEB-" => this["WEB"] && this["REPORT"],
         _ => !_hidden.Contains(id)
     };
 
@@ -83,7 +85,7 @@ public sealed class ScopeButtons : ViewModelBase
     /// <summary>Called when a function may have been turned on or off.</summary>
     public void Refresh()
     {
-        var hidden = All.Where(button => !button.IsShown && !_isInUse(button.Id)).Select(button => button.Id).ToArray();
+        var hidden = All.Where(button => !button.IsShown && !_isInUse(button.Id) || button.Id == "REPORT" && !_settings.FlightReports).Select(button => button.Id).ToArray();
         if (hidden.SequenceEqual(_hidden)) return;
         _hidden = hidden;
         Raise("Item[]");

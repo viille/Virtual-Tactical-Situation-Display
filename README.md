@@ -72,6 +72,7 @@ The buttons are around the scope. The tablet has the same ones in the same place
 - `ATC`: open VATSIM ATC and its frequencies
 - `BE`: bullseye
 - `FUEL`: bingo fuel for an airport or a tanker
+- `REPORT`: times, route, and fuel of your last flights
 
 **Bingo fuel:** press `FUEL` and choose an airport or an available tanker. The scope and the tablet then show the fuel at which you must leave, and how long you can stay. VTSD calls five minutes before that and at bingo fuel, and warns when the destination is out of reach. Bingo fuel is the way in a straight line, at the fuel use measured on this flight, plus your reserve. It does not know the wind on the way, a detour, or an approach, so keep a reserve for them. VTSD needs about 10 NM of flight to measure the fuel use. It works in MSFS and X-Plane 12.
 
@@ -79,7 +80,11 @@ A warning appears at the bottom before you reach the ADIZ and inside it. If you 
 
 The warnings also sound on the computer, not on the tablet. Press `ACK` in the warning to acknowledge it: the sound stops until the situation gets worse. You can also set an `Acknowledge alert (ACK)` hotkey. Until it has a key or button, `ACK HOTKEY NOT SET` at the bottom of the window reminds you; click it to choose one, or to turn the reminder off. Active TSA and TRA areas give a single call before you fly into one, before you leave it, and before its reservation ends. VTSD does not know which area is yours: active areas side by side count as one, so there is no call when you cross into an area that someone else has reserved beside yours. The volume and the output device are in the settings under `Sound`.
 
-**Choose your functions:** the settings have a `Functions` tab, where you can turn off the ADIZ and border warnings, the TSA and TRA calls, bingo fuel, push numbers, and air refueling with its voice calls, TACAN, and tanker tracks. Everything is on at first.
+**Flight report:** VTSD notices your takeoff and landing by itself. After you have parked, `FLIGHT REPORT READY` appears at the bottom. The report has the times, your VATSIM flight plan, the fuel used, given, and received, and the time in TSA and TRA areas, with a `COPY` button for each field. You paste them into the report of your group yourself; VTSD sends the report nowhere. For the flight plan, sign in with VATSIM or set your callsign. VTSD keeps the last 30 flights on your computer.
+
+**Record flights for Tacview:** turn it on in the settings under `Functions`. VTSD then records each flight from taxi to parking: your aircraft, the traffic you see with its symbols, bank and pitch where the simulator gives them, warnings, and refueling steps. `OPEN RECORDINGS` shows the files, which open in Tacview. They have the callsigns and positions of other pilots and stay on your computer, so ask before you share them.
+
+**Choose your functions:** the settings have a `Functions` tab, where you can turn off the ADIZ and border warnings, the TSA and TRA calls, bingo fuel, push numbers, the flight report, and air refueling with its voice calls, TACAN, and tanker tracks. Everything is on at first, except the Tacview recording.
 
 The same tab has a list of the buttons beside the radar. Hide the ones you do not use, or press `ESSENTIAL` for a simple display and `ALL` to bring everything back. Hidden buttons keep their hotkeys. `RNG`, `N/HDG`, `MAP`, warnings, and `BREAKAWAY` always stay, and `DCLR`, `INT`, `KNEE`, and `TAC` come back while they are on. The tablet follows the same choice.
 
@@ -239,6 +244,9 @@ In planned order:
 - [ ] practice mode with a simulated tanker or receiver, for training either role without another pilot
 - [x] first-start guide in three steps: simulator, sign-in, and connection test
 - [x] push numbers for the open ATC frequencies around the aircraft on TacticalLink, anywhere in the world, given out by the server so that everyone in the group has the same ones and a flight can call "push 4" instead of a frequency; ATIS is listed without a number
+- [x] flight report after landing: times, VATSIM flight plan, fuel, and time in training areas, to copy field by field into the report of your group
+- [x] record the flight as a Tacview file, with callsigns, target classifications, bank and pitch, warnings, and refueling events
+- [ ] replay a recorded flight on the scope, always marked as not live
 - [x] choose which buttons you see, with a quick choice of only the essential ones
 
 ### 0.18: shared tactical picture
@@ -257,7 +265,6 @@ In planned order:
 
 - [ ] pick coordinates, times, and frequencies from the briefing, and draw them on the scope after the pilot has checked them
 - [ ] share the mission points with the group
-- [ ] record the flight as a Tacview file, with callsigns, target classifications, warnings, and refueling events, and replay the same file on the scope, always marked as not live
 - [ ] controller view without an own aircraft
 
 ### 0.20: air shows and formation flying

@@ -191,6 +191,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         };
         Bingo = new BingoViewModel(Settings, () => _repository.Ownship, () => (_feed as IOwnFuelSource)?.ReadOwnFuel(), _aarViewModel,
             _atcService.GetCatalogAsync, SaveSettings, _runCts.Token);
+        Flights = CreateFlightLog();
         _aarClient.EventReceived += OnAarEventReceived;
         _feed.ConnectionChanged += OnConnectionChanged;
         _feed.SnapshotReceived += OnSnapshotReceived;
@@ -594,6 +595,9 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public bool TankerGuidance { get => Settings.TankerGuidance; set { Settings.TankerGuidance = value; OnFunctionSwitched(); } }
     public bool TankerTracks { get => Settings.TankerTracks; set { Settings.TankerTracks = value; OnFunctionSwitched(); } }
     public bool RefuelingSounds { get => Settings.RefuelingSounds; set { Settings.RefuelingSounds = value; OnFunctionSwitched(); } }
+
+    public bool FlightReports { get => Settings.FlightReports; set { Settings.FlightReports = value; Flights.OnSwitched(); Buttons.Refresh(); OnFunctionSwitched(); } }
+    public bool RecordFlights { get => Settings.RecordFlights; set { Settings.RecordFlights = value; Flights.OnSwitched(); OnFunctionSwitched(); } }
 
     private void OnFunctionSwitched([System.Runtime.CompilerServices.CallerMemberName] string? name = null)
     {
@@ -1400,6 +1404,8 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             _atcTimer.Stop();
             _runCts.Cancel();
             _alertSoundPlayer.Dispose();
+            Flights.Close();
+            _flightPlans.Dispose();
             Aar.Dispose();
             _aarFuelTransferCoordinator.Dispose();
             _aarClient.Dispose();
@@ -1747,6 +1753,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         // The calls for training areas sound only once. Without sound, only the bingo message has something to acknowledge.
+        Flights.NoteWarning(warning?.Level.ToString() ?? (bingoText.Length > 0 ? "Bingo" : areaWarning is null ? string.Empty : $"{areaWarning.Kind}{areaWarning.Area}"), AlertText);
         var hasSound = warning is not null && Settings.AlertSounds != AlertSoundMode.Off;
         var isBingo = warning is null && bingoText.Length > 0;
         NeedsAck = isBingo || hasSound && (_alertSoundPolicy.NeedsAcknowledgement || bingoText.Length > 0);
@@ -2529,6 +2536,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         SimConnected = connected;
+        if (!connected) Flights.OnDisconnected();
         Raise(nameof(XPlane12AarStatusText));
         Aar.NotifyContextChanged();
         ConnectionText = ConnectionGuidance.DescribeStatus(Settings.DataSourceMode, connected);
@@ -2620,6 +2628,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _adizMonitor.Reset();
         _areaMonitor.Reset();
         Bingo.Reset();
+        Flights.Stop();
         UpdateAlerts();
         TrafficText = "0 contacts";
         _refreshCounter = 0;
@@ -2790,6 +2799,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
         TrafficText = $"{_repository.Count} contacts";
         _refreshCounter++;
+        UpdateFlightLog(snapshot.Ownship);
     }
 
     private void OnTacticalLinkStateChanged(object? sender, EventArgs e)

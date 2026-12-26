@@ -27,7 +27,7 @@ public sealed class ScopeButtonsTests
         Create().ShowEssentialCommand.Execute(null);
         var buttons = Create();
         Assert.True(buttons.ShowsEssential);
-        Assert.Equal(["TGT", "LBL", "TRAIL", "DCLR", "INT", "BE", "MAPLIGHT", "LBLLIGHT", "WEB"], buttons.Hidden);
+        Assert.Equal(["TGT", "LBL", "TRAIL", "DCLR", "INT", "BE", "MAPLIGHT", "LBLLIGHT", "WEB", "REPORT"], buttons.Hidden);
         Assert.True(buttons["LARA"] && buttons["TAC"] && buttons["KNEE-"]);
         Assert.False(buttons["TAC-"]);
         buttons.ShowAllCommand.Execute(null);
