@@ -2,9 +2,13 @@ namespace TacticalDisplay.Core.Models;
 
 public enum ManualAffiliation
 {
+    /// <summary>VTSD chooses the symbol itself. The numbers are in saved files, so new marks go last.</summary>
     Neutral,
     Friendly,
-    Enemy
+    Enemy,
+    Package,
+    Support,
+    Unknown
 }
 
 public sealed class ManualTargetMetadata
