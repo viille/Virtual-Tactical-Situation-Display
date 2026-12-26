@@ -14,9 +14,17 @@ public sealed partial class MsfsTankPriorityReader(Func<string?> aircraftFile, F
     private static readonly string[] PackageFolders = ["Community2024", "Community", "Official2024", "Official2020"];
     private static readonly Dictionary<string, string> LegacyTankIds = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["Center1"] = "center", ["Center2"] = "center2", ["Center3"] = "center3", ["External1"] = "external1", ["External2"] = "external2",
-        ["LeftMain"] = "left-main", ["LeftAux"] = "left-aux", ["LeftTip"] = "left-tip",
-        ["RightMain"] = "right-main", ["RightAux"] = "right-aux", ["RightTip"] = "right-tip"
+        ["Center1"] = "center",
+        ["Center2"] = "center2",
+        ["Center3"] = "center3",
+        ["External1"] = "external1",
+        ["External2"] = "external2",
+        ["LeftMain"] = "left-main",
+        ["LeftAux"] = "left-aux",
+        ["LeftTip"] = "left-tip",
+        ["RightMain"] = "right-main",
+        ["RightAux"] = "right-aux",
+        ["RightTip"] = "right-tip"
     };
     private string? _key;
     private IReadOnlyDictionary<string, int>? _priorities;
