@@ -32,6 +32,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private readonly TacticalLinkClient _tacticalLink;
     private readonly AarClient _aarClient;
     private readonly CallsignSharingClient _callsignSharing;
+    private readonly PushNumberClient _pushNumbers;
     private readonly AarFuelTransferCoordinator _aarFuelTransferCoordinator;
     private AarViewModel? _aarViewModel;
     public AarViewModel Aar => _aarViewModel!;
@@ -164,6 +165,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _tacticalLink = new TacticalLinkClient(CloudBootstrapper.Provider.GetRequiredService<VtsdCloudClient>());
         _aarClient = new AarClient(_tacticalLink, _runCts.Token);
         _callsignSharing = new CallsignSharingClient(_tacticalLink, _runCts.Token);
+        _pushNumbers = new PushNumberClient(_tacticalLink, _runCts.Token);
         _tacticalLink.StateChanged += OnTacticalLinkStateChanged;
         _feed = TrafficFeedFactory.Create(Settings, () => _tacticalLink.NearbyPeers, _callsignSharing);
         _aarFuelTransferCoordinator = new AarFuelTransferCoordinator(_aarClient, () => _feed as IAarFuelAdapter,
@@ -396,8 +398,15 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public IReadOnlyList<AtcListGroup> AtcList
     {
         get => _atcList;
-        private set => SetField(ref _atcList, value);
+        private set
+        {
+            SetField(ref _atcList, value);
+            Raise(nameof(HasPushNumbers));
+        }
     }
+
+    /// <summary>Then ATIS, which has no number, keeps the column empty.</summary>
+    public bool HasPushNumbers => AtcList.Any(group => group.Positions.Any(position => position.PushNumber is not null));
 
     /// <summary>Tells why the list is empty. Without it, a failed download would look like no open ATC.</summary>
     public string AtcListNote
@@ -522,6 +531,17 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             Settings.BingoFuel = value;
             if (!value) Bingo.TurnOff();
             OnFunctionSwitched();
+        }
+    }
+
+    public bool PushNumbers
+    {
+        get => Settings.PushNumbers;
+        set
+        {
+            Settings.PushNumbers = value;
+            OnFunctionSwitched();
+            UpdateAtcSectors();
         }
     }
 
@@ -1351,6 +1371,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             _aarFuelTransferCoordinator.Dispose();
             _aarClient.Dispose();
             _callsignSharing.Dispose();
+            _pushNumbers.Dispose();
             await _tacticalLink.DisposeAsync();
             await _feed.StopAsync();
             if (_feed is IAarBridgeRuntimeStatusSource bridgeStatus) bridgeStatus.BridgeRuntimeStateChanged -= OnAarBridgeRuntimeStateChanged;
@@ -1761,7 +1782,16 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             return;
         }
 
-        SetAtcList(AtcSectorLayout.List(_openAtcSectors, ownship.LatitudeDeg, ownship.LongitudeDeg, Settings.SelectedRangeNm));
+        // The airport of the demo is not real, so it is not sent to the others.
+        var usesPushNumbers = Settings.PushNumbers && !IsDemo;
+        var list = AtcSectorLayout.List(_openAtcSectors, ownship.LatitudeDeg, ownship.LongitudeDeg,
+            usesPushNumbers && _pushNumbers.HasNumbers ? Math.Max(PushNumberClient.ListRangeNm, Settings.SelectedRangeNm) : Settings.SelectedRangeNm);
+        if (usesPushNumbers)
+        {
+            _pushNumbers.Ask(list);
+            list = _pushNumbers.AddNumbers(list);
+        }
+        SetAtcList(list);
         AtcListNote = AtcList.Count > 0 ? string.Empty :
             _atcFailed ? "VATSIM data unavailable" :
             _atcLoading && _openAtcSectors.Count == 0 ? "Loading" : "No open ATC in range";
@@ -1779,7 +1809,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (Describe(list) != Describe(AtcList)) AtcList = list;
 
         static string Describe(IReadOnlyList<AtcListGroup> groups) =>
-            string.Join("\n", groups.Select(group => $"{group.Title}|{string.Join("|", group.Positions.Select(position => position.Label))}"));
+            string.Join("\n", groups.Select(group => $"{group.Title}|{string.Join("|", group.Positions.Select(position => $"{position.PushNumber} {position.Label}"))}"));
     }
 
     private async Task LoadAtcAsync()

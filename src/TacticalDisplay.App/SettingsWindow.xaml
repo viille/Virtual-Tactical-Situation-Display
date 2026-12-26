@@ -132,6 +132,12 @@
                                     <TextBlock Text="The FUEL button: when to leave for an airport or a tanker." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
                                 </StackPanel>
                             </GroupBox>
+                            <GroupBox Header="ATC" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <StackPanel>
+                                    <CheckBox Content="Push numbers" IsChecked="{Binding PushNumbers, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" />
+                                    <TextBlock Text="A short number for each open frequency, the same for everyone on TacticalLink: say &quot;push 4&quot; instead of the frequency. The list then always reaches 100 NM." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
+                                </StackPanel>
+                            </GroupBox>
                             <GroupBox Header="Air Refueling" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
                                 <StackPanel>
                                     <CheckBox Content="Air refueling" IsChecked="{Binding AirRefueling, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" IsEnabled="{Binding CanSwitchAirRefueling}" />

@@ -58,6 +58,7 @@ public sealed class TacticalDisplaySettings
     public bool AdizWarnings { get; set; } = true;
     public bool AreaAlerts { get; set; } = true;
     public bool BingoFuel { get; set; } = true;
+    public bool PushNumbers { get; set; } = true;
     public bool AirRefueling { get; set; } = true;
     /// <summary>The TACAN and the way to the tanker.</summary>
     public bool TankerGuidance { get; set; } = true;

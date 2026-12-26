@@ -79,7 +79,7 @@ A warning appears at the bottom before you reach the ADIZ and inside it. If you 
 
 The warnings also sound on the computer, not on the tablet. Click or tap the warning text to acknowledge it: the sound stops until the situation gets worse. You can also set an `Acknowledge alert (ACK)` hotkey. Active TSA and TRA areas give a single call before you fly into one, before you leave it, and before its reservation ends. VTSD does not know which area is yours: active areas side by side count as one, so there is no call when you cross into an area that someone else has reserved beside yours. The volume and the output device are in the settings under `Sound`.
 
-**Choose your functions:** the settings have a `Functions` tab, where you can turn off the ADIZ and border warnings, the TSA and TRA calls, bingo fuel, and air refueling with its voice calls, TACAN, and tanker tracks. Everything is on at first.
+**Choose your functions:** the settings have a `Functions` tab, where you can turn off the ADIZ and border warnings, the TSA and TRA calls, bingo fuel, push numbers, and air refueling with its voice calls, TACAN, and tanker tracks. Everything is on at first.
 
 The same tab has a list of the buttons beside the radar. Hide the ones you do not use, or press `ESSENTIAL` for a simple display and `ALL` to bring everything back. Hidden buttons keep their hotkeys. `RNG`, `N/HDG`, `MAP`, warnings, and `BREAKAWAY` always stay, and `DCLR`, `INT`, `KNEE`, and `TAC` come back while they are on. The tablet follows the same choice.
 
@@ -151,6 +151,8 @@ Open the settings > `Online` > `VTSD Cloud` to sign in with VATSIM. You can then
 - **Airports:** a dot, with letters for what is open: `D` delivery, `G` ground, `T` tower, and `A` approach
 
 A column beside the scope lists the frequencies: UNICOM first, then the sector you are in, the airports in range from the nearest, and the other sectors. Click its header to fold it.
+
+**Push numbers:** while you are connected to TacticalLink, each frequency has a short number, for example `4  EFHK_TWR  118.600`. Everyone on TacticalLink has the same numbers, so a flight can call "push 4". ATIS has no number. A number stays with its station, also when the controller reconnects within 15 minutes. The list then always reaches 100 NM, so that a called number is not missing because of a shorter range. You can turn the numbers off in the settings under `Functions`.
 
 Sectors are found from the controller's callsign, so the drawn area can differ from the one the controller really covers. Altitude limits are not shown, and positions without a known location are listed under `Settings`.
 
@@ -236,7 +238,7 @@ In planned order:
 - [x] your own colors for active reservations, upcoming reservations, and open ATC, with a button that brings the defaults back; red stays the same for everyone
 - [ ] practice mode with a simulated tanker or receiver, for training either role without another pilot
 - [x] first-start guide in three steps: simulator, sign-in, and connection test
-- [ ] push numbers for the open ATC frequencies around the aircraft on TacticalLink, anywhere in the world, given out by the server so that everyone in the group has the same ones and a flight can call "push 4" instead of a frequency; ATIS is listed without a number
+- [x] push numbers for the open ATC frequencies around the aircraft on TacticalLink, anywhere in the world, given out by the server so that everyone in the group has the same ones and a flight can call "push 4" instead of a frequency; ATIS is listed without a number
 - [x] choose which buttons you see, with a quick choice of only the essential ones
 
 ### 0.18: shared tactical picture

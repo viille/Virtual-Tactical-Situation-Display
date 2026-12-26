@@ -63,7 +63,7 @@ public sealed class SettingsWindowTests
         }
 
         // Every function can be turned off and on.
-        foreach (var name in (string[])["AdizWarnings", "AreaAlerts", "BingoFuel", "AirRefueling", "RefuelingSounds", "TankerGuidance", "TankerTracks"])
+        foreach (var name in (string[])["AdizWarnings", "AreaAlerts", "BingoFuel", "PushNumbers", "AirRefueling", "RefuelingSounds", "TankerGuidance", "TankerTracks"])
         {
             var function = typeof(MainViewModel).GetProperty(name)!;
             var saved = viewModel.Settings.GetType().GetProperty(name)!;

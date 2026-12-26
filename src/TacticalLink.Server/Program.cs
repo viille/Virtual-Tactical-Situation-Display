@@ -10,6 +10,7 @@ using TacticalLink.Server;
 using TacticalLink.Server.Aar;
 using TacticalLink.Server.Callsigns;
 using TacticalLink.Server.Modules;
+using TacticalLink.Server.PushNumbers;
 
 if (args is ["--health-check"]) return await ContainerHealthCheck.RunAsync();
 if (TacticalJwtValidator.FindConfigurationError(Environment.GetEnvironmentVariable("TACTICAL_LINK_JWT_PUBLIC_KEY")) is { } configurationError)
@@ -32,6 +33,7 @@ builder.Services.AddSingleton<AarModuleHandler>();
 builder.Services.AddSingleton<IModuleMessageHandler>(services => services.GetRequiredService<AarModuleHandler>());
 builder.Services.AddHostedService(services => services.GetRequiredService<AarModuleHandler>());
 builder.Services.AddSingleton<IModuleMessageHandler>(new CallsignModuleHandler());
+builder.Services.AddSingleton<IModuleMessageHandler>(new PushNumberModuleHandler());
 builder.Services.AddSingleton<ModuleRouter>();
 builder.Services.AddSingleton<TacticalLinkHub>();
 var app = builder.Build();

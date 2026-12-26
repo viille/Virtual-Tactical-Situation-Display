@@ -2,6 +2,8 @@ namespace TacticalDisplay.Core.Models;
 
 public sealed record AtcPosition(string Callsign, string Frequency)
 {
+    /// <summary>The short number that everyone on TacticalLink has for this station.</summary>
+    public int? PushNumber { get; init; }
     /// <summary>The last part of the callsign, such as TWR.</summary>
     public string Station => Callsign[(Callsign.LastIndexOf('_') + 1)..];
     public string Label => $"{Callsign} {Frequency}";
