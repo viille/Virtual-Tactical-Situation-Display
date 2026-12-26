@@ -512,6 +512,7 @@ public sealed partial class AarViewModel : ViewModelBase
         {
             "TANKER_MODE_JOINED" => "Tanker joined; set reserve and check adapter readiness",
             "TANKER_MODE_LEFT" => "Tanker mode off",
+            "TANKER_TRACK_UPDATED" => state.SharedTrack is null ? "Track removed" : "Track shared",
             "RESERVE_UPDATED" => "Protected reserve updated",
             "TANKER_AVAILABILITY_UPDATED" => state.TankerAvailability == "Available" ? "Tanker available for requests" : "Tanker unavailable",
             "MODULE_ERROR" => state.MaxAllowedKg is { } maximum

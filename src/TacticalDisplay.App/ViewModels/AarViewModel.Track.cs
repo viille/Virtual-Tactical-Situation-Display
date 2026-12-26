@@ -86,6 +86,7 @@ public sealed partial class AarViewModel
         if (!TankerTrack.TryParse(new TankerTrack(latitude, longitude, course, leg, width, _trackTurnsRight, level * 100, speed).ToString(), out var track)) { AarStatusText = "Check the track"; return; }
         _track = track;
         _settings.AarTrack = track.ToString();
+        AarStatusText = "Sending the track";
         UpdatePanel();
         _stateChanged();
         await _client.SetTrackAsync(track.ToString(), _token);
@@ -95,6 +96,7 @@ public sealed partial class AarViewModel
     {
         if (_track is null) return;
         _track = null;
+        AarStatusText = "Track removed";
         UpdatePanel();
         _stateChanged();
         if (ShowTankerSide && _isConnected()) await _client.SetTrackAsync(null, _token);
@@ -146,7 +148,8 @@ public sealed partial class AarViewModel
         var (first, second) = (track.GetPoint(-track.LegNm / 2), track.GetPoint(track.LengthNm / 2 - track.LegNm / 2));
         return new([.. track.GetOutline().Select(point => new AarJoinPoint(point.LatitudeDeg, point.LongitudeDeg))],
             new((first.LatitudeDeg + second.LatitudeDeg) / 2, first.LongitudeDeg + GeoMath.SignedRelativeBearingDeg(first.LongitudeDeg, second.LongitudeDeg) / 2),
-            Point(first), Point(track.GetPoint(-track.LegNm / 2 + 1)), $"{callsign} {FormatLevel(track)}", status, isOwn);
+            // Away from the label in the middle.
+            Point(track.GetPoint(-track.LegNm / 5 - 1)), Point(track.GetPoint(-track.LegNm / 5)), $"{callsign} {FormatLevel(track)}", status, isOwn);
     }
 
     internal static string DescribeTrack(TankerTrack track, AarMover? tanker, DateTimeOffset now)
