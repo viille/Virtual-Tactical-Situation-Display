@@ -409,6 +409,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     /// <summary>Without the panel, the breakaway button is beside the radar.</summary>
     public bool ShowBreakawayButton => !ShowAarPanel && _aarViewModel?.HasAarOperation == true;
 
+    /// <summary>Only with the panel open: a single tanker is selected without being asked for.</summary>
+    public AarJoinPoint? AarJoinPoint => ShowAarPanel ? _aarViewModel?.JoinPoint : null;
+
     public void SetAarPanelOpen(bool isOpen)
     {
         _aarPanelOpen = isOpen;
@@ -433,6 +436,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _wasRefueling = isRefueling;
         Raise(nameof(CanShowAarPanel));
         Raise(nameof(ShowBreakawayButton));
+        Raise(nameof(AarJoinPoint));
         if (ShowAarPanel == _wasAarPanelShown) return;
         _wasAarPanelShown = ShowAarPanel;
         // The frequency list needs the same space, so it folds until the panel closes.
@@ -2723,7 +2727,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private void OnAarViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(AarViewModel.AarFuelUnit)) SaveSettings();
-        if (e.PropertyName is nameof(AarViewModel.PanelStepText) or nameof(AarViewModel.CanUseAar)) UpdateAarPanel();
+        if (e.PropertyName is nameof(AarViewModel.PanelStepText) or nameof(AarViewModel.CanUseAar) or nameof(AarViewModel.JoinPoint)) UpdateAarPanel();
         Raise($"Aar.{e.PropertyName}");
     }
     private void SelectMsfs2024CommunityFolder()

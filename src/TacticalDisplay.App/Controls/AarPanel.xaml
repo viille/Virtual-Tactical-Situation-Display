@@ -1,6 +1,7 @@
 <UserControl x:Class="TacticalDisplay.App.Controls.AarPanel"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:TacticalDisplay.App.Controls"
              Foreground="#D9F2EC" FontFamily="Consolas" FontSize="12">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="Visible" />
@@ -154,7 +155,7 @@
 
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" Visibility="{Binding ShowTankerSide, Converter={StaticResource Visible}}">
                 <TextBlock DockPanel.Dock="Right" Text="{Binding GiveLeftText}" FontWeight="Bold" ToolTip="Fuel above your protected reserve" />
-                <TextBlock Text="GIVE LEFT" Style="{StaticResource Caption}" />
+                <TextBlock Style="{StaticResource Caption}" ToolTip="The TACAN channel is for the radio; the TACAN of your aircraft does not send it."><Run Text="TACAN" /> <Run Text="{Binding TacanChannel, Mode=OneWay}" />  <Run Text="GIVE LEFT" /></TextBlock>
             </DockPanel>
             <StackPanel DockPanel.Dock="Top">
                 <TextBlock Text="{Binding PartnerTitle}" FontSize="17" FontWeight="Bold">
@@ -169,6 +170,15 @@
                 <TextBlock Text="{Binding PartnerDetail}">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+                            <Style.Triggers>
+                                <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Text="{Binding ArrivalText}" FontWeight="Bold" Foreground="#83F2D0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
                             <Style.Triggers>
                                 <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
                             </Style.Triggers>
@@ -295,6 +305,27 @@
 
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
+                    <DockPanel Margin="0,0,0,8" Visibility="{Binding ShowTacan, Converter={StaticResource Visible}}">
+                        <StackPanel DockPanel.Dock="Left" Width="96" Margin="0,0,8,0" ToolTip="Bearing and distance to the tanker over TacticalLink. The channel is for the radio; the TACAN of your aircraft does not receive it.">
+                            <TextBlock HorizontalAlignment="Center" Style="{StaticResource Caption}"><Run Text="TACAN" /> <Run Text="{Binding TacanChannel, Mode=OneWay}" /></TextBlock>
+                            <local:TacanDial Width="92" Height="92" Margin="0,2" CardDeg="{Binding TacanCardDeg, Mode=OneWay}" NeedleDeg="{Binding TacanNeedleDeg, Mode=OneWay}" />
+                            <TextBlock Text="{Binding TacanBearing}" HorizontalAlignment="Center" FontWeight="Bold" />
+                        </StackPanel>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding TacanDistance}" FontSize="19" FontWeight="Bold" />
+                            <TextBlock Text="{Binding JoinTitle}" FontSize="16" FontWeight="Bold" Foreground="#83F2D0" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <TextBlock Text="{Binding JoinDetail}" Style="{StaticResource Caption}" />
+                            <TextBlock Text="{Binding JoinAltitude}" FontWeight="Bold" Margin="0,4,0,0" ToolTip="Join 1000 FT below the tanker">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsJoinAltitudeWrong}" Value="True"><Setter Property="Foreground" Value="#F0C060" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </DockPanel>
                     <Grid Margin="0,0,0,6" Visibility="{Binding ShowFuelFigures, Converter={StaticResource Visible}}">
                         <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0">
@@ -326,7 +357,10 @@
                         <ListBox ItemsSource="{Binding AarPendingRequests}" SelectedItem="{Binding SelectedAarRequest}" MaxHeight="120" MinHeight="26" Margin="0,2,0,4">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding RangeText}" Style="{StaticResource Caption}" />
+                                    </StackPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>

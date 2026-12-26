@@ -7,18 +7,25 @@ public static class TacticalInterceptCalculator
 {
     public static InterceptSolution Calculate(OwnshipState ownship, ComputedTarget target)
     {
-        var ownSpeedKt = ownship.SpeedKt ?? 0;
-        var targetSpeedKt = target.SpeedKt ?? 0;
-        var targetHeadingDeg = target.HeadingDeg ?? 0;
         // A moving target without a heading has no known course; assuming north would point the wrong way.
-        if (ownSpeedKt <= 1 || target.RangeNm <= 0 || (target.HeadingDeg is null && targetSpeedKt > 1))
+        if (target.HeadingDeg is null && target.SpeedKt > 1)
         {
             return InterceptSolution.None;
         }
 
-        var targetBearingRad = target.BearingDegTrue * System.Math.PI / 180.0;
-        var targetX = target.RangeNm * System.Math.Sin(targetBearingRad);
-        var targetY = target.RangeNm * System.Math.Cos(targetBearingRad);
+        return Calculate(ownship.LatitudeDeg, ownship.LongitudeDeg, ownship.SpeedKt ?? 0, target.RangeNm, target.BearingDegTrue, target.HeadingDeg ?? 0, target.SpeedKt ?? 0);
+    }
+
+    public static InterceptSolution Calculate(double latitudeDeg, double longitudeDeg, double ownSpeedKt, double rangeNm, double bearingDegTrue, double targetHeadingDeg, double targetSpeedKt)
+    {
+        if (ownSpeedKt <= 1 || rangeNm <= 0)
+        {
+            return InterceptSolution.None;
+        }
+
+        var targetBearingRad = bearingDegTrue * System.Math.PI / 180.0;
+        var targetX = rangeNm * System.Math.Sin(targetBearingRad);
+        var targetY = rangeNm * System.Math.Cos(targetBearingRad);
         var targetHeadingRad = targetHeadingDeg * System.Math.PI / 180.0;
         var targetVelocityX = targetSpeedKt * System.Math.Sin(targetHeadingRad);
         var targetVelocityY = targetSpeedKt * System.Math.Cos(targetHeadingRad);
@@ -41,8 +48,8 @@ public static class TacticalInterceptCalculator
 
         var headingDeg = GeoMath.NormalizeDegrees(System.Math.Atan2(interceptX, interceptY) * 180.0 / System.Math.PI);
         var destination = GeoMath.DestinationPoint(
-            ownship.LatitudeDeg,
-            ownship.LongitudeDeg,
+            latitudeDeg,
+            longitudeDeg,
             headingDeg,
             interceptRange);
 

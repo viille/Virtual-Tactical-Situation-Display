@@ -49,6 +49,18 @@ public sealed record WebAarPanel
     public string PlannedAmount { get; init; } = "";
     public string Reserve { get; init; } = "";
     public string Status { get; init; } = "";
+    public bool ShowTacan { get; init; }
+    public string TacanChannel { get; init; } = "";
+    public string TacanBearing { get; init; } = "";
+    public string TacanDistance { get; init; } = "";
+    public double TacanCard { get; init; }
+    public double? TacanNeedle { get; init; }
+    public string JoinTitle { get; init; } = "";
+    public string JoinDetail { get; init; } = "";
+    public string JoinAltitude { get; init; } = "";
+    public bool IsJoinAltitudeWrong { get; init; }
+    public AarJoinPoint? JoinPoint { get; init; }
+    public string Arrival { get; init; } = "";
     public IReadOnlyList<Item> Queue { get; init; } = [];
     public IReadOnlyList<Item> Tankers { get; init; } = [];
     public IReadOnlyList<Item> Receivers { get; init; } = [];
@@ -98,7 +110,19 @@ public sealed record WebAarPanel
         PlannedAmount = aar.AarPlannedAmountText,
         Reserve = aar.AarProtectedReserveKgText,
         Status = aar.AarStatusText,
-        Queue = [.. aar.AarPendingRequests.Select(request => new Item(request.RequestId, request.DisplayText, "", "", request == aar.SelectedAarRequest))],
+        ShowTacan = aar.ShowTacan,
+        TacanChannel = aar.TacanChannel,
+        TacanBearing = aar.TacanBearing,
+        TacanDistance = aar.TacanDistance,
+        TacanCard = aar.TacanCardDeg,
+        TacanNeedle = aar.TacanNeedleDeg,
+        JoinTitle = aar.JoinTitle,
+        JoinDetail = aar.JoinDetail,
+        JoinAltitude = aar.JoinAltitude,
+        IsJoinAltitudeWrong = aar.IsJoinAltitudeWrong,
+        JoinPoint = aar.JoinPoint,
+        Arrival = aar.ArrivalText,
+        Queue = [.. aar.AarPendingRequests.Select(request => new Item(request.RequestId, request.DisplayText, "", request.RangeText, request == aar.SelectedAarRequest))],
         Tankers = Peers(aar.AvailableAarTankers, aar.SelectedAarTanker),
         Receivers = Peers(aar.AvailableAarReceivers, aar.SelectedAarReceiver)
     };

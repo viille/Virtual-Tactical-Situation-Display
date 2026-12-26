@@ -1280,11 +1280,22 @@ public sealed class WebDisplayServer : IAsyncDisposable
     .aar-scroll > div:not(.aar-row):not(.aar-figures):not(.aar-bar):not(.aar-list), .aar-scroll details > div, .aar-group { display: flex; flex-direction: column; gap: 6px; }
     .aar-figures { display: grid; grid-template-columns: repeat(3, 1fr); }
     .aar-figures b { display: block; font-size: 20px; }
+    .aar-tacan { flex-wrap: nowrap; align-items: center; gap: 10px; }
+    .aar-dial { flex: none; width: 104px; text-align: center; }
+    .aar-dial svg { display: block; width: 100px; height: 100px; margin: 2px auto; fill: none; stroke: #d9f2ec; }
+    .aar-dial circle { fill: #0b171d; stroke: #617480; }
+    .aar-dial text { fill: #d9f2ec; stroke: none; font: 11px Consolas, monospace; text-anchor: middle; }
+    #tacanNeedle { stroke: #83f2d0; stroke-width: 2.5; }
+    .aar-guide { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .aar-far { font-size: 20px; }
+    .aar-lines { white-space: pre-line; }
+    #joinAltitude.wrong { color: #f0c060; }
     .aar-bar { height: 8px; background: #283843; }
     .aar-bar div { height: 100%; background: #3ccb7f; }
     .aar-list { border: 1px solid #3d5360; background: #0b171d; min-height: 26px; }
     .aar-panel .aar-list button { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; border-color: transparent; background: none; text-align: left; font-weight: 400; }
     .aar-panel .aar-list button.active { border-color: #83f2d0; background: #283843; color: inherit; }
+    .aar-list button > :last-child { flex: none; white-space: nowrap; font-size: 12px; }
     .aar-choice { display: flex; }
     .aar-choice button { flex: 1; }
     .aar-panel .aar-choice button.active { border-color: #83f2d0; background: #2f6b62; color: #fff; }
@@ -1584,8 +1595,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
       <details id="atcPanel" class="atc-panel" open hidden><summary>ATC</summary><div id="atcList"></div></details>
       <section id="aarPanel" class="aar-panel" aria-label="Refueling" hidden>
         <div class="aar-lost" id="aarLost" role="alert" hidden>NO CONNECTION TO VTSD<br>Use the computer</div>
-        <div class="aar-between" data-show="isTanker"><span class="muted">GIVE LEFT</span><b data-text="giveLeft"></b></div>
-        <div data-show="partnerTitle"><div class="aar-title" data-text="partnerTitle"></div><div class="muted" data-text="partnerDetail"></div></div>
+        <div class="aar-between" data-show="isTanker"><span class="muted">TACAN <span data-text="tacanChannel"></span> &nbsp;GIVE LEFT</span><b data-text="giveLeft"></b></div>
+        <div data-show="partnerTitle"><div class="aar-title" data-text="partnerTitle"></div><div class="muted" data-text="partnerDetail"></div><b class="aar-call" data-text="arrival"></b></div>
         <div class="aar-signal">
           <div class="aar-lamps">
             <div class="aar-lamp" data-light="red" style="background:#ff4a4a"></div>
@@ -1601,6 +1612,19 @@ public sealed class WebDisplayServer : IAsyncDisposable
         <div data-show="call"><span class="muted">SAY</span> <span class="aar-call" data-text="call"></span></div>
         <button type="button" class="aar-main" data-aar="step" data-show="showStep" data-enable="canStep" data-text="stepText"></button>
         <div class="aar-scroll">
+          <div class="aar-row aar-tacan" data-show="showTacan">
+            <div class="aar-dial">
+              <span class="muted">TACAN <span data-text="tacanChannel"></span></span>
+              <svg viewBox="-46 -46 92 92" aria-hidden="true"><circle r="45"/><g id="tacanCard"><g transform="rotate(0)"><line y1="-45" y2="-40"/><text y="-29">N</text></g><g transform="rotate(30)"><line y1="-45" y2="-40"/></g><g transform="rotate(60)"><line y1="-45" y2="-40"/></g><g transform="rotate(90)"><line y1="-45" y2="-40"/><text y="-29">E</text></g><g transform="rotate(120)"><line y1="-45" y2="-40"/></g><g transform="rotate(150)"><line y1="-45" y2="-40"/></g><g transform="rotate(180)"><line y1="-45" y2="-40"/><text y="-29">S</text></g><g transform="rotate(210)"><line y1="-45" y2="-40"/></g><g transform="rotate(240)"><line y1="-45" y2="-40"/></g><g transform="rotate(270)"><line y1="-45" y2="-40"/><text y="-29">W</text></g><g transform="rotate(300)"><line y1="-45" y2="-40"/></g><g transform="rotate(330)"><line y1="-45" y2="-40"/></g></g><path d="M0-5V6M-5 0H5"/><path id="tacanNeedle" d="M0-9V-28M-5-21L0-28L5-21"/></svg>
+              <b data-text="tacanBearing"></b>
+            </div>
+            <div class="aar-guide">
+              <b class="aar-far" data-text="tacanDistance"></b>
+              <b class="aar-title aar-call" data-text="joinTitle"></b>
+              <span class="muted aar-lines" data-text="joinDetail"></span>
+              <b id="joinAltitude" data-text="joinAltitude"></b>
+            </div>
+          </div>
           <div class="aar-figures" data-show="showFuel">
             <div><span class="muted" data-text="movedLabel"></span><b data-text="moved"></b><span class="muted" data-text="unit"></span></div>
             <div><span class="muted">RATE</span><b data-text="rate"></b><span class="muted" data-text="unit"></span><span class="muted">/MIN</span></div>
@@ -2182,6 +2206,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         for (const target of targets) drawTrail(target, center, radius);
       }
       drawIntercept(center, radius);
+      drawJoinPoint(center, radius);
       drawOwnship(center, radius);
       for (const target of targets) drawTarget(target, center, radius);
       if (snapshot.demoBanner) drawCenteredText(snapshot.demoBanner, center.x, h - 22, '#f0c060', 15, '700');
@@ -2536,6 +2561,11 @@ public sealed class WebDisplayServer : IAsyncDisposable
       // What is being typed stays until it has been sent.
       for (const input of aarInputs) if (!input.dataset.typed && input.value !== (aar[input.dataset.value] || '')) input.value = aar[input.dataset.value] || '';
       document.getElementById('aarProgress').style.width = `${Math.round((aar.progress || 0) * 100)}%`;
+      document.getElementById('tacanCard').setAttribute('transform', `rotate(${-(aar.tacanCard || 0)})`);
+      const needle = document.getElementById('tacanNeedle');
+      needle.style.display = Number.isFinite(aar.tacanNeedle) ? '' : 'none';
+      needle.setAttribute('transform', `rotate(${aar.tacanNeedle || 0})`);
+      document.getElementById('joinAltitude').classList.toggle('wrong', !!aar.isJoinAltitudeWrong);
       document.getElementById('aarStatus').textContent = Date.now() < aarNotice.until ? aarNotice.text : aar.status || '';
     }
 
@@ -2752,6 +2782,25 @@ public sealed class WebDisplayServer : IAsyncDisposable
         ctx.strokeRect(p.x - 11 * scale, p.y - 11 * scale, 22 * scale, 22 * scale);
       }
       if (snapshot.labelMode !== 'Off') drawLabel(target, p);
+      ctx.restore();
+    }
+
+    function drawJoinPoint(center, radius) {
+      const join = aarOpen && snapshot?.ownship && snapshot.aar?.joinPoint;
+      if (!join) return;
+      const point = projectGeo(join.latitudeDeg, join.longitudeDeg, center, radius, false);
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+      ctx.save();
+      ctx.strokeStyle = '#83f2d0';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(center.x, center.y);
+      ctx.lineTo(point.x, point.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      circle(point.x, point.y, 8, false);
+      drawCenteredText('JOIN', point.x, point.y + 17, '#83f2d0', 12, '700');
       ctx.restore();
     }
 

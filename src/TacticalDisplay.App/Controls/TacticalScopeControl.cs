@@ -7,6 +7,7 @@ using TacticalDisplay.Core.Models;
 using TacticalDisplay.Core.Services;
 using TacticalDisplay.App.Rendering;
 using TacticalDisplay.App.Cloud;
+using TacticalDisplay.App.ViewModels;
 
 namespace TacticalDisplay.App.Controls;
 
@@ -99,6 +100,19 @@ public sealed class TacticalScopeControl : FrameworkElement
         typeof(string),
         typeof(TacticalScopeControl),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty JoinPointProperty = DependencyProperty.Register(
+        nameof(JoinPoint),
+        typeof(AarJoinPoint),
+        typeof(TacticalScopeControl),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Where the receiver meets the tanker.</summary>
+    public AarJoinPoint? JoinPoint
+    {
+        get => (AarJoinPoint?)GetValue(JoinPointProperty);
+        set => SetValue(JoinPointProperty, value);
+    }
 
     public static readonly DependencyProperty InterceptSelectionArmedProperty = DependencyProperty.Register(
         nameof(InterceptSelectionArmed),
@@ -204,6 +218,7 @@ public sealed class TacticalScopeControl : FrameworkElement
         DrawOptionalOverlay(() => CollectionOverlayLayer.Draw(dc, CloudMapFeatures, Picture, Settings, center, radius,
             ownshipHeadingDeg, VisualTreeHelper.GetDpi(this).PixelsPerDip));
         DrawOptionalOverlay(() => DrawIntercept(dc, center, radius, ownshipHeadingDeg));
+        DrawOptionalOverlay(() => DrawJoinPoint(dc, center, radius, ownshipHeadingDeg));
         DrawOwnship(dc, center, ownshipHeadingDeg);
         if (Picture.OutdatedText is { } outdated)
             DrawCenteredText(dc, outdated, center.X, center.Y + 44, Color.FromRgb(255, 120, 120), 15, FontWeights.Bold);
@@ -902,6 +917,27 @@ public sealed class TacticalScopeControl : FrameworkElement
         }
 
         DrawInterceptReadout(dc, target, solution, center);
+    }
+
+    private void DrawJoinPoint(DrawingContext dc, Point center, double radius, double ownshipHeadingDeg)
+    {
+        if (Picture is null || Settings is null || JoinPoint is not { } join) return;
+        var point = ProjectGeographicPoint(join.LatitudeDeg, join.LongitudeDeg, center, radius, ownshipHeadingDeg, clampToRange: false);
+        if (!IsDrawableOverlayPoint(point.X, point.Y)) return;
+        dc.DrawLine(JoinLinePen, center, point);
+        dc.DrawEllipse(null, JoinPen, point, 8, 8);
+        DrawCenteredText(dc, "JOIN", point.X, point.Y + 17, JoinColor, 12, FontWeights.Bold);
+    }
+
+    private static readonly Color JoinColor = Color.FromRgb(131, 242, 208);
+    private static readonly Pen JoinPen = CreateFrozenPen(JoinColor, 1.6);
+    private static readonly Pen JoinLinePen = CreateJoinLinePen();
+
+    private static Pen CreateJoinLinePen()
+    {
+        var pen = new Pen(CreateFrozenBrush(JoinColor), 1.2) { DashStyle = new DashStyle([6, 4], 0) };
+        pen.Freeze();
+        return pen;
     }
 
     private Point ProjectTargetPoint(ComputedTarget target, Point center, double radius, double ownshipHeadingDeg)

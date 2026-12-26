@@ -129,7 +129,8 @@ public sealed partial class AarViewModel
         PanelStepText = step.Text;
         _panelStep = step.Command is { } command && (operation is null || CanRunOperationCommand(command)) ? step.Command : null;
         if (step.Command == "START_TRANSFER" && _panelStep is null && _isConnected()) SignalDetail = "Fuel link to the simulator is not ready. See AAR BRIDGE in the status bar.";
-        foreach (var option in _availableTankers.Concat(_availableReceivers)) option.RangeText = GetRangeText(option.ParticipantId, now);
+        foreach (var option in _availableTankers) option.RangeText = GetRangeText(option.ParticipantId, now);
+        UpdateRendezvous(operation, now);
 
         foreach (var name in PanelProperties) Raise(name);
         PanelStepCommand.RaiseCanExecuteChanged();
@@ -162,6 +163,8 @@ public sealed partial class AarViewModel
         nameof(ShowTankerSide), nameof(ShowReceiverSide), nameof(HasShownOperation), nameof(ShowRequestForm), nameof(ShowFuelFigures), nameof(ShowTankerFuelPlan),
         nameof(CanChangeOperationMode), nameof(ShowPanelStep), nameof(OperationModeButtonText), nameof(IsDryOperation), nameof(PartnerTitle), nameof(PartnerDetail),
         nameof(GiveLeftText), nameof(SignalTitle), nameof(SignalDetail), nameof(CallText), nameof(SignalLight), nameof(IsSignalFlashing), nameof(FuelMovedText), nameof(FuelMovedLabel),
-        nameof(FuelRateText), nameof(FuelThirdText), nameof(FuelThirdLabel), nameof(FuelProgress), nameof(PanelStepText)
+        nameof(FuelRateText), nameof(FuelThirdText), nameof(FuelThirdLabel), nameof(FuelProgress), nameof(PanelStepText),
+        nameof(ShowTacan), nameof(TacanChannel), nameof(TacanBearing), nameof(TacanDistance), nameof(TacanCardDeg), nameof(TacanNeedleDeg), nameof(JoinTitle), nameof(JoinDetail),
+        nameof(JoinAltitude), nameof(IsJoinAltitudeWrong), nameof(JoinPoint), nameof(ArrivalText)
     ];
 }

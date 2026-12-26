@@ -529,6 +529,7 @@
                                                            Airspaces="{Binding Airspaces}"
                                                            AtcSectors="{Binding AtcSectors}"
                                                            InterceptTargetId="{Binding InterceptTargetId}"
+                                                           JoinPoint="{Binding AarJoinPoint}"
                                                            InterceptSelectionArmed="{Binding InterceptSelectionArmed}"
                                                            TargetLabelBackgroundOpacity="{Binding Settings.MapLabelBackgroundOpacity}"
                                                            ManualTargetMetadata="{Binding ManualTargetMetadata}" />

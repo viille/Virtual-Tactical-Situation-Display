@@ -11,8 +11,28 @@ using TacticalDisplay.Core.Models;
 namespace TacticalDisplay.App.ViewModels;
 
 public sealed record AarPendingRequestDisplay(string RequestId, string Callsign, string StatusText,
-    string Source, string RequestMode, string? AmountText)
+    string Source, string RequestMode, string? AmountText) : INotifyPropertyChanged
 {
+    private string _rangeText = string.Empty;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>Distance and arrival time. It changes all the time, so it is not part of the identity.</summary>
+    public string RangeText
+    {
+        get => _rangeText;
+        set
+        {
+            if (_rangeText == value) return;
+            _rangeText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RangeText)));
+        }
+    }
+
+    public bool Equals(AarPendingRequestDisplay? other) => other is not null && RequestId == other.RequestId && Callsign == other.Callsign && StatusText == other.StatusText
+        && Source == other.Source && RequestMode == other.RequestMode && AmountText == other.AmountText;
+    public override int GetHashCode() => HashCode.Combine(RequestId, Callsign, StatusText, Source, RequestMode, AmountText);
+
     internal const string DryHookup = "DRY-HOOKUP";
     public string DisplayText => $"{Callsign} · {(RequestMode == DryHookup ? DryHookup : AmountText ?? RequestMode)}" + (Source.Length == 0 ? string.Empty : $" · {Source}");
 }
@@ -164,7 +184,7 @@ public sealed partial class AarViewModel : ViewModelBase
     public IReadOnlyList<AarPeerOption> AvailableAarTankers => _availableTankers;
     public IReadOnlyList<AarPeerOption> AvailableAarReceivers => _availableReceivers;
     public ObservableCollection<AarPendingRequestDisplay> AarPendingRequests => _pendingRequests;
-    public AarPeerOption? SelectedAarTanker { get => _selectedTanker; set => SetField(ref _selectedTanker, value); }
+    public AarPeerOption? SelectedAarTanker { get => _selectedTanker; set { if (_selectedTanker == value) return; SetField(ref _selectedTanker, value); UpdatePanel(); } }
     public AarPeerOption? SelectedAarReceiver { get => _selectedReceiver; set => SetField(ref _selectedReceiver, value); }
     public AarPendingRequestDisplay? SelectedAarRequest { get => _selectedRequest; set { if (_selectedRequest == value) return; SetField(ref _selectedRequest, value); UpdatePanel(); } }
     public string AarProtectedReserveKgText { get => _reserveText; set => SetField(ref _reserveText, value); }
