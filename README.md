@@ -242,7 +242,6 @@ In planned order:
 - [x] bingo fuel: when to leave for the selected airport or tanker
 - [x] settings in their own window, so that the scope keeps its size
 - [x] your own colors for active reservations, upcoming reservations, and open ATC, with a button that brings the defaults back; red stays the same for everyone
-- [ ] practice mode with a simulated tanker or receiver, for training either role without another pilot
 - [x] first-start guide in three steps: simulator, sign-in, and connection test
 - [x] push numbers for the open ATC frequencies around the aircraft on TacticalLink, anywhere in the world, given out by the server so that everyone in the group has the same ones and a flight can call "push 4" instead of a frequency; ATIS is listed without a number
 - [x] flight report after landing: times, VATSIM flight plan, fuel, and time in training areas, to copy field by field into the report of your group
@@ -261,6 +260,7 @@ In planned order:
 - [ ] flight overview: fuel and state of every member in the `GROUP` list
 - [ ] grouping of close targets into one symbol with count and altitude
 - [ ] picture call: the situation as one line to read on the radio or hear as live speech (Kokoro, an optional download)
+- [ ] practice mode for refueling with a simulated tanker or receiver, for training either role without another pilot; the tanker can also appear in the simulator through a JoinFS recording
 
 ### 0.19: from plan to debrief
 
