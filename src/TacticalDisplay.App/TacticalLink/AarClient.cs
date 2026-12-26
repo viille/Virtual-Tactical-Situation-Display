@@ -39,7 +39,9 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
     public Task<string> SetTankerAvailabilityAsync(bool available, CancellationToken token) =>
         SendAsync("SET_TANKER_AVAILABILITY", null, new { availability = available ? "Available" : "Unavailable" }, token);
 
-    public Task<string> JoinTankerAsync(CancellationToken token) => SendAsync("JOIN_AS_TANKER", null, new { }, token);
+    /// <param name="severalReceivers">An older server ignores this and serves one receiver at a time.</param>
+    public Task<string> JoinTankerAsync(bool severalReceivers, CancellationToken token) =>
+        severalReceivers ? SendAsync("JOIN_AS_TANKER", null, new { severalReceivers }, token) : SendAsync("JOIN_AS_TANKER", null, new { }, token);
     public Task<string> LeaveTankerAsync(CancellationToken token) => SendAsync("LEAVE_TANKER_MODE", null, new { }, token);
     /// <summary>Null takes the track away.</summary>
     public Task<string> SetTrackAsync(string? track, CancellationToken token) => SendAsync("SET_TANKER_TRACK", null, new { track }, token);
@@ -61,16 +63,23 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
     public Task<string> MoveQueueEntryAsync(string requestId, int position, CancellationToken token) =>
         SendAsync("MOVE_QUEUE_ENTRY", null, new { requestId, position }, token);
 
-    public Task<string> RespondToRequestAsync(string requestId, bool accept, string? transferMode, double? plannedKg, CancellationToken token)
+    public Task<string> RespondToRequestAsync(string requestId, bool accept, string? transferMode, double? plannedKg, CancellationToken token, string? station = null)
     {
         var payload = new Dictionary<string, object?> { ["requestId"] = requestId, ["transferMode"] = transferMode };
         if (plannedKg.HasValue) payload["plannedKg"] = plannedKg.Value;
+        if (station is not null) payload["station"] = station;
         return SendAsync(accept ? "ACCEPT_REQUEST" : "REJECT_REQUEST", null, payload, token);
     }
 
     /// <param name="transferMode">Null accepts the request in the mode that it was made in.</param>
-    public Task<string> AcceptRequestAsync(string requestId, string? transferMode, double? plannedKg, CancellationToken token) =>
-        RespondToRequestAsync(requestId, accept: true, transferMode, plannedKg, token);
+    public Task<string> AcceptRequestAsync(string requestId, string? transferMode, double? plannedKg, CancellationToken token, string? station = null) =>
+        RespondToRequestAsync(requestId, accept: true, transferMode, plannedKg, token, station);
+
+    public Task<string> SetStationAsync(string operationId, string station, CancellationToken token) =>
+        SendAsync("SET_STATION", operationId, new { station }, token);
+
+    /// <summary>Everyone who is behind this tanker.</summary>
+    public Task<string> BreakawayAllAsync(CancellationToken token) => SendAsync("BREAKAWAY", null, new { all = true }, token);
 
     public Task<string> RejectRequestAsync(string requestId, CancellationToken token) =>
         RespondToRequestAsync(requestId, accept: false, null, null, token);
@@ -113,8 +122,18 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
         return SendAsync("POSE_UPDATE", null, pose with { TimestampUtc = pose.TimestampUtc + _transport.ServerClockOffset }, token);
     }
 
-    public Task<string> PublishFuelStatusAsync(double currentFuelKg, double capacityKg, bool adapterReady, string? appliedOperationId, double lastAppliedTransferredKg, CancellationToken token) =>
-        SendAsync("FUEL_STATUS", null, new { currentFuelKg, capacityKg, adapterReady, appliedOperationId, lastAppliedTransferredKg }, token);
+    public Task<string> PublishFuelStatusAsync(double currentFuelKg, double capacityKg, bool adapterReady, string? appliedOperationId, double lastAppliedTransferredKg, CancellationToken token,
+        IReadOnlyList<KeyValuePair<string, double>>? appliedOperations = null) =>
+        SendAsync("FUEL_STATUS", null, new
+        {
+            currentFuelKg,
+            capacityKg,
+            adapterReady,
+            appliedOperationId,
+            lastAppliedTransferredKg,
+            // A tanker with several receivers reports what it has given to each of them.
+            appliedOperations = appliedOperations?.Select(item => new { operationId = item.Key, transferredKg = item.Value }).ToArray()
+        }, token);
 
     public Task RefreshStateAsync(CancellationToken token) => SendAsync("GET_STATE", null, new { }, token);
 
@@ -162,6 +181,10 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
         var ownPending = state.OwnPendingRequestId;
         var ownTanker = state.OwnTankerParticipantId;
         var fuel = state.FuelSummary;
+        var several = state.SeveralReceivers;
+        var stations = state.Stations;
+        var proposals = state.Proposals;
+        var ownPosition = state.OwnQueuePosition;
         var transferMode = state.TransferMode;
         var lastError = message.Kind == "MODULE_ERROR" && StringValue(payload, "message", out var errorText) ? errorText : null;
         // The only command that a server before 0.17 does not know.
@@ -183,29 +206,42 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
             if (TryObject(payload, "queue", out var queue))
             {
                 ReadQueue(queue, out pending, out committedNext);
+                (several, stations, proposals) = ReadStations(queue);
             }
             else
             {
                 pending = [];
                 committedNext = null;
+                (several, stations, proposals) = (false, [], AarState.Empty.Proposals);
             }
             fuel = TryObject(payload, "fuel", out var fuelNode) ? ReadFuelSummary(fuelNode) : null;
             ownPending = StringValue(payload, "ownPendingRequestId", out var pendingId) ? pendingId : null;
+            ownPosition = TryObject(payload, "ownQueuePosition", out var place) ? ReadQueuePosition(place) : null;
         }
         else if (message.Kind == "QUEUE_UPDATED")
         {
             var queueUpdate = TryObject(payload, "queue", out var nestedQueue) ? nestedQueue : payload;
             ReadQueue(queueUpdate, out pending, out committedNext);
+            (several, stations, proposals) = ReadStations(queueUpdate);
+        }
+        else if (message.Kind == "QUEUE_POSITION")
+        {
+            ownPosition = ReadQueuePosition(payload);
+        }
+        else if (message.Kind is "TANKER_MODE_JOINED" or "TANKER_MODE_LEFT")
+        {
+            (several, stations, proposals) = (BooleanValue(payload, "severalReceivers"), [], AarState.Empty.Proposals);
         }
 
         if (message.Kind is "REQUEST_ACCEPTED" or "OPERATION_STATE" or "OPERATION_SNAPSHOT" or "OPERATION_RECONCILED" or
             "OPERATION_SUSPENDED" or "OPERATION_COMPLETE" or "OPERATION_FAILED" or "OPERATION_CANCELLED" or
             "OPERATION_DISCONNECTING" or "CLEARED_ASTERN" or "CLEARED_CONTACT" or "CONTACT_CAPTURED" or "CONTACT_RELEASED" or
-            "REFUELING_STARTED" or "TRANSFER_CONFIRMED" or "TRANSFER_ACCOUNTING_SETTLED" or "TRANSFER_STOPPED" or "PLANNED_AMOUNT_REACHED" or "BREAKAWAY" or "HOLD")
+            "REFUELING_STARTED" or "TRANSFER_CONFIRMED" or "TRANSFER_ACCOUNTING_SETTLED" or "TRANSFER_STOPPED" or "PLANNED_AMOUNT_REACHED" or "BREAKAWAY" or "HOLD" or "STATION_UPDATED")
         {
             var operationNode = TryObject(payload, "operation", out var nested) ? nested : payload;
             if (TryReadOperation(operationNode, message) is { } operation)
-                operations[operation.OperationId] = operation;
+                // Some events do not repeat the station.
+                operations[operation.OperationId] = operation.Station is null ? operation with { Station = state.Operations.GetValueOrDefault(operation.OperationId)?.Station } : operation;
         }
 
         foreach (var operation in operations.Values.Where(item => item.Phase == AarOperationPhase.Suspended).ToArray())
@@ -217,6 +253,10 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
                         : null
                 };
 
+        // A server before 0.17 sends no new queue to the tanker with a request.
+        if (message.Kind == "REQUEST_QUEUED" && TryReadQueueEntry(payload) is { } asked && asked.TankerParticipantId is { } asTanker && asTanker == _transport.LocalParticipantId &&
+            pending.All(entry => entry.RequestId != asked.RequestId))
+            pending = [.. pending.Append(asked).OrderBy(entry => entry.QueueOrder)];
         if (message.Kind == "REQUEST_QUEUED" && TryReadQueueEntry(payload) is { } queued && queued.ReceiverParticipantId == _transport.LocalParticipantId)
             (ownPending, ownTanker) = (queued.RequestId, queued.TankerParticipantId);
         if (message.Kind is "TANKER_ADDED_RECEIVER" or "REQUEST_PENDING" && TryReadQueueEntry(payload) is { } added && added.ReceiverParticipantId == _transport.LocalParticipantId)
@@ -224,6 +264,7 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
         if (message.Kind is "REQUEST_ACCEPTED" or "REQUEST_CANCELLED" or "REQUEST_REJECTED" &&
             payload.TryGetProperty("requestId", out var endedRequest) && endedRequest.ValueKind == JsonValueKind.String && endedRequest.GetString() == ownPending)
             ownPending = null;
+        if (ownPending is null) ownPosition = null;
 
         var fuelNodePresent = TryObject(payload, "fuel", out var nestedFuel);
         if (fuelNodePresent) fuel = ReadFuelSummary(nestedFuel);
@@ -262,6 +303,10 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
             LastError = lastError,
             MaxAllowedKg = maxAllowedKg,
             OwnTankerParticipantId = ownTanker,
+            SeveralReceivers = several,
+            Stations = stations,
+            Proposals = proposals,
+            OwnQueuePosition = ownPosition,
             SharedTrack = message.Kind switch
             {
                 "TANKER_TRACK_UPDATED" => StringValue(payload, "track", out var track) ? track : null,
@@ -297,6 +342,32 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
         committedNext = TryObject(queue, "committedNext", out var committed) ? TryReadOperation(committed) : null;
     }
 
+    private static (bool Several, IReadOnlyList<AarStationState> Stations, IReadOnlyDictionary<string, IReadOnlyList<string>> Proposals) ReadStations(JsonElement queue)
+    {
+        if (!BooleanValue(queue, "severalReceivers")) return (false, [], AarState.Empty.Proposals);
+        var stations = new List<AarStationState>();
+        if (TryArray(queue, "stations", out var items))
+            foreach (var item in items.EnumerateArray())
+                if (StringValue(item, "station", out var station) && StringValue(item, "state", out var state)) stations.Add(new(station!, state!));
+        var proposals = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        if (TryArray(queue, "proposals", out var offers))
+            foreach (var offer in offers.EnumerateArray())
+                if (StringValue(offer, "requestId", out var requestId) && TryArray(offer, "stations", out var free))
+                    proposals[requestId!] = [.. free.EnumerateArray().Where(node => node.ValueKind == JsonValueKind.String).Select(node => node.GetString()!)];
+        return (true, stations, proposals);
+    }
+
+    private static AarQueuePositionState? ReadQueuePosition(JsonElement node)
+    {
+        if (!NumberValue(node, "position", out var position) || !NumberValue(node, "count", out var count)) return null;
+        var users = new List<AarStationUser>();
+        if (TryArray(node, "stations", out var items))
+            foreach (var item in items.EnumerateArray())
+                if (StringValue(item, "station", out var station))
+                    users.Add(new(station!, StringValue(item, "receiverParticipantId", out var receiver) ? receiver : null, StringValue(item, "status", out var status) ? status! : string.Empty));
+        return new((int)position, (int)count, users);
+    }
+
     private static AarOperationState? TryReadOperation(JsonElement node, TacticalLinkModuleEvent? message = null)
     {
         if (!StringValue(node, "operationId", out var id)) id = message?.OperationId;
@@ -317,7 +388,10 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
             NumberValue(node, "remainingKg", out var remaining) ? remaining : 0,
             NumberValue(node, "effectiveFlowKgPerSecond", out var flow) ? flow : null,
             StringValue(node, "transferMode", out var mode) ? ParseTransferMode(mode) : AarTransferMode.Fuel,
-            BooleanValue(node, "fuelOnAuthorized"));
+            BooleanValue(node, "fuelOnAuthorized"))
+        {
+            Station = StringValue(node, "station", out var station) ? station : null
+        };
     }
 
     private static AarQueueEntryState? TryReadQueueEntry(JsonElement node)

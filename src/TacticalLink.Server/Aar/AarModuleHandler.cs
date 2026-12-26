@@ -738,6 +738,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         var item = new AarRequest(id, peer.ParticipantId, tankerId, requestAmount, _clock.GetUtcNow(), ++_nextQueueOrder) { TransferMode = transferMode };
         _requests.Add(id, item);
         Notify(context, tankerId, "REQUEST_QUEUED", null, null, RequestView(item));
+        // An app before 0.17 shows a new request only from this one.
+        Notify(context, tankerId, "QUEUE_UPDATED", null, null, QueueView(tankerId));
         Notify(context, peer.ParticipantId, "REQUEST_PENDING", null, null, RequestView(item));
         return Result("REQUEST_QUEUED", null, null, RequestView(item), id);
     }

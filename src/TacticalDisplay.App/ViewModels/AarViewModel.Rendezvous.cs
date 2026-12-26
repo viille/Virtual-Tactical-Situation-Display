@@ -89,7 +89,7 @@ public sealed partial class AarViewModel
     }
 
     /// <summary>Fuel moves between this aircraft and another one.</summary>
-    public bool IsFuelMoving => _client.State.ActiveOperation is { Phase: AarOperationPhase.Contact or AarOperationPhase.Refueling or AarOperationPhase.Suspended or AarOperationPhase.Disconnecting };
+    public bool IsFuelMoving => OpenOperations.Any(operation => operation.Slot == "Active" && operation.Phase is AarOperationPhase.Contact or AarOperationPhase.Refueling or AarOperationPhase.Suspended or AarOperationPhase.Disconnecting);
 
     /// <summary>
     /// The way to a tanker for bingo fuel. It is longer than the distance when the tanker flies away. The way is null when the tanker cannot be caught;

@@ -102,6 +102,18 @@ public sealed class WebAarPanelTests : IDisposable
         Assert.Equal(WebAarPanel.NotPossible, WebAarPanel.Execute(aar, "breakaway"));
     }
 
+    /// <summary>A server before 0.17 tells about a request, but does not send the queue again.</summary>
+    [Fact]
+    public void ANewRequestIsShownAtOnceWithAnOldServer()
+    {
+        CreateTanker().Dispose();
+        for (var time = 0; time < 2; time++)
+            Receive("REQUEST_QUEUED", new { requestId = "r1", receiverParticipantId = "p1", tankerParticipantId = "me", source = "ReceiverRequest", requestMode = "Fixed", requestedKg = 2000, queueOrder = 1, status = "Pending", transferMode = "Fuel" });
+        var panel = WebAarPanel.Create(CreateTanker());
+        Assert.Equal("r1", Assert.Single(panel.Queue).Id);
+        Assert.StartsWith("ACCEPT ", panel.StepText);
+    }
+
     [Fact]
     public void AcceptIsForTheTappedRequest()
     {

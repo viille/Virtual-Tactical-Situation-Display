@@ -61,6 +61,42 @@ internal static class AarPanelText
         _ => new("PLEASE WAIT", null)
     };
 
+    public static string GetShortStation(string station) => station.ToUpperInvariant();
+    public static string GetStation(string station) => station == "Boom" ? "BOOM" : $"{GetShortStation(station)} HOSE";
+
+    /// <summary>The two wing hoses can be used at the same time, everything else alone.</summary>
+    public static string GetBlockedText(IEnumerable<string?> inUse) => inUse.FirstOrDefault(station => station is not null) switch
+    {
+        "Boom" => "BOOM IN USE",
+        "Center" => "CENTER IN USE",
+        _ => "HOSES IN USE"
+    };
+
+    /// <summary>The receiver cannot go on, or stays in contact for nothing, until the tanker acts.</summary>
+    public static bool IsWaitingForTanker(AarOperationState operation) => operation.Phase == AarOperationPhase.Contact ||
+        operation is { Phase: AarOperationPhase.Suspended, PausedFrom: null };
+
+    public static string GetReceiverStatus(string status) => status switch
+    {
+        "REQUEST_ACCEPTED" => "JOINING",
+        "CLEARED_ASTERN" => "ASTERN",
+        "CLEARED_CONTACT" => "CLEARED CONTACT",
+        "REFUELING" => "FUEL FLOW",
+        "SUSPENDED" => "STOPPED",
+        "DISCONNECT" => "DISCONNECTING",
+        _ => status.Replace('_', ' ')
+    };
+
+    /// <summary>How many wait, and for how much fuel. Full tanks have no known amount.</summary>
+    public static string GetQueueTitle(IReadOnlyList<AarQueueEntryState> queue, Func<double, string> format)
+    {
+        if (queue.Count == 0) return "QUEUE";
+        var fuel = queue.Where(entry => entry.TransferMode == AarTransferMode.Fuel).ToArray();
+        var known = fuel.Sum(entry => entry.RequestedKg ?? 0);
+        var parts = new[] { known > 0 ? format(known) : null, fuel.Any(entry => entry.RequestedKg is null) ? "FULL" : null }.OfType<string>().ToArray();
+        return $"QUEUE {queue.Count.ToString(CultureInfo.InvariantCulture)}" + (parts.Length == 0 ? string.Empty : " · " + string.Join(" + ", parts));
+    }
+
     private static bool IsPlanReached(AarOperationState operation) => operation.PlannedKg > 0 && operation.PlannedKg - operation.TransferredKg <= 0.01;
 
     /// <summary>Distance and closure to the other crew. Both positions are moved to the same time, since at refueling speed a second is over 150 m.</summary>

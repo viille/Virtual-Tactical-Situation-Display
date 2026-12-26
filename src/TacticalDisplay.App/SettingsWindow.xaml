@@ -148,6 +148,8 @@
                                     <TextBlock Text="For the receiver, in the panel and on the map." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="44,2,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                     <CheckBox Content="Tracks of other tankers" IsChecked="{Binding TankerTracks, Mode=TwoWay}" Foreground="#D9F2EC" Margin="22,10,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                     <TextBlock Text="On the map while the panel is open. Your own track always shows." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="44,2,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <CheckBox Content="Several receivers at the same time" IsChecked="{Binding SeveralReceivers, Mode=TwoWay}" Foreground="#D9F2EC" Margin="22,10,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <TextBlock Text="For the tanker: two on the wing hoses, or one on the boom. It starts the next time you join as tanker. New, not flown yet." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="44,2,0,0" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                 </StackPanel>
                             </GroupBox>
                             <GroupBox Header="Buttons" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">

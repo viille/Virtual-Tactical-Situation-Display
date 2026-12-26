@@ -148,11 +148,71 @@
     <Border Background="#071015" BorderBrush="#355A56" BorderThickness="1" Padding="8">
         <DockPanel>
             <!-- Always the same place for both crews. -->
-            <Button DockPanel.Dock="Bottom" Content="BREAK AWAY" Command="{Binding BreakawayAarOperationCommand}" Height="54" Margin="0,6,0,0"
+            <Button DockPanel.Dock="Bottom" Content="{Binding BreakawayText}" Command="{Binding BreakawayAarOperationCommand}" Height="54" Margin="0,6,0,0"
                     FontSize="20" FontWeight="Bold" Foreground="#FFFFFF" Background="#C42B2B" BorderBrush="#FF8A8A"
-                    ToolTip="Ends the refueling at once for both crews" />
+                    ToolTip="Ends the refueling at once for everyone who is behind the tanker" />
             <TextBlock DockPanel.Dock="Bottom" Text="{Binding AarStatusText}" Style="{StaticResource Caption}" Margin="0,4,0,0" MaxHeight="44" ToolTip="{Binding AarStatusText}" />
 
+            <!-- The tanker from above, with each boom or hose below it. -->
+            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6" Visibility="{Binding ShowStations, Converter={StaticResource Visible}}">
+                <Path Width="150" Height="40" Stretch="Fill" Fill="#1C3A3A" Stroke="#83F2D0" StrokeThickness="1" Margin="0,0,0,3"
+                      Data="M50,0 C53,4 54,12 54,20 L98,38 L98,43 L54,36 L53,50 L64,57 L64,60 L50,57 L36,60 L36,57 L47,50 L46,36 L2,43 L2,38 L46,20 C46,12 47,4 50,0 Z" />
+                <ItemsControl ItemsSource="{Binding Stations}" Focusable="False">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Command="{Binding SelectCommand}" Margin="1,0" Padding="2,4" MinHeight="82" ToolTip="Show this receiver, or call the next one here">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Setter Property="Background" Value="#0B171D" />
+                                        <Setter Property="BorderBrush" Value="#3D5360" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding NeedsTanker}" Value="True"><Setter Property="BorderBrush" Value="#F5A623" /></DataTrigger>
+                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                <Setter Property="Background" Value="#283843" />
+                                                <Setter Property="BorderBrush" Value="#83F2D0" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <Ellipse Width="10" Height="10" Margin="0,0,4,0" VerticalAlignment="Center">
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse">
+                                                    <Setter Property="Fill" Value="#2A3A43" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Light}" Value="Red"><Setter Property="Fill" Value="#FF4A4A" /></DataTrigger>
+                                                        <DataTrigger Binding="{Binding Light}" Value="Amber"><Setter Property="Fill" Value="#F5A623" /></DataTrigger>
+                                                        <DataTrigger Binding="{Binding Light}" Value="Green"><Setter Property="Fill" Value="#3CCB7F" /></DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsFlashing}" Value="True">
+                                                            <DataTrigger.EnterActions>
+                                                                <BeginStoryboard x:Name="TileFlash">
+                                                                    <Storyboard>
+                                                                        <DoubleAnimationUsingKeyFrames Storyboard.TargetProperty="Opacity" Duration="0:0:0.8" RepeatBehavior="Forever">
+                                                                            <DiscreteDoubleKeyFrame KeyTime="0:0:0" Value="1" />
+                                                                            <DiscreteDoubleKeyFrame KeyTime="0:0:0.4" Value="0.18" />
+                                                                        </DoubleAnimationUsingKeyFrames>
+                                                                    </Storyboard>
+                                                                </BeginStoryboard>
+                                                            </DataTrigger.EnterActions>
+                                                            <DataTrigger.ExitActions><StopStoryboard BeginStoryboardName="TileFlash" /></DataTrigger.ExitActions>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                        </Ellipse>
+                                        <TextBlock Text="{Binding Title}" Style="{StaticResource Caption}" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding Callsign}" FontWeight="Bold" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Status}" FontSize="10" TextAlignment="Center" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" TextAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" Visibility="{Binding ShowTankerSide, Converter={StaticResource Visible}}">
                 <TextBlock DockPanel.Dock="Right" Text="{Binding GiveLeftText}" FontWeight="Bold" ToolTip="Fuel above your protected reserve" />
                 <TextBlock Style="{StaticResource Caption}" ToolTip="The TACAN channel is for the radio; the TACAN of your aircraft does not send it."><Run Text="TACAN" /> <Run Text="{Binding TacanChannel, Mode=OneWay}" />  <Run Text="GIVE LEFT" /></TextBlock>
@@ -293,6 +353,13 @@
                         </Ellipse>
                     </StackPanel>
                     <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding StationText}" FontWeight="Bold" Foreground="#7DBEFF">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                         <TextBlock Text="{Binding SignalTitle}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding SignalDetail}" Style="{StaticResource Caption}" />
                         <TextBlock Text="DRY-HOOKUP - NO FUEL" Foreground="#F0C060" FontWeight="Bold" Margin="0,4,0,0" Visibility="{Binding IsDryOperation, Converter={StaticResource Visible}}" />
@@ -309,8 +376,10 @@
                 </TextBlock.Style>
                 <Run Text="SAY" Foreground="#8EA5AD" /> <Run Text="{Binding CallText, Mode=OneWay}" Foreground="#83F2D0" />
             </TextBlock>
-            <Button DockPanel.Dock="Top" Content="{Binding PanelStepText}" Command="{Binding PanelStepCommand}" Height="48" Margin="0,0,0,6"
-                    FontSize="16" FontWeight="Bold" Background="#2F6B62" BorderBrush="#83F2D0" Visibility="{Binding ShowPanelStep, Converter={StaticResource Visible}}" />
+            <Button DockPanel.Dock="Top" Command="{Binding PanelStepCommand}" MinHeight="48" Margin="0,0,0,6"
+                    FontSize="16" FontWeight="Bold" Background="#2F6B62" BorderBrush="#83F2D0" Visibility="{Binding ShowPanelStep, Converter={StaticResource Visible}}">
+                <TextBlock Text="{Binding PanelStepText}" TextWrapping="Wrap" TextAlignment="Center" />
+            </Button>
 
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
@@ -357,11 +426,14 @@
                     <!-- Tanker -->
                     <StackPanel Visibility="{Binding ShowTankerSide, Converter={StaticResource Visible}}">
                         <WrapPanel Visibility="{Binding HasShownOperation, Converter={StaticResource Visible}}">
-                            <Button Content="HOLD" Command="{Binding HoldAarOperationCommand}" ToolTip="Back to astern; the fuel stops" />
-                            <Button Content="DISCONNECT" Command="{Binding DisconnectAarOperationCommand}" />
+                            <Button Content="{Binding HoldText}" Command="{Binding HoldAarOperationCommand}" ToolTip="Back to astern; the fuel stops" />
+                            <Button Content="{Binding DisconnectText}" Command="{Binding DisconnectAarOperationCommand}" />
+                            <Button Content="{Binding BreakawayOneText}" Command="{Binding BreakawayOneCommand}" Foreground="#FFFFFF" Background="#7A2020" BorderBrush="#FF8A8A"
+                                    ToolTip="Only this receiver; the others stay" Visibility="{Binding ShowBreakawayOne, Converter={StaticResource Visible}}" />
+                            <Button Content="{Binding MoveStationText}" Command="{Binding MoveStationCommand}" ToolTip="Sends the receiver to the other hose" Visibility="{Binding CanMoveStation, Converter={StaticResource Visible}}" />
                             <Button Content="{Binding OperationModeButtonText}" Command="{Binding ToggleAarTransferModeCommand}" Visibility="{Binding CanChangeOperationMode, Converter={StaticResource Visible}}" />
                         </WrapPanel>
-                        <TextBlock Text="QUEUE" Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                        <TextBlock Text="{Binding QueueTitle}" Style="{StaticResource Caption}" Margin="0,4,0,0" />
                         <ListBox ItemsSource="{Binding AarPendingRequests}" SelectedItem="{Binding SelectedAarRequest}" MaxHeight="120" MinHeight="26" Margin="0,2,0,4">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
@@ -373,9 +445,9 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
                         <WrapPanel>
-                            <Button Content="ACCEPT" Command="{Binding AcceptAarRequestCommand}" ToolTip="Accepts the selected request. During a refueling it becomes the next in line." />
+                            <Button Content="{Binding AcceptText}" Command="{Binding AcceptAarRequestCommand}" IsEnabled="{Binding CanAcceptRequest}" ToolTip="Accepts the selected request" />
                             <Button Content="REJECT" Command="{Binding RejectAarRequestCommand}" />
-                            <Button Content="NEXT BACK TO QUEUE" Command="{Binding ReturnAarCommittedToPendingCommand}" Visibility="{Binding HasAarCommittedNext, Converter={StaticResource Visible}}" />
+                            <Button Content="{Binding BackToQueueText}" Command="{Binding ReturnAarCommittedToPendingCommand}" Visibility="{Binding HasAarCommittedNext, Converter={StaticResource Visible}}" />
                         </WrapPanel>
                         <ToggleButton x:Name="MoreButton" Content="MORE" Style="{StaticResource More}" />
                         <StackPanel Visibility="{Binding IsChecked, ElementName=MoreButton, Converter={StaticResource Visible}}">

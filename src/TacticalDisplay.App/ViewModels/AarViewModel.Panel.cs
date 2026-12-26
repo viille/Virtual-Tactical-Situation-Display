@@ -10,7 +10,7 @@ public sealed partial class AarViewModel
 {
     private static readonly TimeSpan EndNotice = TimeSpan.FromSeconds(15);
 
-    private readonly AarRateMeter _rateMeter = new();
+    private readonly Dictionary<string, AarRateMeter> _rateMeters = new(StringComparer.Ordinal);
     private AarOperationState? _shownOperation;
     private AarOperationState? _ended;
     private DateTimeOffset _endShownUntil;
@@ -72,7 +72,7 @@ public sealed partial class AarViewModel
     /// <summary>The large button takes the refueling further. Stopping the fuel, disconnecting, and cancelling need the button itself.</summary>
     public bool IsPanelStepForward => _panelStep is "ACCEPT" or "CLEAR_ASTERN" or "CLEAR_CONTACT" or "START_TRANSFER" or "RECONCILE" or "SET_AVAILABLE";
 
-    private AarOperationState? FindShownOperation(AarState state) => state.ActiveOperation ??
+    private AarOperationState? FindShownOperation(AarState state) => HasSeveralReceivers ? FindSelectedOperation() : state.ActiveOperation ??
         (_client.IsTankerJoined ? null : state.Operations.Values.FirstOrDefault(operation => operation.Slot == "CommittedNext" && !AarState.IsTerminal(operation.Phase)));
 
     private void CreatePanelCommands() => PanelStepCommand = Command(RunPanelStepAsync, () => _panelStep is not null && _isConnected());
@@ -91,6 +91,11 @@ public sealed partial class AarViewModel
     {
         var now = DateTimeOffset.UtcNow;
         var operation = _shownOperation = FindShownOperation(_client.State);
+        if (HasSeveralReceivers && _activeOperationId != operation?.OperationId)
+        {
+            UpdateSelection(_client.State);
+            RaiseOperationCommandStates();
+        }
         var isTanker = ShowTankerSide;
         var partnerId = operation is null && !HasOwnAarPendingRequest ? null
             : isTanker ? operation?.ReceiverParticipantId
@@ -111,6 +116,7 @@ public sealed partial class AarViewModel
         var signal = !_isConnected() && operation is not null ? new AarSignal(AarLight.Red, true, "NO CONNECTION", "Move clear. Commands do not reach the other crew.")
             : operation is not null ? AarPanelText.GetSignal(operation, isTanker, moved > 0, isTanker ? PartnerTitle : _link.LocalCallsign ?? "RECEIVER")
             : _ended is { } last && now < _endShownUntil ? AarPanelText.GetSignal(last, _endedAsTanker, false, _endedReceiver)
+            : HasOwnAarPendingRequest && _client.State.OwnQueuePosition is { } place ? GetQueueSignal(place)
             : HasOwnAarPendingRequest ? new AarSignal(AarLight.None, false, "REQUEST SENT", "Waiting for the tanker's answer")
             : isTanker ? new AarSignal(AarLight.None, false, _client.IsTankerAvailable ? "AVAILABLE" : "NOT AVAILABLE", _client.IsTankerAvailable ? "Receivers can send requests" : "Receivers cannot send requests")
             : new AarSignal(AarLight.None, false, "NO REFUELING", "Choose a tanker below");
@@ -121,12 +127,14 @@ public sealed partial class AarViewModel
         CallText = call ?? string.Empty;
 
         FuelMovedText = FormatAmount(moved);
-        FuelRateText = operation is null ? "0" : FormatAmount((operation.Phase == AarOperationPhase.Refueling ? _rateMeter.Update(operation.OperationId, moved, now) : 0) * 60);
+        FuelRateText = FormatAmount(MeasureRate(operation, isTanker, now) * 60);
         double? third = isTanker ? operation?.PlannedKg : _fuelAdapter()?.ReadFuel() is { } reading ? Math.Max(0, reading.CapacityKg - reading.CurrentFuelKg) : null;
         FuelThirdText = third is { } kg ? FormatAmount(kg) : "---";
         FuelProgress = isTanker && operation is { PlannedKg: > 0 } ? Math.Clamp(moved / operation.PlannedKg, 0, 1) : 0;
 
+        UpdateStations(operation, now);
         var step = GetPanelStep(operation);
+        if (HasSeveralReceivers && operation is not null && step.Command is not null) step = step with { Text = $"{step.Text} {PartnerTitle}" };
         if (PanelStepText != step.Text) _panelStepChangedAt = Stopwatch.GetTimestamp();
         PanelStepText = step.Text;
         _panelStep = step.Command is { } command && (operation is null || CanRunOperationCommand(command)) ? step.Command : null;
@@ -139,10 +147,27 @@ public sealed partial class AarViewModel
         PanelStepCommand.RaiseCanExecuteChanged();
     }
 
+    /// <summary>All refuelings are measured, so that the rate is right at once when the tanker looks at another receiver.</summary>
+    private double MeasureRate(AarOperationState? shown, bool isTanker, DateTimeOffset now)
+    {
+        var rate = 0d;
+        var open = OpenOperations;
+        foreach (var id in _rateMeters.Keys.Where(id => open.All(operation => operation.OperationId != id)).ToArray()) _rateMeters.Remove(id);
+        foreach (var operation in open.Where(operation => operation.Phase == AarOperationPhase.Refueling))
+        {
+            if (!_rateMeters.TryGetValue(operation.OperationId, out var meter)) _rateMeters[operation.OperationId] = meter = new();
+            var measured = meter.Update(operation.OperationId, isTanker ? operation.TransferredKg : _fuelCoordinator.GetWatermark(operation.OperationId), now);
+            if (operation.OperationId == shown?.OperationId) rate = measured;
+        }
+        return rate;
+    }
+
     private AarStep GetPanelStep(AarOperationState? operation)
     {
         if (ShowReceiverSide) return operation is null ? new("CANCEL REQUEST", HasOwnAarPendingRequest ? "CANCEL_REQUEST" : null) : new("DISCONNECT", "DISCONNECT");
         if (operation is not null) return AarPanelText.GetTankerStep(operation);
+        if (HasSeveralReceivers && SelectedAarRequest is { } next)
+            return FindStationFor(next.RequestId) is { } place ? new($"CALL {next.Callsign} TO {AarPanelText.GetShortStation(place)}", "ACCEPT") : new("NO FREE PLACE", null);
         if (SelectedAarRequest is { } request) return new($"ACCEPT {request.Callsign}", "ACCEPT");
         return _client.IsTankerAvailable ? new("WAIT FOR REQUESTS", null) : new("SET AVAILABLE", "SET_AVAILABLE");
     }
@@ -188,6 +213,20 @@ public sealed partial class AarViewModel
         nameof(FuelThirdLabel),
         nameof(FuelProgress),
         nameof(PanelStepText),
+        nameof(Stations),
+        nameof(ShowStations),
+        nameof(StationText),
+        nameof(QueueTitle),
+        nameof(AcceptText),
+        nameof(CanAcceptRequest),
+        nameof(BackToQueueText),
+        nameof(BreakawayText),
+        nameof(HoldText),
+        nameof(DisconnectText),
+        nameof(BreakawayOneText),
+        nameof(ShowBreakawayOne),
+        nameof(MoveStationText),
+        nameof(CanMoveStation),
         nameof(ShowTacan),
         nameof(TacanChannel),
         nameof(TacanBearing),

@@ -38,6 +38,17 @@ public sealed record WebAarPanel
     public bool CanReconcile { get; init; }
     public bool CanChangeMode { get; init; }
     public string ModeText { get; init; } = "";
+    public string BackToQueueText { get; init; } = "";
+    public string StationText { get; init; } = "";
+    public string QueueTitle { get; init; } = "";
+    public string AcceptText { get; init; } = "";
+    public string BreakawayText { get; init; } = "";
+    public string HoldText { get; init; } = "";
+    public string DisconnectText { get; init; } = "";
+    public string BreakawayOneText { get; init; } = "";
+    public bool ShowBreakawayOne { get; init; }
+    public string MoveStationText { get; init; } = "";
+    public Item[] Stations { get; init; } = [];
     public bool HasNext { get; init; }
     public bool ShowRequestForm { get; init; }
     public bool ShowJoin { get; init; }
@@ -111,6 +122,17 @@ public sealed record WebAarPanel
         CanChangeMode = aar.CanChangeOperationMode,
         ModeText = aar.OperationModeButtonText,
         HasNext = aar.HasAarCommittedNext,
+        BackToQueueText = aar.BackToQueueText,
+        StationText = aar.StationText,
+        QueueTitle = aar.QueueTitle,
+        AcceptText = aar.AcceptText,
+        BreakawayText = aar.BreakawayText,
+        HoldText = aar.HoldText,
+        DisconnectText = aar.DisconnectText,
+        BreakawayOneText = aar.BreakawayOneText,
+        ShowBreakawayOne = aar.ShowBreakawayOne,
+        MoveStationText = aar.MoveStationText,
+        Stations = [.. aar.Stations.Select(tile => new Item(tile.Station, $"{tile.Title} {tile.Callsign}", tile.Status, tile.Detail, tile.IsSelected))],
         ShowRequestForm = aar.ShowRequestForm,
         ShowJoin = aar.CanToggleTankerMode && !aar.ShowTankerSide,
         JoinText = aar.TankerButtonText,
@@ -164,8 +186,15 @@ public sealed record WebAarPanel
         switch (action)
         {
             case "breakaway": return Run(aar.BreakawayAarOperationCommand);
-            case "hold": return Run(aar.HoldAarOperationCommand);
-            case "disconnect": return Run(aar.DisconnectAarOperationCommand);
+            // With several receivers, the text names the receiver.
+            case "hold": return RunIfSame(aar.HoldText, value.Length == 0 ? aar.HoldText : value, aar.HoldAarOperationCommand);
+            case "disconnect": return RunIfSame(aar.DisconnectText, value.Length == 0 ? aar.DisconnectText : value, aar.DisconnectAarOperationCommand);
+            case "breakaway-one": return aar.ShowBreakawayOne ? RunIfSame(aar.BreakawayOneText, value, aar.BreakawayOneCommand) : Changed;
+            case "move-station": return RunIfSame(aar.MoveStationText, value, aar.MoveStationCommand);
+            case "select-station":
+                if (aar.Stations.All(tile => tile.Station != value)) return NotPossible;
+                aar.SelectStation(value);
+                return null;
             case "reconcile": return Run(aar.ReconcileAarOperationCommand);
             case "step": return RunIfSame(aar.PanelStepText, value, aar.PanelStepCommand);
             case "operation-mode": return aar.CanChangeOperationMode ? RunIfSame(aar.OperationModeButtonText, value, aar.ToggleAarTransferModeCommand) : NotPossible;

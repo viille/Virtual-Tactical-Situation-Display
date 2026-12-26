@@ -1622,6 +1622,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       <details id="atcPanel" class="atc-panel" open hidden><summary>ATC</summary><div id="atcList"></div></details>
       <section id="aarPanel" class="aar-panel" aria-label="Refueling" hidden>
         <div class="aar-lost" id="aarLost" role="alert" hidden>NO CONNECTION TO VTSD<br>Use the computer</div>
+        <div class="aar-list" data-list="stations" data-show="stations" data-aar-select="select-station"></div>
         <div class="aar-between" data-show="isTanker"><span class="muted">TACAN <span data-text="tacanChannel"></span> &nbsp;GIVE LEFT</span><b data-text="giveLeft"></b></div>
         <div data-show="partnerTitle"><div class="aar-title" data-text="partnerTitle"></div><div class="muted" data-text="partnerDetail"></div><b class="aar-call" data-text="arrival"></b></div>
         <b class="aar-lines aar-track" data-show="trackText" data-text="trackText"></b>
@@ -1632,8 +1633,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
             <div class="aar-lamp" data-light="green" style="background:#3ccb7f"></div>
           </div>
           <div aria-live="polite">
+            <b class="aar-track" data-show="stationText" data-text="stationText"></b>
             <div class="aar-title" data-text="title"></div>
-            <div class="muted" data-text="detail"></div>
+            <div class="muted aar-lines" data-text="detail"></div>
             <div class="aar-dry" data-show="isDry">DRY-HOOKUP - NO FUEL</div>
           </div>
         </div>
@@ -1668,16 +1670,18 @@ public sealed class WebDisplayServer : IAsyncDisposable
           <div class="aar-bar" data-show="showPlan"><div id="aarProgress"></div></div>
           <div data-show="isTanker">
             <div class="aar-row" data-show="hasOperation">
-              <button type="button" data-aar="hold" data-enable="canHold">HOLD</button>
-              <button type="button" data-aar="disconnect" data-enable="canDisconnect">DISCONNECT</button>
+              <button type="button" data-aar="hold" data-enable="canHold" data-text="holdText"></button>
+              <button type="button" data-aar="disconnect" data-enable="canDisconnect" data-text="disconnectText"></button>
+              <button type="button" data-aar="breakaway-one" data-show="showBreakawayOne" data-text="breakawayOneText"></button>
+              <button type="button" data-aar="move-station" data-show="moveStationText" data-text="moveStationText"></button>
               <button type="button" data-aar="operation-mode" data-show="canChangeMode" data-text="modeText"></button>
             </div>
-            <span class="muted">QUEUE</span>
+            <span class="muted" data-text="queueTitle"></span>
             <div class="aar-list" data-list="queue" data-aar-select="select-request"></div>
             <div class="aar-row">
-              <button type="button" data-aar="accept" data-item="queue">ACCEPT</button>
+              <button type="button" data-aar="accept" data-item="queue" data-text="acceptText"></button>
               <button type="button" data-aar="reject" data-item="queue">REJECT</button>
-              <button type="button" data-aar="return-next" data-show="hasNext">NEXT BACK TO QUEUE</button>
+              <button type="button" data-aar="return-next" data-show="hasNext" data-text="backToQueueText"></button>
             </div>
             <details>
               <summary>MORE</summary>
@@ -1732,7 +1736,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
           <button type="button" data-aar="join" data-show="showJoin" data-text="joinText"></button>
         </div>
         <div class="muted" id="aarStatus"></div>
-        <button type="button" class="aar-breakaway" data-aar="breakaway" data-enable="canBreakaway">BREAK AWAY</button>
+        <button type="button" class="aar-breakaway" data-aar="breakaway" data-enable="canBreakaway" data-text="breakawayText"></button>
       </section>
     </div>
     <div class="display-surface">

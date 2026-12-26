@@ -64,5 +64,8 @@ Until these pass, refueling stays marked as experimental.
 - The transfer ends without an error when the tanker reaches its reserve and when the receiver is full.
 - `JOIN AS TANKER` changes to leaving the tanker mode at once, and the tanker can be set available.
 - The selected tanker, receiver, and request stay selected while the refueling panel updates.
+- The voice says when the fuel starts to flow, when the refueling stops, and when it continues, for both crews.
+- Without a warning, the ACK hotkey presses the large refueling button. It never stops the fuel or disconnects, and does nothing right after a warning.
+- With `Several receivers` on: two receivers take fuel on the hoses at once, each button names its receiver, and one BREAK AWAY does not end the other refueling. With it off, the panel is as before.
 - The refueling panel opens with JOIN AS TANKER and when a refueling starts. Its lights, large button, and radio calls follow each phase for both crews, also in a dry-hookup, where no fuel moves.
 - With the panel closed during a refueling, BREAKAWAY is beside the scope. The ATC list folds while the panel is open and comes back after it. Nothing is cut off at the smallest window size.

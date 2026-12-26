@@ -1,4 +1,9 @@
+using System.Reflection;
 using System.Text.Json;
+using TacticalDisplay.App.Services;
+using TacticalDisplay.App.TacticalLink;
+using TacticalDisplay.App.ViewModels;
+using TacticalDisplay.Core.Models;
 using TacticalLink.Server.Aar;
 using TacticalLink.Server.Modules;
 using Xunit;
@@ -9,6 +14,130 @@ namespace TacticalDisplay.Tests;
 public sealed class AarSeveralReceiversTests
 {
     private const double Left = -19, Middle = 0, Right = 19;
+
+    [Fact]
+    public async Task ThePanelShowsEveryReceiverAndSaysWhomEachButtonIsFor()
+    {
+        var fleet = await Fleet.CreateAsync();
+        await fleet.StartRefuelingAsync("hornet1", 600, Left);
+        fleet.Position["hornet2"] = Right;
+        var second = await fleet.AcceptAsync("hornet2", 600);
+        await fleet.ClearAsync(second);
+        await fleet.FlyAsync(2);
+        await fleet.RequestAsync("falcon1", 700);
+        await fleet.RequestAsync("hornet3", 500);
+
+        using var view = new PanelView(fleet, "tanker");
+        var panel = view.Panel;
+        Assert.Equal(["LEFT HORNET1|FUEL FLOW|True", "BOOM ---|HOSES IN USE|False", "CENTER ---|HOSES IN USE|False", "RIGHT HORNET2|CONTACT|False"],
+            panel.Stations.Select(item => $"{item.Name}|{item.Detail}|{item.IsSelected}"));
+        Assert.True(view.Aar.Stations[3].NeedsTanker);
+        Assert.Equal(("STOP FUEL HORNET1", "LEFT HOSE", "BREAK AWAY - ALL", "BREAK AWAY HORNET1"), (panel.StepText, panel.StationText, panel.BreakawayText, panel.BreakawayOneText));
+        Assert.Equal(("QUEUE 2 · 1200 KG", "HAS TO WAIT", 2), (panel.QueueTitle, panel.AcceptText, panel.Queue.Count));
+        Assert.False(view.Aar.CanAcceptRequest);
+
+        Assert.Null(WebAarPanel.Execute(view.Aar, "select-station:Right"));
+        Assert.Equal(("RIGHT HOSE", "HORNET2"), (view.Panel.StationText, view.Panel.PartnerTitle));
+        Assert.EndsWith(" HORNET2", view.Panel.StepText);
+        // A late tap on the tablet was for the other receiver.
+        Assert.Equal(WebAarPanel.Changed, WebAarPanel.Execute(view.Aar, "disconnect:DISCONNECT HORNET1"));
+        Assert.Equal(WebAarPanel.Changed, WebAarPanel.Execute(view.Aar, "step:STOP FUEL HORNET1"));
+    }
+
+    [Fact]
+    public async Task TheTankerCallsTheNextOneToAFreeHose()
+    {
+        var fleet = await Fleet.CreateAsync();
+        await fleet.RequestAsync("hornet1", 500);
+        using (var view = new PanelView(fleet, "tanker", refresh: true))
+        {
+            Assert.Equal(("CALL HORNET1 TO LEFT", "CALL TO LEFT", "BREAK AWAY", false), (view.Panel.StepText, view.Panel.AcceptText, view.Panel.BreakawayText, view.Panel.CanBreakaway));
+            view.Aar.SelectStation("Right");
+            Assert.Equal("CALL TO RIGHT", view.Panel.AcceptText);
+            Assert.Equal("CALL HERE", view.Aar.Stations[3].Status);
+            view.Aar.SelectStation("Boom");
+            Assert.Equal(("CALL TO RIGHT", "HORNET1 cannot use BOOM now"), (view.Panel.AcceptText, view.Panel.Status));
+        }
+
+        await fleet.SendAsync("tanker", "ACCEPT_REQUEST", new { requestId = fleet.Requests["hornet1"] });
+        await fleet.RequestAsync("falcon1", 500);
+        await fleet.RequestAsync("hornet2", 500);
+        using (var view = new PanelView(fleet, "tanker"))
+        {
+            Assert.Equal(("CLEAR ASTERN HORNET1", "MOVE TO RIGHT", true), (view.Panel.StepText, view.Panel.MoveStationText, view.Panel.HasNext));
+            Assert.Equal("HAS TO WAIT", view.Panel.AcceptText); // the boom is not used with a hose
+            Assert.Null(WebAarPanel.Execute(view.Aar, "select-request:" + fleet.Requests["hornet2"]));
+            Assert.Equal("CALL TO RIGHT", view.Panel.AcceptText);
+        }
+    }
+
+    [Fact]
+    public async Task AWaitingReceiverSeesItsPlaceAndWhoIsAtTheTanker()
+    {
+        var fleet = await Fleet.CreateAsync();
+        await fleet.StartRefuelingAsync("hornet1", 600, Left);
+        await fleet.RequestAsync("falcon1", 700);
+        await fleet.RequestAsync("hornet3", 500);
+        await fleet.FlyAsync(1);
+        using (var view = new PanelView(fleet, "hornet3"))
+        {
+            Assert.Equal("NUMBER 2 IN THE QUEUE", view.Panel.Title);
+            Assert.Equal("Wait at Echelon Left\nLEFT HOSE: HORNET1, FUEL FLOW", view.Panel.Detail);
+            Assert.Equal("CANCEL REQUEST", view.Panel.StepText);
+        }
+
+        await fleet.SendAsync("tanker", "ACCEPT_REQUEST", new { requestId = fleet.Requests["hornet3"] });
+        using (var view = new PanelView(fleet, "hornet3"))
+            Assert.Equal(("GO ECHELON LEFT", "RIGHT HOSE", "DISCONNECT", "BREAK AWAY"), (view.Panel.Title, view.Panel.StationText, view.Panel.StepText, view.Panel.BreakawayText));
+    }
+
+    [Fact]
+    public async Task WithoutTheSwitchThePanelIsAsBefore()
+    {
+        var fleet = await Fleet.CreateAsync(severalReceivers: false);
+        await fleet.AcceptAsync("hornet1", 600);
+        await fleet.RequestAsync("hornet2", 700);
+        using var view = new PanelView(fleet, "tanker");
+        Assert.Single(view.Panel.Queue);
+        Assert.Empty(view.Panel.Stations);
+        Assert.Equal(("CLEAR ASTERN", "ACCEPT", "BREAK AWAY", "DISCONNECT", ""), (view.Panel.StepText, view.Panel.AcceptText, view.Panel.BreakawayText, view.Panel.DisconnectText, view.Panel.StationText));
+        Assert.False(view.Aar.ShowStations);
+    }
+
+    /// <summary>The app of one crew, with everything that the server has sent to it.</summary>
+    private sealed class PanelView : IDisposable
+    {
+        private readonly TacticalLinkClient _link = new(null!);
+        private readonly AarClient _client;
+        private readonly AarFuelTransferCoordinator _fuel;
+
+        public PanelView(Fleet fleet, string id, bool refresh = false)
+        {
+            if (refresh) fleet.SendAsync(id, "GET_STATE", new { }).GetAwaiter().GetResult();
+            const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(TacticalLinkClient).GetField("_participantId", hidden)!.SetValue(_link, id);
+            if (id == "tanker") typeof(TacticalLinkClient).GetField("_localOperationalStates", hidden)!.SetValue(_link, new Dictionary<string, string> { ["tankerAvailability"] = fleet.Availability });
+            _client = new AarClient(_link, CancellationToken.None);
+            _fuel = new AarFuelTransferCoordinator(_client, () => null, () => 0, CancellationToken.None);
+            foreach (var other in fleet.Position.Keys.Where(other => other != id))
+                _link.HandleMessage(JsonSerializer.Serialize(new { protocolVersion = 1, type = "PEER_ENTER", participantId = other, callsign = other.ToUpperInvariant(), aircraftType = "F18", capabilities = new[] { "aar.receiver" }, operationalStates = new Dictionary<string, string>() }));
+            var sequence = 0;
+            foreach (var (kind, operationId, revision, payload) in fleet.EventsFor(id))
+                _link.HandleMessage(JsonSerializer.Serialize(new { protocolVersion = 1, type = "MODULE_EVENT", module = "aar", moduleProtocolVersion = 1, transportSequence = ++sequence, kind, operationId, operationRevision = revision, payload }));
+            Aar = new AarViewModel(_client, _fuel, _link, new TacticalDisplaySettings(), () => null, () => [], () => null, () => id == "tanker", () => id != "tanker", () => true, () => { }, CancellationToken.None);
+            Aar.NotifyContextChanged();
+        }
+
+        public AarViewModel Aar { get; }
+        public WebAarPanel Panel => WebAarPanel.Create(Aar);
+
+        public void Dispose()
+        {
+            Aar.Dispose();
+            _fuel.Dispose();
+            _client.Dispose();
+        }
+    }
 
     [Fact]
     public async Task TwoReceiversTakeFuelAtTheSameTime()
@@ -377,6 +506,8 @@ public sealed class AarSeveralReceiversTests
         public string State(string operationId) => _handler.OperationForTests(operationId)!.Value.State;
         public string? Station(string operationId) => _operations[operationId].Station;
         public bool IsTankerWriting(string operationId) => _proposals.Any(item => item.Recipient == "tanker" && item.OperationId == operationId);
+        public (string Kind, string? OperationId, long? Revision, JsonElement Payload)[] EventsFor(string id) =>
+            [.. _events.Where(item => item.Recipient == id && item.Kind != "TRANSFER_PROPOSAL").Select(item => (item.Kind, item.OperationId, item.Revision, item.Payload))];
         public string LastKind(string id) => _events.Last(item => item.Recipient == id).Kind;
         public int EventCount(string kind) => _events.Count(item => item.Kind == kind);
 
