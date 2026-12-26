@@ -71,7 +71,8 @@ internal sealed record AarState(
     string? LastError,
     double? MaxAllowedKg,
     string? LastReason = null,
-    string? OwnTankerParticipantId = null)
+    string? OwnTankerParticipantId = null,
+    string? SharedTrack = null)
 {
     public static AarState Empty { get; } = new(false, "Off", null, [], null,
         new Dictionary<string, AarOperationState>(StringComparer.Ordinal), null, AarTransferMode.Fuel, null, null, null);

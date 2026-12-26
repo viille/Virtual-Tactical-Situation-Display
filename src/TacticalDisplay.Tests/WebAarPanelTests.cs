@@ -162,6 +162,53 @@ public sealed class WebAarPanelTests : IDisposable
         Assert.Equal("", WebAarPanel.Create(CreateTanker(own: Own(20000, 300))).Arrival);
     }
 
+    [Fact]
+    public void TankerEntersItsTrackOnTheTablet()
+    {
+        var aar = CreateTanker(own: Own(22000, 400));
+        Assert.Null(WebAarPanel.Execute(aar, "track-fill"));
+        var filled = WebAarPanel.Create(aar);
+        Assert.Equal(("50", "10", "220", "400"), (filled.TrackLeg, filled.TrackWidth, filled.TrackLevel, filled.TrackSpeed));
+        Assert.Matches(@"^\d{6}N\d{7}E$", filled.TrackAnchor);
+        foreach (var command in new[] { "track-anchor:600000N 0250000E", "track-course:90", "track-leg:40,5", "track-side:TURNS LEFT" }) Assert.Null(WebAarPanel.Execute(aar, command));
+        Assert.Equal(WebAarPanel.Changed, WebAarPanel.Execute(aar, "track-side:TURNS LEFT"));
+
+        WebAarPanel.Execute(aar, "track-leg:500");
+        WebAarPanel.Execute(aar, "track-share");
+        Assert.False(WebAarPanel.Create(aar).HasTrack);
+        WebAarPanel.Execute(aar, "track-leg:40,5");
+        WebAarPanel.Execute(aar, "track-share");
+        var shared = WebAarPanel.Create(aar);
+        Assert.True(shared.HasTrack);
+        Assert.StartsWith("FL220 GS 400", shared.TrackText);
+        // Nothing has confirmed that the others have it.
+        Assert.Contains("ONLY YOU", shared.TrackText);
+        Assert.True(Assert.Single(shared.Tracks).IsOwn);
+
+        WebAarPanel.Execute(aar, "track-remove");
+        Assert.Empty(WebAarPanel.Create(aar).Tracks);
+    }
+
+    /// <summary>The servers before 0.17 only answer the command.</summary>
+    [Fact]
+    public void JoiningAsTankerIsNoticedWithAnOldServer()
+    {
+        Assert.False(_client.IsTankerJoined);
+        Receive("TANKER_MODE_JOINED", new { availability = "Unavailable" });
+        Assert.True(_client is { IsTankerJoined: true, IsTankerAvailable: false });
+        Receive("TANKER_AVAILABILITY_UPDATED", new { availability = "Available" });
+        Assert.True(_client.IsTankerAvailable);
+        Receive("TANKER_MODE_LEFT", new { availability = "Off" });
+        Assert.False(_client.IsTankerJoined);
+    }
+
+    [Fact]
+    public void ServerWithoutTracksIsExplained()
+    {
+        Receive("MODULE_ERROR", new { code = "UNKNOWN_AAR_COMMAND", message = "Unsupported AAR command." });
+        Assert.Contains("cannot share tracks", WebAarPanel.Create(CreateTanker()).Status);
+    }
+
     /// <summary>A wrong name in the page leaves a text empty or a button dead without an error.</summary>
     [Fact]
     public void EveryNameOnThePageExists()

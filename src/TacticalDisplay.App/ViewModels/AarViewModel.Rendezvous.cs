@@ -57,7 +57,7 @@ public sealed partial class AarViewModel
         TacanChannel = $"{AarRendezvous.GetChannels(tankerId).Receiver}Y";
         TacanCardDeg = GeoMath.NormalizeDegrees(own.HeadingDeg - Variation(own));
         var tanker = FindTelemetry(tankerId);
-        if (tanker is null || AarRendezvous.Calculate(AarMover.From(own), AarMover.From(tanker), now) is not { } way)
+        if (tanker is null || AarRendezvous.Calculate(AarMover.From(own), AarMover.From(tanker), now, FindTrack(tankerId)) is not { } way)
         {
             TacanBearing = "BRG ---";
             TacanMiles = string.Empty;
@@ -90,7 +90,7 @@ public sealed partial class AarViewModel
     private TacticalTelemetry? FindTelemetry(string participantId) => _link.NearbyPeers.FirstOrDefault(peer => peer.ParticipantId == participantId)?.LatestTelemetry;
 
     private AarRendezvous? FindApproach(string receiverId, DateTimeOffset now) =>
-        _ownship() is { } own && FindTelemetry(receiverId) is { } receiver ? AarRendezvous.Calculate(AarMover.From(receiver), AarMover.From(own), now) : null;
+        _ownship() is { } own && FindTelemetry(receiverId) is { } receiver ? AarRendezvous.Calculate(AarMover.From(receiver), AarMover.From(own), now, HasOwnTrack ? _track : null) : null;
 
     private string DescribeArrival(string receiverId, DateTimeOffset now) => FindApproach(receiverId, now) switch
     {

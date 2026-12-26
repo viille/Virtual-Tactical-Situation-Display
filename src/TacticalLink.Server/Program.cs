@@ -224,6 +224,7 @@ public sealed class TacticalLinkHub
             peer.InterestRadiusNm = _defaultRadiusNm;
             peer.StartWriter(cancellationToken);
             peer.PublishedTankerAvailability = peer.OperationalStates.GetValueOrDefault("tankerAvailability");
+            peer.PublishedTankerTrack = peer.OperationalStates.GetValueOrDefault("tankerTrack");
             peer.TrySend(new { type = "CONNECTED", participantId = peer.Identity.ParticipantId, callsign = peer.Identity.Callsign, aircraftType = peer.Identity.AircraftType, capabilities = peer.Capabilities, operationalStates = peer.OperationalStates, connectionGeneration = generation });
             _ = Task.Run(async () =>
             {
@@ -345,8 +346,10 @@ public sealed class TacticalLinkHub
                 peer.UpdateOperationalStates(root);
                 var tankerAvailability = _aarModuleHandler?.OnParticipantConnected(ToAarSnapshot(peer));
                 if (tankerAvailability is not null) peer.SetTankerAvailability(tankerAvailability);
-                if (peer.PublishedTankerAvailability != peer.OperationalStates.GetValueOrDefault("tankerAvailability"))
+                peer.SetTankerTrack(_aarModuleHandler?.GetTrack(peer.Identity.ParticipantId));
+                if (peer.PublishedTankerAvailability != peer.OperationalStates.GetValueOrDefault("tankerAvailability") || peer.PublishedTankerTrack != peer.OperationalStates.GetValueOrDefault("tankerTrack"))
                 {
+                    peer.PublishedTankerTrack = peer.OperationalStates.GetValueOrDefault("tankerTrack");
                     peer.PublishedTankerAvailability = peer.OperationalStates.GetValueOrDefault("tankerAvailability");
                     peer.TrySend(new { type = "CAPABILITY_UPDATED", capabilities = peer.Capabilities, operationalStates = peer.OperationalStates });
                 }
@@ -394,9 +397,15 @@ public sealed class TacticalLinkHub
                     SendModuleEvent,
                     (name, value) =>
                     {
-                        if (name != "tankerAvailability" || !AllowedTankerStates.Contains(value)) return;
-                        peer.SetTankerAvailability(value);
-                        peer.PublishedTankerAvailability = value;
+                        if (name == "tankerTrack") peer.SetTankerTrack(value);
+                        else if (name == "tankerAvailability" && AllowedTankerStates.Contains(value))
+                        {
+                            peer.SetTankerAvailability(value);
+                            peer.PublishedTankerAvailability = value;
+                        }
+                        else return;
+                        // The tanker itself is not among its nearby aircraft, so it learns its new state only from this.
+                        peer.TrySend(new { type = "CAPABILITY_UPDATED", capabilities = peer.Capabilities, operationalStates = peer.OperationalStates });
                         ScheduleInterestRefresh();
                     },
                     ToAarSnapshot(peer),
@@ -712,6 +721,7 @@ public sealed class TacticalLinkHub
         public bool IsConnected { get; set; }
         public string? ClientInstanceId { get; set; }
         public string? PublishedTankerAvailability { get; set; }
+        public string? PublishedTankerTrack { get; set; }
         public bool InReconnectGrace { get; set; }
         public bool ExplicitlyDisconnected { get; set; }
         public TacticalTelemetry? Telemetry { get; set; }
@@ -748,6 +758,7 @@ public sealed class TacticalLinkHub
             };
             if (OperationalStates.TryGetValue("tankerAvailability", out var availability))
                 resumed.SetTankerAvailability(availability);
+            resumed.SetTankerTrack(OperationalStates.GetValueOrDefault("tankerTrack"));
             return resumed;
         }
 
@@ -839,7 +850,22 @@ public sealed class TacticalLinkHub
             lock (_operationalStateGate)
             {
                 if (!Capabilities.Contains("aar.tanker") || !AllowedTankerStates.Contains(state)) return;
-                _operationalStates = new Dictionary<string, string>(StringComparer.Ordinal) { ["tankerAvailability"] = state };
+                var states = new Dictionary<string, string>(StringComparer.Ordinal) { ["tankerAvailability"] = state };
+                if (state != "Off" && _operationalStates.TryGetValue("tankerTrack", out var track)) states["tankerTrack"] = track;
+                _operationalStates = states;
+            }
+        }
+
+        /// <summary>Only beside an availability: a track belongs to an aircraft in tanker mode.</summary>
+        public void SetTankerTrack(string? track)
+        {
+            lock (_operationalStateGate)
+            {
+                if (_operationalStates.GetValueOrDefault("tankerAvailability", "Off") == "Off") return;
+                var states = new Dictionary<string, string>(_operationalStates, StringComparer.Ordinal);
+                if (string.IsNullOrEmpty(track)) states.Remove("tankerTrack");
+                else states["tankerTrack"] = track;
+                _operationalStates = states;
             }
         }
 
@@ -855,9 +881,11 @@ public sealed class TacticalLinkHub
             {
                 var wasTanker = Capabilities.Contains("aar.tanker");
                 var availability = OperationalStates.GetValueOrDefault("tankerAvailability", "Off");
+                var track = OperationalStates.GetValueOrDefault("tankerTrack");
                 Capabilities = CapabilitiesFor(Identity.AircraftType, _aircraftCapabilities);
                 _operationalStates = NoOperationalStates;
                 SetTankerAvailability(wasTanker ? availability : "Off");
+                SetTankerTrack(track);
             }
         }
         public void StartGrace(TimeSpan gracePeriod, TimeProvider timeProvider, Action expire)

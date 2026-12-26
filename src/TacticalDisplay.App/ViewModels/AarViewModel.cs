@@ -139,6 +139,7 @@ public sealed partial class AarViewModel : ViewModelBase
         ToggleAarAvailabilityCommand = Command(() => ToggleAvailabilityAsync());
         ToggleTankerAvailabilityCommand = Command(() => ToggleTankerModeAsync());
         CreatePanelCommands();
+        CreateTrackCommands();
         ApplyClientState(_client.State);
     }
 
@@ -293,7 +294,7 @@ public sealed partial class AarViewModel : ViewModelBase
     {
         if (!_isTankerCapable() || !_isConnected()) return;
         if (_client.IsTankerJoined) { await _client.LeaveTankerAsync(_token); AarStatusText = "Tanker mode off"; }
-        else { await _client.JoinTankerAsync(_token); AarStatusText = "Tanker joined; set reserve and check adapter readiness"; }
+        else { await _client.JoinTankerAsync(_token); AarStatusText = "Tanker joined; set reserve and check adapter readiness"; if (_track is not null) await _client.SetTrackAsync(_track.ToString(), _token); }
         Raise(nameof(TankerButtonText)); Raise(nameof(IsLocalTankerJoined));
     }
     private async Task ToggleAvailabilityAsync()

@@ -131,6 +131,7 @@ public sealed partial class AarViewModel
         if (step.Command == "START_TRANSFER" && _panelStep is null && _isConnected()) SignalDetail = "Fuel link to the simulator is not ready. See AAR BRIDGE in the status bar.";
         foreach (var option in _availableTankers) option.RangeText = GetRangeText(option.ParticipantId, now);
         UpdateRendezvous(operation, now);
+        UpdateTracks(operation, now);
 
         foreach (var name in PanelProperties) Raise(name);
         PanelStepCommand.RaiseCanExecuteChanged();
@@ -165,6 +166,7 @@ public sealed partial class AarViewModel
         nameof(GiveLeftText), nameof(SignalTitle), nameof(SignalDetail), nameof(CallText), nameof(SignalLight), nameof(IsSignalFlashing), nameof(FuelMovedText), nameof(FuelMovedLabel),
         nameof(FuelRateText), nameof(FuelThirdText), nameof(FuelThirdLabel), nameof(FuelProgress), nameof(PanelStepText),
         nameof(ShowTacan), nameof(TacanChannel), nameof(TacanBearing), nameof(TacanMiles), nameof(TacanCardDeg), nameof(TacanNeedleDeg), nameof(JoinTitle), nameof(JoinDetail),
-        nameof(JoinAltitude), nameof(IsJoinAltitudeWrong), nameof(JoinPoint), nameof(ArrivalText)
+        nameof(JoinAltitude), nameof(IsJoinAltitudeWrong), nameof(JoinPoint), nameof(ArrivalText),
+        nameof(HasOwnTrack), nameof(TrackText), nameof(TrackCourseLabel), nameof(Tracks)
     ];
 }

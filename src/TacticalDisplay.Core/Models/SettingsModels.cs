@@ -16,6 +16,8 @@ public sealed class TacticalDisplaySettings
     public bool TacticalLinkAutoReconnect { get; set; } = true;
     public int TacticalLinkTelemetryRateHz { get; set; } = 10;
     public string AarFuelUnit { get; set; } = "KG";
+    /// <summary>The last tanker track, to start from the next time.</summary>
+    public string AarTrack { get; set; } = string.Empty;
     public double TacticalLinkInterestRadiusNm { get; set; } = 200;
     public bool TacticalLinkDebugDiagnostics { get; set; }
     /// <summary>Null until the user chooses; release candidate builds then receive candidates and final builds do not.</summary>

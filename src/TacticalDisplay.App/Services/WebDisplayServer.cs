@@ -1295,8 +1295,12 @@ public sealed class WebDisplayServer : IAsyncDisposable
     .aar-choice { display: flex; }
     .aar-choice button { flex: 1; }
     .aar-panel .aar-choice button.active { border-color: #83f2d0; background: #2f6b62; color: #fff; }
+    .aar-track { color: #7dbeff; }
+    .aar-pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: end; }
     .aar-amount { display: flex; gap: 6px; }
-    .aar-amount input { flex: 1 1 0; width: 0; min-width: 0; height: 40px; padding: 0 8px; border: 1px solid #617480; border-radius: 0; background: #0b171d; color: #d9f2ec; font: 16px Consolas, monospace; }
+    .aar-amount input { flex: 1 1 0; width: 0; }
+    .aar-pairs input, .aar-scroll input[data-amount="track-anchor"] { width: 100%; }
+    .aar-scroll input { box-sizing: border-box; min-width: 0; height: 40px; padding: 0 8px; border: 1px solid #617480; border-radius: 0; background: #0b171d; color: #d9f2ec; font: 16px Consolas, monospace; }
     .aar-panel details summary { padding: 10px 0; color: #83f2d0; cursor: pointer; }
     .aar-lost { padding: 6px; background: #a01414; color: #fff; font-weight: 700; text-align: center; }
     #aarBreakBtn { border-color: #ff8a8a; background: #c42b2b; color: #fff; }
@@ -1593,6 +1597,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         <div class="aar-lost" id="aarLost" role="alert" hidden>NO CONNECTION TO VTSD<br>Use the computer</div>
         <div class="aar-between" data-show="isTanker"><span class="muted">TACAN <span data-text="tacanChannel"></span> &nbsp;GIVE LEFT</span><b data-text="giveLeft"></b></div>
         <div data-show="partnerTitle"><div class="aar-title" data-text="partnerTitle"></div><div class="muted" data-text="partnerDetail"></div><b class="aar-call" data-text="arrival"></b></div>
+        <b class="aar-lines aar-track" data-show="trackText" data-text="trackText"></b>
         <div class="aar-signal">
           <div class="aar-lamps">
             <div class="aar-lamp" data-light="red" style="background:#ff4a4a"></div>
@@ -1660,6 +1665,19 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 <button type="button" data-aar="set-plan" data-show="showPlan">SET PLAN</button>
                 <span class="muted">Protected reserve</span>
                 <div class="aar-amount"><input data-amount="reserve" data-value="reserve" inputmode="decimal" autocomplete="off" aria-label="Protected reserve"><button type="button" data-aar="set-reserve">SET</button></div>
+                <b class="aar-call">TRACK</b>
+                <span class="muted">Anchor point: the inbound leg ends here</span>
+                <input data-amount="track-anchor" data-value="trackAnchor" inputmode="text" autocomplete="off" aria-label="Anchor point">
+                <button type="button" data-aar="track-fill">USE MY POSITION</button>
+                <div class="aar-pairs">
+                  <label><span class="muted" data-text="trackCourseLabel"></span><input data-amount="track-course" data-value="trackCourse" inputmode="decimal" autocomplete="off" aria-label="Inbound course"></label>
+                  <label><span class="muted">Leg NM</span><input data-amount="track-leg" data-value="trackLeg" inputmode="decimal" autocomplete="off" aria-label="Leg length"></label>
+                  <label><span class="muted">Between legs NM</span><input data-amount="track-width" data-value="trackWidth" inputmode="decimal" autocomplete="off" aria-label="Distance between the legs"></label>
+                  <label><span class="muted">Flight level</span><input data-amount="track-level" data-value="trackLevel" inputmode="decimal" autocomplete="off" aria-label="Flight level"></label>
+                  <label><span class="muted">Ground speed KT</span><input data-amount="track-speed" data-value="trackSpeed" inputmode="decimal" autocomplete="off" aria-label="Ground speed"></label>
+                  <button type="button" data-aar="track-side" data-text="trackSideText"></button>
+                </div>
+                <div class="aar-row"><button type="button" data-aar="track-share">SHARE TRACK</button><button type="button" data-aar="track-remove" data-show="hasTrack">REMOVE TRACK</button></div>
                 <span class="muted">Selected request in the queue</span>
                 <div class="aar-row">
                   <button type="button" data-aar="up" data-item="queue">UP</button>
@@ -2200,6 +2218,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
       drawAirspaces(center, radius);
       drawAtcSectors(center, radius);
       drawRings(center, radius);
+      // Below the heading: a label must not cover it.
+      drawTankerTracks(center, radius);
       drawHeadingReadout(center);
       drawFrameCompass(center);
       drawBullseye(center, radius);
@@ -2788,6 +2808,44 @@ public sealed class WebDisplayServer : IAsyncDisposable
       }
       if (snapshot.labelMode !== 'Off') drawLabel(target, p);
       ctx.restore();
+    }
+
+    // The same as DrawTankerTracks on the desktop.
+    function drawTankerTracks(center, radius) {
+      if (!snapshot?.ownship) return;
+      const project = at => projectGeo(at.latitudeDeg, at.longitudeDeg, center, radius, false);
+      for (const track of snapshot.aar?.tracks || []) {
+        if (!track.isOwn && !aarOpen) continue;
+        const points = track.points.map(project);
+        if (!points.length || !points.every(isDrawableOverlayPoint)) continue;
+        ctx.save();
+        ctx.strokeStyle = ctx.fillStyle = '#7dbeff';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        points.forEach((point, index) => index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
+        ctx.closePath();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(points[0].x, points[0].y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        const from = project(track.arrowFrom);
+        const to = project(track.arrowTo);
+        ctx.translate(from.x, from.y);
+        ctx.rotate(Math.atan2(to.y - from.y, to.x - from.x));
+        ctx.beginPath();
+        ctx.moveTo(-4, -6);
+        ctx.lineTo(6, 0);
+        ctx.lineTo(-4, 6);
+        ctx.stroke();
+        ctx.restore();
+        const label = project(track.labelAt);
+        const labelWidth = Math.max(track.title.length, track.detail.length) * 6.6 + 8;
+        ctx.fillStyle = 'rgba(5,16,20,0.82)';
+        ctx.fillRect(label.x - labelWidth / 2, label.y - 17, labelWidth, 34);
+        drawCenteredText(track.title, label.x, label.y - 8, '#7dbeff', 12, '700');
+        drawCenteredText(track.detail, label.x, label.y + 8, '#7dbeff', 12, '700');
+      }
     }
 
     function drawJoinPoint(center, radius) {

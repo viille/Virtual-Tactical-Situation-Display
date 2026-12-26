@@ -167,7 +167,7 @@ In planned order:
 - [x] the same refueling panels on the tablet, which open and close separately from the computer
 - [ ] receiver guidance on the scope and tablet: lateral and vertical offset from the contact position
 - [x] rendezvous help for both, with an air-to-air TACAN: heading and time to the join point 1 NM behind and 1000 ft below the selected tanker, also on the map, and for the tanker the distance and arrival time of each receiver
-- [ ] tanker track on the map, shared with the receivers, with altitude, speed, and time to the next turn
+- [x] tanker track on the map, shared with the receivers, with altitude, speed, and time to the next turn
 - [x] sounds for a new request, contact, disconnect, breakaway, and completed transfer
 - [ ] separate contact areas for boom and drogue refueling, by aircraft type
 - [ ] bingo fuel: when to leave for the selected airport or tanker

@@ -60,6 +60,17 @@ public sealed record WebAarPanel
     public string JoinAltitude { get; init; } = "";
     public bool IsJoinAltitudeWrong { get; init; }
     public AarJoinPoint? JoinPoint { get; init; }
+    public string TrackText { get; init; } = "";
+    public bool HasTrack { get; init; }
+    public string TrackAnchor { get; init; } = "";
+    public string TrackCourse { get; init; } = "";
+    public string TrackCourseLabel { get; init; } = "";
+    public string TrackLeg { get; init; } = "";
+    public string TrackWidth { get; init; } = "";
+    public string TrackLevel { get; init; } = "";
+    public string TrackSpeed { get; init; } = "";
+    public string TrackSideText { get; init; } = "";
+    public IReadOnlyList<AarTrackLine> Tracks { get; init; } = [];
     public string Arrival { get; init; } = "";
     public IReadOnlyList<Item> Queue { get; init; } = [];
     public IReadOnlyList<Item> Tankers { get; init; } = [];
@@ -121,6 +132,17 @@ public sealed record WebAarPanel
         JoinAltitude = aar.JoinAltitude,
         IsJoinAltitudeWrong = aar.IsJoinAltitudeWrong,
         JoinPoint = aar.JoinPoint,
+        TrackText = aar.TrackText,
+        HasTrack = aar.HasOwnTrack,
+        TrackAnchor = aar.TrackAnchorText,
+        TrackCourse = aar.TrackCourseText,
+        TrackCourseLabel = aar.TrackCourseLabel,
+        TrackLeg = aar.TrackLegText,
+        TrackWidth = aar.TrackWidthText,
+        TrackLevel = aar.TrackLevelText,
+        TrackSpeed = aar.TrackSpeedText,
+        TrackSideText = aar.TrackSideText,
+        Tracks = aar.Tracks,
         Arrival = aar.ArrivalText,
         Queue = [.. aar.AarPendingRequests.Select(request => new Item(request.RequestId, request.DisplayText, "", request.RangeText, request == aar.SelectedAarRequest))],
         Tankers = Peers(aar.AvailableAarTankers, aar.SelectedAarTanker),
@@ -159,6 +181,16 @@ public sealed record WebAarPanel
             case "requested": aar.AarRequestedAmountText = Amount(value); return null;
             case "planned": aar.AarPlannedAmountText = Amount(value); return null;
             case "reserve": aar.AarProtectedReserveKgText = Amount(value); return null;
+            case "track-anchor": aar.TrackAnchorText = value.Length > 60 ? value[..60] : value; return null;
+            case "track-course": aar.TrackCourseText = Amount(value); return null;
+            case "track-leg": aar.TrackLegText = Amount(value); return null;
+            case "track-width": aar.TrackWidthText = Amount(value); return null;
+            case "track-level": aar.TrackLevelText = Amount(value); return null;
+            case "track-speed": aar.TrackSpeedText = Amount(value); return null;
+            case "track-fill": return Run(aar.FillTrackCommand);
+            case "track-side": return RunIfSame(aar.TrackSideText, value, aar.ToggleTrackSideCommand);
+            case "track-share": return Run(aar.ShareTrackCommand);
+            case "track-remove": return Run(aar.RemoveTrackCommand);
             case "select-tanker": return Select(aar.AvailableAarTankers, value, option => aar.SelectedAarTanker = option);
             case "select-receiver": return Select(aar.AvailableAarReceivers, value, option => aar.SelectedAarReceiver = option);
             case "add-receiver": return Select(aar.AvailableAarReceivers, value, option => aar.SelectedAarReceiver = option) ?? Run(aar.AddAarReceiverCommand);

@@ -114,6 +114,18 @@ public sealed class TacticalScopeControl : FrameworkElement
         set => SetValue(JoinPointProperty, value);
     }
 
+    public static readonly DependencyProperty TankerTracksProperty = DependencyProperty.Register(
+        nameof(TankerTracks),
+        typeof(IReadOnlyList<AarTrackLine>),
+        typeof(TacticalScopeControl),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public IReadOnlyList<AarTrackLine>? TankerTracks
+    {
+        get => (IReadOnlyList<AarTrackLine>?)GetValue(TankerTracksProperty);
+        set => SetValue(TankerTracksProperty, value);
+    }
+
     public static readonly DependencyProperty InterceptSelectionArmedProperty = DependencyProperty.Register(
         nameof(InterceptSelectionArmed),
         typeof(bool),
@@ -211,6 +223,8 @@ public sealed class TacticalScopeControl : FrameworkElement
         DrawTurningLayer(dc, _sectorLayer, turn);
         DrawOptionalOverlay(() => DrawBullseye(dc, center, radius, ownshipHeadingDeg));
         DrawRings(dc, center, radius);
+        // Below the heading: a label must not cover it.
+        DrawOptionalOverlay(() => DrawTankerTracks(dc, center, radius, ownshipHeadingDeg));
         DrawFrameCompass(dc, center, ownshipHeadingDeg);
         DrawHeadingReadout(dc, center, Picture.Ownship.HeadingDeg);
         DrawTurningLayer(dc, _trailLayer, turn);
@@ -918,6 +932,46 @@ public sealed class TacticalScopeControl : FrameworkElement
 
         DrawInterceptReadout(dc, target, solution, center);
     }
+
+    // The same as drawTankerTracks on the tablet.
+    private void DrawTankerTracks(DrawingContext dc, Point center, double radius, double ownshipHeadingDeg)
+    {
+        if (Picture is null || Settings is null || TankerTracks is not { Count: > 0 } tracks) return;
+        Point Project(AarJoinPoint at) => ProjectGeographicPoint(at.LatitudeDeg, at.LongitudeDeg, center, radius, ownshipHeadingDeg, clampToRange: false);
+        foreach (var track in tracks)
+        {
+            var points = track.Points.Select(Project).ToArray();
+            if (points.Length == 0 || !points.All(point => IsDrawableOverlayPoint(point.X, point.Y))) continue;
+            var outline = new StreamGeometry();
+            using (var context = outline.Open())
+            {
+                context.BeginFigure(points[0], isFilled: false, isClosed: true);
+                context.PolyLineTo(points[1..], isStroked: true, isSmoothJoin: true);
+            }
+            outline.Freeze();
+            dc.DrawGeometry(null, TrackPen, outline);
+            dc.DrawEllipse(TrackPen.Brush, null, points[0], 3.5, 3.5);
+            var (from, to) = (Project(track.ArrowFrom), Project(track.ArrowTo));
+            var way = to - from;
+            if (way.Length > 0.01)
+            {
+                way.Normalize();
+                var across = new Vector(-way.Y, way.X);
+                dc.DrawLine(TrackPen, from + way * 6, from - way * 4 + across * 6);
+                dc.DrawLine(TrackPen, from + way * 6, from - way * 4 - across * 6);
+            }
+            var label = Project(track.LabelAt);
+            // 12 pixels of Consolas are 6.6 wide.
+            var labelWidth = Math.Max(track.Title.Length, track.Detail.Length) * 6.6 + 8;
+            dc.DrawRectangle(TrackLabelBack, null, new Rect(label.X - labelWidth / 2, label.Y - 17, labelWidth, 34));
+            DrawCenteredText(dc, track.Title, label.X, label.Y - 8, TrackColor, 12, FontWeights.Bold);
+            DrawCenteredText(dc, track.Detail, label.X, label.Y + 8, TrackColor, 12, FontWeights.Bold);
+        }
+    }
+
+    private static readonly Color TrackColor = Color.FromRgb(125, 190, 255);
+    private static readonly Brush TrackLabelBack = CreateFrozenBrush(Color.FromArgb(210, 5, 16, 20));
+    private static readonly Pen TrackPen = CreateFrozenPen(TrackColor, 1.6);
 
     private void DrawJoinPoint(DrawingContext dc, Point center, double radius, double ownshipHeadingDeg)
     {

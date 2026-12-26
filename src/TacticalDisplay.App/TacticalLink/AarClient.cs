@@ -41,6 +41,8 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
 
     public Task<string> JoinTankerAsync(CancellationToken token) => SendAsync("JOIN_AS_TANKER", null, new { }, token);
     public Task<string> LeaveTankerAsync(CancellationToken token) => SendAsync("LEAVE_TANKER_MODE", null, new { }, token);
+    /// <summary>Null takes the track away.</summary>
+    public Task<string> SetTrackAsync(string? track, CancellationToken token) => SendAsync("SET_TANKER_TRACK", null, new { track }, token);
     public Task<string> SetProtectedReserveAsync(double reserveKg, CancellationToken token) =>
         SendAsync("SET_PROTECTED_RESERVE", null, new { protectedReserveKg = reserveKg }, token);
 
@@ -142,6 +144,8 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
                 _operationRevisions[operationId] = revision;
                 PruneOperationRevisions();
             }
+            if (message.Kind is "TANKER_MODE_JOINED" or "TANKER_MODE_LEFT" or "TANKER_AVAILABILITY_UPDATED" && StringValue(message.Payload, "availability", out var reported))
+                _transport.SetLocalOperationalState("tankerAvailability", reported!);
             _state = Reduce(_state, message);
             updated = _state;
         }
@@ -160,6 +164,9 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
         var fuel = state.FuelSummary;
         var transferMode = state.TransferMode;
         var lastError = message.Kind == "MODULE_ERROR" && StringValue(payload, "message", out var errorText) ? errorText : null;
+        // The only command that a server before 0.17 does not know.
+        if (message.Kind == "MODULE_ERROR" && StringValue(payload, "code", out var errorCode) && errorCode == "UNKNOWN_AAR_COMMAND")
+            lastError = "The TacticalLink server cannot share tracks yet";
         double? maxAllowedKg = message.Kind == "MODULE_ERROR" && NumberValue(payload, "maxAllowedKg", out var maximum) ? maximum : null;
 
         if (message.Kind == "AAR_STATE")
@@ -246,6 +253,13 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
             LastError = lastError,
             MaxAllowedKg = maxAllowedKg,
             OwnTankerParticipantId = ownTanker,
+            SharedTrack = message.Kind switch
+            {
+                "TANKER_TRACK_UPDATED" => StringValue(payload, "track", out var track) ? track : null,
+                "TANKER_MODE_JOINED" or "TANKER_MODE_LEFT" => null,
+                "AAR_STATE" => _transport.LocalOperationalStates.GetValueOrDefault("tankerTrack"),
+                _ => state.SharedTrack
+            },
             LastReason = StringValue(payload, "reason", out var reason) ? reason : null
         };
     }

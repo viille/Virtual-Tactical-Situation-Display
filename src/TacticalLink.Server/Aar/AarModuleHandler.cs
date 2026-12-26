@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using TacticalDisplay.Core.Services;
 using TacticalLink.Server.Modules;
 
 namespace TacticalLink.Server.Aar;
@@ -74,6 +75,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
             {
                 FailOperations(peer.ParticipantId, "PROCESS_RESTART");
                 state.TankerJoined = false;
+                state.Track = null;
                 state.Availability = peer.Capabilities.Contains("aar.tanker") ? "Unavailable" : "Off";
                 foreach (var request in _requests.Values.Where(item => item.Status == "Pending" && (item.TankerId == peer.ParticipantId || item.ReceiverId == peer.ParticipantId)))
                 {
@@ -98,7 +100,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         {
             UpdateParticipant(peer);
             var state = GetParticipant(peer.ParticipantId);
-            if (!peer.Capabilities.Contains("aar.tanker")) state.Availability = "Off";
+            if (!peer.Capabilities.Contains("aar.tanker")) (state.Availability, state.Track) = ("Off", null);
             return state.Availability;
         }
     }
@@ -212,6 +214,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
                 "PING" => Result("PONG", null, null, new { messageId = context.MessageId }),
                 "JOIN_AS_TANKER" => JoinTanker(context, peer),
                 "LEAVE_TANKER_MODE" => LeaveTanker(context, peer),
+                "SET_TANKER_TRACK" => SetTrack(context, peer),
                 "SET_PROTECTED_RESERVE" => SetReserve(context, peer),
                 "SET_TANKER_AVAILABILITY" => SetAvailability(context, peer),
                 "FUEL_STATUS" => UpdateFuelStatus(context, peer),
@@ -279,9 +282,27 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         }
         Notify(context, peer.ParticipantId, "QUEUE_UPDATED", null, null, QueueView(peer.ParticipantId));
         state.TankerJoined = false;
+        state.Track = null;
         state.Availability = "Off";
         context.SetOperationalState("tankerAvailability", "Off");
         return Result("TANKER_MODE_LEFT", null, null, new { availability = "Off" });
+    }
+
+    /// <summary>The racetrack of the tanker, for everyone nearby. No track takes it away.</summary>
+    private CommandResponse SetTrack(ModuleCommandContext context, AarPeerSnapshot peer)
+    {
+        RequireTanker(peer);
+        TankerTrack? track = null;
+        if (OptionalString(context.Payload, "track") is { Length: > 0 } text && !TankerTrack.TryParse(text, out track)) throw new ArgumentException("The track is not valid.");
+        var state = GetParticipant(peer.ParticipantId);
+        state.Track = track?.ToString();
+        context.SetOperationalState("tankerTrack", state.Track ?? string.Empty);
+        return Result("TANKER_TRACK_UPDATED", null, null, new { track = state.Track });
+    }
+
+    public string? GetTrack(string participantId)
+    {
+        lock (_gate) return _participants.GetValueOrDefault(participantId)?.Track;
     }
 
     private CommandResponse SetReserve(ModuleCommandContext context, AarPeerSnapshot peer)
@@ -1849,6 +1870,7 @@ public sealed class AarModuleHandler(IAarRegistryProvider registry, TimeProvider
         public bool ReserveSet { get; set; }
         public double ProtectedReserveKg { get; set; }
         public string Availability { get; set; } = "Off";
+        public string? Track { get; set; }
         public bool AdapterReady { get; set; }
         public double? CurrentFuelKg { get; set; }
         public double? FuelCapacityKg { get; set; }

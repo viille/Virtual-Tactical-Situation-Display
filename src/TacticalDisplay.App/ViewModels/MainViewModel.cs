@@ -86,6 +86,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private bool _wasAarPanelShown;
     private bool _wasTankerJoined;
     private bool _wasRefueling;
+    private (string Unit, string Track) _savedAarOptions;
     private bool _atcListOpenWithAar;
     private readonly PdfBriefing _pdfBriefing = new(WindowsPdf.OpenAsync);
     private (string Path, int Number)? _pdfRequest;
@@ -149,6 +150,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             Raise(nameof(DataSourceDebugLoggingEnabled));
         };
         Settings.AarFuelUnit = string.Equals(Settings.AarFuelUnit, "LB", StringComparison.OrdinalIgnoreCase) ? "LB" : "KG";
+        _savedAarOptions = (Settings.AarFuelUnit, Settings.AarTrack);
         Settings.Msfs2024CommunityFolder = _msfsPackagePathResolver.ResolveCommunity2024(Settings.Msfs2024CommunityFolder) ?? Settings.Msfs2024CommunityFolder;
         RefreshMsfsAarBridgeStatus();
         _classification = _configStore.LoadClassification();
@@ -412,6 +414,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     /// <summary>Only with the panel open: a single tanker is selected without being asked for.</summary>
     public AarJoinPoint? AarJoinPoint => ShowAarPanel ? _aarViewModel?.JoinPoint : null;
 
+    /// <summary>The own track always, the others only with the panel open.</summary>
+    public IReadOnlyList<AarTrackLine> AarTracks => _aarViewModel is not { } aar ? [] : ShowAarPanel ? aar.Tracks : [.. aar.Tracks.Where(track => track.IsOwn)];
+
     public void SetAarPanelOpen(bool isOpen)
     {
         _aarPanelOpen = isOpen;
@@ -437,6 +442,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(CanShowAarPanel));
         Raise(nameof(ShowBreakawayButton));
         Raise(nameof(AarJoinPoint));
+        Raise(nameof(AarTracks));
         if (ShowAarPanel == _wasAarPanelShown) return;
         _wasAarPanelShown = ShowAarPanel;
         // The frequency list needs the same space, so it folds until the panel closes.
@@ -2726,7 +2732,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void OnAarViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(AarViewModel.AarFuelUnit)) SaveSettings();
+        if (e.PropertyName is nameof(AarViewModel.AarFuelUnit) or nameof(AarViewModel.HasOwnTrack) && _savedAarOptions != (Settings.AarFuelUnit, Settings.AarTrack))
+        {
+            _savedAarOptions = (Settings.AarFuelUnit, Settings.AarTrack);
+            SaveSettings();
+        }
         if (e.PropertyName is nameof(AarViewModel.PanelStepText) or nameof(AarViewModel.CanUseAar) or nameof(AarViewModel.JoinPoint)) UpdateAarPanel();
         Raise($"Aar.{e.PropertyName}");
     }
