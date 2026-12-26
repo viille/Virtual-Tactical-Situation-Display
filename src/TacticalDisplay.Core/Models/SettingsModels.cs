@@ -60,7 +60,7 @@ public sealed class TacticalDisplaySettings
     public bool BingoFuel { get; set; } = true;
     public bool PushNumbers { get; set; } = true;
     public bool AirRefueling { get; set; } = true;
-    /// <summary>The TACAN and the way to the tanker.</summary>
+    /// <summary>The receiver's TACAN to the tanker.</summary>
     public bool TankerGuidance { get; set; } = true;
     public bool TankerTracks { get; set; } = true;
     /// <summary>Off until it has been flown with three aircraft. It applies when joining as tanker.</summary>

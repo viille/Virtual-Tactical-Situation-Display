@@ -117,19 +117,6 @@ public sealed class TacticalScopeControl : FrameworkElement
         typeof(TacticalScopeControl),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
-    public static readonly DependencyProperty JoinPointProperty = DependencyProperty.Register(
-        nameof(JoinPoint),
-        typeof(AarJoinPoint),
-        typeof(TacticalScopeControl),
-        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    /// <summary>Where the receiver meets the tanker.</summary>
-    public AarJoinPoint? JoinPoint
-    {
-        get => (AarJoinPoint?)GetValue(JoinPointProperty);
-        set => SetValue(JoinPointProperty, value);
-    }
-
     public static readonly DependencyProperty TankerTracksProperty = DependencyProperty.Register(
         nameof(TankerTracks),
         typeof(IReadOnlyList<AarTrackLine>),
@@ -249,7 +236,6 @@ public sealed class TacticalScopeControl : FrameworkElement
         DrawOptionalOverlay(() => CollectionOverlayLayer.Draw(dc, CloudMapFeatures, Picture, Settings, center, radius,
             ownshipHeadingDeg, VisualTreeHelper.GetDpi(this).PixelsPerDip));
         DrawOptionalOverlay(() => DrawIntercept(dc, center, radius, ownshipHeadingDeg));
-        DrawOptionalOverlay(() => DrawJoinPoint(dc, center, radius, ownshipHeadingDeg));
         DrawOwnship(dc, center, ownshipHeadingDeg);
         if (Picture.OutdatedText is { } outdated)
             DrawCenteredText(dc, outdated, center.X, center.Y + 44, Color.FromRgb(255, 120, 120), 15, FontWeights.Bold);
@@ -987,7 +973,7 @@ public sealed class TacticalScopeControl : FrameworkElement
     private void DrawTankerTracks(DrawingContext dc, Point center, double radius, double ownshipHeadingDeg)
     {
         if (Picture is null || Settings is null || TankerTracks is not { Count: > 0 } tracks) return;
-        Point Project(AarJoinPoint at) => ProjectGeographicPoint(at.LatitudeDeg, at.LongitudeDeg, center, radius, ownshipHeadingDeg, clampToRange: false);
+        Point Project(AarMapPoint at) => ProjectGeographicPoint(at.LatitudeDeg, at.LongitudeDeg, center, radius, ownshipHeadingDeg, clampToRange: false);
         foreach (var track in tracks)
         {
             var points = track.Points.Select(Project).ToArray();
@@ -1022,27 +1008,6 @@ public sealed class TacticalScopeControl : FrameworkElement
     private static readonly Color TrackColor = Color.FromRgb(125, 190, 255);
     private static readonly Brush TrackLabelBack = CreateFrozenBrush(Color.FromArgb(210, 5, 16, 20));
     private static readonly Pen TrackPen = CreateFrozenPen(TrackColor, 1.6);
-
-    private void DrawJoinPoint(DrawingContext dc, Point center, double radius, double ownshipHeadingDeg)
-    {
-        if (Picture is null || Settings is null || JoinPoint is not { } join) return;
-        var point = ProjectGeographicPoint(join.LatitudeDeg, join.LongitudeDeg, center, radius, ownshipHeadingDeg, clampToRange: false);
-        if (!IsDrawableOverlayPoint(point.X, point.Y)) return;
-        dc.DrawLine(JoinLinePen, center, point);
-        dc.DrawEllipse(null, JoinPen, point, 8, 8);
-        DrawCenteredText(dc, "JOIN", point.X, point.Y + (point.Y < center.Y ? -17 : 17), JoinColor, 12, FontWeights.Bold);
-    }
-
-    private static readonly Color JoinColor = Color.FromRgb(131, 242, 208);
-    private static readonly Pen JoinPen = CreateFrozenPen(JoinColor, 1.6);
-    private static readonly Pen JoinLinePen = CreateJoinLinePen();
-
-    private static Pen CreateJoinLinePen()
-    {
-        var pen = new Pen(CreateFrozenBrush(JoinColor), 1.2) { DashStyle = new DashStyle([6, 4], 0) };
-        pen.Freeze();
-        return pen;
-    }
 
     private Point ProjectTargetPoint(ComputedTarget target, Point center, double radius, double ownshipHeadingDeg)
     {

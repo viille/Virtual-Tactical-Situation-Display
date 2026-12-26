@@ -156,7 +156,7 @@ public sealed class WebAarPanelTests : IDisposable
         new("own", 65, 26, altitudeFt, 10, speedKt, DateTimeOffset.UtcNow, MagneticVariationDeg: 12, GroundTrackDeg: 0);
 
     [Fact]
-    public void ReceiverSeesTheWayToItsTanker()
+    public void ReceiverHasATacanToItsTanker()
     {
         Peer("mmf52", true, 65.35, 20000, 300);
         var own = Own(20000, 400);
@@ -166,23 +166,15 @@ public sealed class WebAarPanelTests : IDisposable
             () => own, () => false, () => true, () => true, () => { }, CancellationToken.None);
         aar.NotifyContextChanged();
         var panel = WebAarPanel.Create(aar);
-        // 21 NM ahead to the north. The magnetic variation is 12 degrees and the wind needs 10 degrees of drift correction.
+        // 21 NM ahead to the north. The card is magnetic, with a variation of 12 degrees.
         Assert.True(panel.ShowTacan);
-        Assert.Equal("BRG 348M", panel.TacanBearing);
         Assert.Equal("0210", panel.TacanMiles);
         Assert.Equal(350, panel.TacanNeedle!.Value, 1);
-        Assert.Equal("HDG 358M", panel.JoinTitle);
-        Assert.Matches(@"^JOIN IN (11:5|12:0)\d\n", panel.JoinDetail); // 20 NM to gain with 100 kt
-        Assert.Equal("SAME ALTITUDE", panel.JoinAltitude);
-        Assert.NotNull(panel.JoinPoint);
-        Assert.False(panel.IsJoinAltitudeWrong); // still far away
-        own = Own(20000, 250);
-        aar.NotifyContextChanged();
-        Assert.Equal("TOO SLOW", WebAarPanel.Create(aar).JoinTitle);
+        Assert.Equal(358, panel.TacanCard, 1);
+        Assert.Equal(("SAME ALTITUDE AS TANKER", false), (panel.TankerAltitude, panel.IsTankerAltitudeWrong)); // still far away
         settings.TankerGuidance = false;
         aar.NotifyContextChanged();
         Assert.False(WebAarPanel.Create(aar).ShowTacan);
-        Assert.Null(WebAarPanel.Create(aar).JoinPoint);
     }
 
     [Fact]
@@ -227,7 +219,7 @@ public sealed class WebAarPanelTests : IDisposable
         Assert.Equal("", WebAarPanel.Create(CreateTanker(own: Own(20000, 300))).Arrival);
     }
 
-    /// <summary>Like a real TACAN: straight through the air to the tanker, and never to the join point.</summary>
+    /// <summary>Like a real TACAN: straight through the air to the tanker.</summary>
     [Fact]
     public void TacanMeasuresTheSlantRangeToTheTanker()
     {
@@ -239,6 +231,10 @@ public sealed class WebAarPanelTests : IDisposable
         aar.NotifyContextChanged();
         // 3 NM ahead and 2 NM above.
         Assert.Equal("0036", WebAarPanel.Create(aar).TacanMiles);
+        Assert.Equal("12200 FT BELOW TANKER", WebAarPanel.Create(aar).TankerAltitude);
+        own = Own(32500, 400);
+        aar.NotifyContextChanged();
+        Assert.Equal(("300 FT ABOVE TANKER", true), (WebAarPanel.Create(aar).TankerAltitude, WebAarPanel.Create(aar).IsTankerAltitudeWrong));
     }
 
     [Fact]

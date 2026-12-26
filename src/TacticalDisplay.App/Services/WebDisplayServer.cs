@@ -1296,12 +1296,11 @@ public sealed class WebDisplayServer : IAsyncDisposable
     .aar-scroll > div:not(.aar-row):not(.aar-figures):not(.aar-bar):not(.aar-list), .aar-scroll details > div, .aar-group { display: flex; flex-direction: column; gap: 6px; }
     .aar-figures { display: grid; grid-template-columns: repeat(3, 1fr); }
     .aar-figures b { display: block; font-size: 20px; }
-    .aar-tacan { flex-wrap: nowrap; align-items: center; gap: 10px; }
+    .aar-tacan { flex-direction: column; flex-wrap: nowrap; align-items: center; }
+    #tankerAltitude.wrong { color: #f0c060; }
     .aar-tacan-dial { flex: none; width: 140px; height: 168px; }
     .aar-tacan-dial text { fill: #f2f2ea; stroke: none; font-family: Consolas, monospace; font-weight: 700; text-anchor: middle; }
-    .aar-guide { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .aar-lines { white-space: pre-line; }
-    #joinAltitude.wrong { color: #f0c060; }
     .aar-bar { height: 8px; background: #283843; }
     .aar-bar div { height: 100%; background: #3ccb7f; }
     .aar-list { border: 1px solid #3d5360; background: #0b171d; min-height: 26px; }
@@ -1321,7 +1320,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
     .aar-choice { display: flex; }
     .aar-choice button { flex: 1; }
     .aar-panel .aar-choice button.active { border-color: #83f2d0; background: #2f6b62; color: #fff; }
-    .aar-guidance { margin-top: 8px; }
     .aar-track { color: #7dbeff; }
     .aar-pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: end; }
     .aar-amount { display: flex; gap: 6px; }
@@ -1664,13 +1662,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
               <g id="tacanOff"><rect x="12" y="-28" width="28" height="14" fill="#d02a2a"/><text x="26" y="-17" font-size="11">OFF</text></g>
               <path d="M0-11V11M-10-1H10M-4 9H4" stroke="#f2f2ea" stroke-width="2"/><path d="M0-47L5-57H-5Z" fill="#f2f2ea"/></g>
             </svg>
-            <div class="aar-guide">
-              <b data-text="tacanBearing"></b>
-              <span class="muted aar-guidance">GUIDANCE</span>
-              <b class="aar-title aar-call" data-text="joinTitle"></b>
-              <span class="muted aar-lines" data-text="joinDetail"></span>
-              <b id="joinAltitude" data-text="joinAltitude"></b>
-            </div>
+            <b id="tankerAltitude" data-text="tankerAltitude"></b>
           </div>
           <div class="aar-figures" data-show="showFuel">
             <div><span class="muted" data-text="movedLabel"></span><b data-text="moved"></b><span class="muted" data-text="unit"></span></div>
@@ -2283,7 +2275,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
         for (const target of targets) drawTrail(target, center, radius);
       }
       drawIntercept(center, radius);
-      drawJoinPoint(center, radius);
       drawOwnship(center, radius);
       for (const target of targets) drawTarget(target, center, radius);
       if (snapshot.demoBanner) drawCenteredText(snapshot.demoBanner, center.x, h - 22, '#f0c060', 15, '700');
@@ -2677,7 +2668,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       for (const id of ['tacanOff', 'tacanMilesFlag']) document.getElementById(id).style.display = hasSignal ? 'none' : '';
       aarPanel.querySelectorAll('.tacan-drum').forEach((drum, index) => { drum.textContent = hasSignal && aar.tacanMiles?.[index] || '-'; });
       needle.setAttribute('transform', `rotate(${aar.tacanNeedle || 0})`);
-      document.getElementById('joinAltitude').classList.toggle('wrong', !!aar.isJoinAltitudeWrong);
+      document.getElementById('tankerAltitude').classList.toggle('wrong', !!aar.isTankerAltitudeWrong);
       document.getElementById('aarStatus').textContent = Date.now() < aarNotice.until ? aarNotice.text : aar.status || '';
     }
 
@@ -2933,25 +2924,6 @@ public sealed class WebDisplayServer : IAsyncDisposable
         drawCenteredText(track.title, label.x, label.y - 8, '#7dbeff', 12, '700');
         drawCenteredText(track.detail, label.x, label.y + 8, '#7dbeff', 12, '700');
       }
-    }
-
-    function drawJoinPoint(center, radius) {
-      const join = aarOpen && snapshot?.ownship && snapshot.aar?.joinPoint;
-      if (!join) return;
-      const point = projectGeo(join.latitudeDeg, join.longitudeDeg, center, radius, false);
-      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
-      ctx.save();
-      ctx.strokeStyle = '#83f2d0';
-      ctx.lineWidth = 1.4;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(center.x, center.y);
-      ctx.lineTo(point.x, point.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      circle(point.x, point.y, 8, false);
-      drawCenteredText('JOIN', point.x, point.y + (point.y < center.y ? -17 : 17), '#83f2d0', 12, '700');
-      ctx.restore();
     }
 
     function drawIntercept(center, radius) {

@@ -52,7 +52,6 @@ public sealed partial class MainViewModel
         Raise(nameof(IsReplay));
         Raise(nameof(ManualTargetMetadata));
         Raise(nameof(AarTracks));
-        Raise(nameof(AarJoinPoint));
     }
 
     // The bookings and the open ATC of today have nothing to do with a recorded flight.

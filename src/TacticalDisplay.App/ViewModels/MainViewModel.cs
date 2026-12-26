@@ -489,7 +489,6 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public bool ShowBreakawayButton => !ShowAarPanel && _aarViewModel?.HasAarOperation == true;
 
     /// <summary>Only with the panel open: a single tanker is selected without being asked for.</summary>
-    public AarJoinPoint? AarJoinPoint => ShowAarPanel && !IsReplay ? _aarViewModel?.JoinPoint : null;
 
     /// <summary>The own track always, the others only with the panel open.</summary>
     public IReadOnlyList<AarTrackLine> AarTracks => _aarViewModel is not { } aar || IsReplay ? [] : ShowAarPanel ? aar.Tracks : [.. aar.Tracks.Where(track => track.IsOwn)];
@@ -518,7 +517,6 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(CanShowAarPanel));
         Raise(nameof(CanSwitchAirRefueling));
         Raise(nameof(ShowBreakawayButton));
-        Raise(nameof(AarJoinPoint));
         Raise(nameof(AarTracks));
         if (ShowAarPanel == _wasAarPanelShown) return;
         _wasAarPanelShown = ShowAarPanel;
@@ -2951,7 +2949,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             _savedAarOptions = (Settings.AarFuelUnit, Settings.AarTrack);
             SaveSettings();
         }
-        if (e.PropertyName is nameof(AarViewModel.PanelStepText) or nameof(AarViewModel.CanUseAar) or nameof(AarViewModel.JoinPoint)) UpdateAarPanel();
+        if (e.PropertyName is nameof(AarViewModel.PanelStepText) or nameof(AarViewModel.CanUseAar)) UpdateAarPanel();
         Raise($"Aar.{e.PropertyName}");
     }
     private void SelectMsfs2024CommunityFolder()

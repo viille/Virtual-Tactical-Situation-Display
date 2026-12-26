@@ -25,9 +25,9 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - The map and compass rose turn smoothly together in slow and fast turns. The memory of the WebView2 processes stays level during a long flight.
 - A briefing PDF opens in the kneepad on the desktop and the tablet: sharp when enlarged, turned with the buttons and the hotkeys, and open at the same page after a restart. A missing file and one with a password give a clear message.
 - The map and a kneepad web page return after their WebView2 browser processes are ended.
-- Rendezvous with two aircraft: the TACAN needle and miles are to the tanker itself, the guidance heading and time lead to 1 NM behind it on a straight leg, they settle again after the tanker turns, and the tanker sees about the same time.
+- Rendezvous with two aircraft: the TACAN needle and miles are to the tanker itself, and the tanker sees the arrival time of the receiver, which settles again after the tanker turns.
 - Push numbers with two aircraft, after the server has been updated: both see the same number for the same station, also with different ranges, and ATIS has none. Without TacticalLink the list has no numbers.
-- Tanker track with two aircraft, after the server has been updated: `MORE` > `SHARE TRACK` draws the same track for both, `TURN IN` counts to the real turn, and the join time stays about the same through a turn. With the old server the tanker sees `ONLY YOU SEE THE TRACK`.
+- Tanker track with two aircraft, after the server has been updated: `MORE` > `SHARE TRACK` draws the same track for both, `TURN IN` counts to the real turn, and the arrival time stays about the same through a turn. With the old server the tanker sees `ONLY YOU SEE THE TRACK`.
 - `JOIN AS TANKER` opens the tanker panel at once.
 - The refueling panel on the tablet shows the same as the computer for the tanker and the receiver. A clearance, an accepted request, and `BREAK AWAY` from the tablet reach the other crew, and a double tap gives only one clearance. Without Wi-Fi it says `NO CONNECTION TO VTSD`.
 - A tablet pairs with the code and keeps working after VTSD restarts.

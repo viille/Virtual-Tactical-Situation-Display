@@ -8,7 +8,7 @@ using TacticalDisplay.Core.Services;
 namespace TacticalDisplay.App.ViewModels;
 
 /// <summary>A tanker track for the map. The first point is the anchor point.</summary>
-public sealed record AarTrackLine(IReadOnlyList<AarJoinPoint> Points, AarJoinPoint LabelAt, AarJoinPoint ArrowFrom, AarJoinPoint ArrowTo, string Title, string Detail, bool IsOwn);
+public sealed record AarTrackLine(IReadOnlyList<AarMapPoint> Points, AarMapPoint LabelAt, AarMapPoint ArrowFrom, AarMapPoint ArrowTo, string Title, string Detail, bool IsOwn);
 
 /// <summary>The racetrack of the tanker: entered by its crew, seen by everyone nearby.</summary>
 public sealed partial class AarViewModel
@@ -150,9 +150,9 @@ public sealed partial class AarViewModel
 
     private static AarTrackLine CreateLine(TankerTrack track, string callsign, string status, bool isOwn)
     {
-        static AarJoinPoint Point((double Latitude, double Longitude, double) at) => new(at.Latitude, at.Longitude);
+        static AarMapPoint Point((double Latitude, double Longitude, double) at) => new(at.Latitude, at.Longitude);
         var (first, second) = (track.GetPoint(-track.LegNm / 2), track.GetPoint(track.LengthNm / 2 - track.LegNm / 2));
-        return new([.. track.GetOutline().Select(point => new AarJoinPoint(point.LatitudeDeg, point.LongitudeDeg))],
+        return new([.. track.GetOutline().Select(point => new AarMapPoint(point.LatitudeDeg, point.LongitudeDeg))],
             new((first.LatitudeDeg + second.LatitudeDeg) / 2, first.LongitudeDeg + GeoMath.SignedRelativeBearingDeg(first.LongitudeDeg, second.LongitudeDeg) / 2),
             // Away from the label in the middle.
             Point(track.GetPoint(-track.LegNm / 5 - 1)), Point(track.GetPoint(-track.LegNm / 5)), $"{callsign} {FormatLevel(track)}", status, isOwn);

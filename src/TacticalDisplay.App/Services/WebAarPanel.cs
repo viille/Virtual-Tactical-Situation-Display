@@ -62,15 +62,11 @@ public sealed record WebAarPanel
     public string Status { get; init; } = "";
     public bool ShowTacan { get; init; }
     public string TacanChannel { get; init; } = "";
-    public string TacanBearing { get; init; } = "";
     public string TacanMiles { get; init; } = "";
     public double TacanCard { get; init; }
     public double? TacanNeedle { get; init; }
-    public string JoinTitle { get; init; } = "";
-    public string JoinDetail { get; init; } = "";
-    public string JoinAltitude { get; init; } = "";
-    public bool IsJoinAltitudeWrong { get; init; }
-    public AarJoinPoint? JoinPoint { get; init; }
+    public string TankerAltitude { get; init; } = "";
+    public bool IsTankerAltitudeWrong { get; init; }
     public string TrackText { get; init; } = "";
     public bool HasTrack { get; init; }
     public string TrackAnchor { get; init; } = "";
@@ -145,15 +141,11 @@ public sealed record WebAarPanel
         Status = aar.AarStatusText,
         ShowTacan = aar.ShowTacan,
         TacanChannel = aar.TacanChannel,
-        TacanBearing = aar.TacanBearing,
         TacanMiles = aar.TacanMiles,
         TacanCard = aar.TacanCardDeg,
         TacanNeedle = aar.TacanNeedleDeg,
-        JoinTitle = aar.JoinTitle,
-        JoinDetail = aar.JoinDetail,
-        JoinAltitude = aar.JoinAltitude,
-        IsJoinAltitudeWrong = aar.IsJoinAltitudeWrong,
-        JoinPoint = aar.JoinPoint,
+        TankerAltitude = aar.TankerAltitude,
+        IsTankerAltitudeWrong = aar.IsTankerAltitudeWrong,
         TrackText = aar.TrackText,
         HasTrack = aar.HasOwnTrack,
         TrackAnchor = aar.TrackAnchorText,
