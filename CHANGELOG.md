@@ -18,18 +18,17 @@
 - Show the same refueling panel on the tablet (`WebAarPanel`). It opens and closes separately from the computer. Each tap names the button text or the request it was for, so a late or double tap cannot give another clearance.
 - Guide the receiver to the tanker (`AarRendezvous`): an air-to-air TACAN drawn as a cockpit instrument (`TacanDial`), the heading and time to the join point 1 NM behind and 1000 ft below, the altitude difference, and an overrun warning. The meeting point is on the map. The tanker sees the distance and arrival time of each receiver. It uses the positions from TacticalLink and needs no server change.
 - Share the racetrack of a tanker (`TankerTrack`, `SET_TANKER_TRACK`): anchor point, inbound course, legs, side, flight level, and ground speed. It is on the map of the tanker and, with the refueling panel open, of everyone nearby, with the time to the next turn. Join and arrival times follow the track through its turns. The TacticalLink server must be updated first; until then only the tanker sees it.
-- Fix tanker mode: the server did not tell the tanker that it had joined, so the app stayed at `JOIN AS TANKER`. The app now notices it with an older server too, and an updated server also fixes older apps.
 - Choose fuel or dry-hookup for a request with two buttons. The first request in the queue is selected.
 - Play refueling (AAR) calls: the tanker hears a new request, contact, disconnect, and refueling complete, and both crews hear a breakaway. Lost contact also calls when the connection is the reason. One sound plays at a time, and breakaway interrupts all others. No change to the TacticalLink server is needed.
 - Show a briefing PDF on a kneepad page, on the desktop and the tablet, with page turning, zoom by wheel, buttons, or pinching, and dragging. The page that was open is remembered. The kneepad hotkeys turn the pages of the PDF before they go to the next kneepad page. The file is drawn by Windows and stays on the computer.
 - Warn about active TSA, TRA, and Local TRA areas and free-form bookings (`AreaMonitor`): 60 seconds before entering, 30 seconds before leaving at the side or the altitude limit, and 15 and 5 minutes before the reservation ends. Areas side by side count as one. Flight levels are compared with the pressure altitude of MSFS and X-Plane 12. Each call sounds once.
 - Show the Russian side of the border as a forbidden area (`AdizAirspace.CreateForbiddenArea`). It is made from the border in the outline of EFD400. Its other sides, in the Gulf of Finland and inland, are approximate and are drawn without a line.
 
-## 0.16.4 (Unreleased)
+## 0.16.4 - 2026-12-25
 All changes since 0.16.2, the previous final version. The release candidate sections below have the details.
 - Display: turn the map, compass, and scope together at 60 Hz (`TurnRateHz` replaces `RenderRateFps`), and draw less for each frame (`ScopeTextCache`, `TrailThinner`, `OutlineSimplifier`).
 - Airspace: always draw the ADIZ, show V-LARA bookings up to three hours ahead, and keep bookings through feed outages.
-- ATC: color open VATSIM sectors and airports, and list their frequencies beside the map.
+- ATC: outline open VATSIM area control, draw approach areas with a soft inner edge, mark open airports with their services, and list their frequencies beside the map.
 - Traffic: show moving and identified ground traffic, and aircraft below 200 ft. The minimum tracked altitude is now zero, and the former 200 ft default is migrated once.
 - Callsigns: match with trajectory evidence over about ten minutes and the MSFS aircraft type, correct them by hand, and share them over TacticalLink.
 - Recovery: restart after a crash or a dead render thread (`RenderThreadMonitor`), recreate the map and kneepad browsers, keep running when settings cannot be saved, and limit the time of every shutdown step.
@@ -39,6 +38,15 @@ All changes since 0.16.2, the previous final version. The release candidate sect
 - AAR: embed MSFS AAR Bridge 1.1.10, which no longer empties full tanks, and correct the fuel accounting. AAR stays experimental until its live test with two aircraft in 0.17.
 - Cloud: send usage events only with consent, follow the owner's offline setting, and keep syncing when one collection fails.
 - Releases: run the tests, and check the bridge package, release notes, and changelog before publishing.
+
+## 0.16.4-rc.8 - 2026-12-26
+- AAR: notice joining and leaving tanker mode. The server answered `JOIN_AS_TANKER` but never sent the new operational state to the tanker itself, so `AarClient.IsTankerJoined` stayed false. The app now takes it from the answer (`TacticalLinkClient.SetLocalOperationalState`), which also works with the present server, and the server sends `CAPABILITY_UPDATED`.
+
+## 0.16.4-rc.7 - 2026-12-25
+- Draw open center sectors (`_CTR`, `_FSS`) as a thicker blue outline with a narrow, dim inner band on the scope and tablet. The fill tinted the whole map inside a large sector such as `EFIN_CTR`.
+- Draw open approach areas with a thin outline and a wide band that fades inwards (`AtcSector.IsApproach`), including towers with radar service such as `EFRO_R_TWR`. The areas come from the latest release of the SimAware TRACON Project and are cached for a week. Without them, approach is shown only at its airport.
+- Write the open services of each airport (`D G T A`) under its dot (`AtcSector.Services`).
+- Approach positions without a known airport are placed by their area instead of being listed as not on the map.
 
 ## 0.16.4-rc.6 - 2026-12-24
 Cloud only. The display, traffic, and refueling are the same as in 0.16.4-rc.5.

@@ -701,7 +701,7 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>A server before 0.17 answers the command, but does not send the new state.</summary>
+    /// <summary>An older server answers the command, but does not send the new state.</summary>
     internal void SetLocalOperationalState(string name, string value) => _localOperationalStates = new(_localOperationalStates) { [name] = value };
 
     private void UpdateLocalCapabilities(JsonElement root)

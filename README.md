@@ -2,56 +2,57 @@
 
 # Virtual Tactical Situation Display
 
-Virtual Tactical Situation Display (VTSD) is a Windows app that shows a simple tactical air picture around your own simulator aircraft. It is the official tactical display of vFiAF, and anyone can use it.
+VTSD is a Windows app that shows a simple tactical air picture around your own aircraft in the simulator. It is the official tactical display of vFiAF, and anyone can use it.
 
 **Simulator use only. Not for real-world aviation, air traffic control, or operational decision-making.**
 
 ![VTSD in Demo mode with traffic, open ATC, an active training area, and the ADIZ in red](TacticalDisplay.App.png)
 
-## Features
-
-- ownship and nearby simulator traffic
-- support for MSFS, X-Plane 12, legacy X-Plane/XPUIPC, and Demo mode
-- friend, package, support, enemy, and unknown target symbols
-- map, trails, declutter, bullseye, and active and upcoming V-LARA airspace reservations
-- the ADIZ, always visible
-- open VATSIM ATC with its frequencies
-- VTSD Cloud for synced collections, kneepad pages, and map features
-- optional TacticalLink for directly sharing simulator ownship state with nearby, explicitly connected VTSD users
-- experimental air-to-air refueling (AAR) between TacticalLink users in MSFS
-- kneepad for mission text, images, briefing PDFs, URL pages, and Cloud pages
-- tablet web display on the local network
-- global keyboard and gamepad hotkeys
-- a scrollable in-app guide opened with `?`
-
-## Requirements
-
-- Windows
-- Microsoft Edge WebView2 Runtime
-- a supported simulator if you want live traffic data
-
-SimConnect is bundled for Microsoft Flight Simulator. X-Plane 12 uses its local Web API. Legacy X-Plane support requires XPUIPC.
+**[Download the latest version](https://github.com/viille/Virtual-Tactical-Situation-Display/releases/latest)** · [Quick start](#quick-start) · [Controls](#main-controls) · [Troubleshooting](#troubleshooting) · [Roadmap](#roadmap) · [Changelog](CHANGELOG.md)
 
 ## Quick Start
 
-1. Download and extract the latest VTSD release.
-2. Start `TacticalDisplay.App.exe`.
-3. Use `Demo` first to check that the display works. It shows made-up traffic, an active training area, and the ADIZ.
-4. Open the settings with the gear in the top right corner.
-5. Select `MSFS`, `XPlane 12`, or `Xplane Legacy (XPUIPC)`.
-6. Click `Apply Source`.
+You need Windows and the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). You can try VTSD without a simulator.
 
-## VTSD Cloud
+1. Download `TacticalDisplay.App.exe` from the [latest release](https://github.com/viille/Virtual-Tactical-Situation-Display/releases/latest) and start it.
+2. Check that the display works in `Demo` mode. It shows made-up traffic, an active training area, and the ADIZ.
+3. Open the settings with the gear in the top right corner, and go to the `Simulator` tab.
+4. Select your simulator and click `Apply Source`.
 
-Open the settings > `VTSD Cloud` to sign in with VATSIM.
+| Simulator | Select | What it needs |
+| --- | --- | --- |
+| Microsoft Flight Simulator | `MSFS` | Nothing extra, SimConnect is included |
+| X-Plane 12 | `XPlane 12` | The local Web API of X-Plane |
+| Older X-Plane | `Xplane Legacy (XPUIPC)` | The XPUIPC plugin |
 
-Cloud can sync authorized collections, redeem share codes, cache content for offline use, and show synced kneepad pages or map features in VTSD.
+Press `?` in VTSD at any time to open the built-in guide.
+
+## Features
+
+**Air picture**
+- your own aircraft and the traffic around it
+- symbols for friend, package, support, enemy, and unknown targets
+- trails, declutter, and bullseye
+
+**Map**
+- V-LARA airspace reservations, both active and upcoming
+- the ADIZ, always visible
+- open VATSIM ATC with its frequencies
+- spoken warnings for the ADIZ, the Russian border, and active training areas
+
+**Flying together**
+- TacticalLink (optional): share your position directly with nearby VTSD users who have also connected
+- air-to-air refueling (AAR) between TacticalLink users in MSFS (experimental)
+- VTSD Cloud: synced collections, kneepad pages, and map features
+
+**In the cockpit**
+- kneepad for mission text, images, briefing PDFs, URL pages, and Cloud pages
+- tablet display in a web browser on your local network
+- keyboard and gamepad hotkeys that work while the simulator is in front
 
 ## Main Controls
 
-Press `?` in the display for the in-app guide to setup, scope controls, traffic labels, TacticalLink and AAR, kneepad, tablet display, and settings.
-
-The tablet has the same buttons in the same places, without `TAC`, `WEB`, settings, and pin, which belong to the computer.
+The buttons are around the scope. The tablet has the same ones in the same places, without `TAC`, `WEB`, settings, and pin, which belong to the computer.
 
 **Left: range and traffic**
 - `RNG` + and −: see farther or closer
@@ -88,23 +89,70 @@ The warnings also sound on the computer, not on the tablet. Click or tap the war
 - `?`: help
 - Minimize, fullscreen, and close, in the usual Windows order
 
-Click a target to cycle its affiliation. Right click a target or label to correct its callsign or to give it a name of your own. A name such as `HAWK 1-4` means that the flight is known, but not which member the aircraft is. Drag a label to move it. Middle click a target or label to hide or show that label.
+### Targets and labels
 
-TacticalLink is opt-in. VTSD Cloud sign-in alone does not connect or share location. TacticalLink uses the active VATSIM callsign to identify a connected simulator participant and sends direct simulator telemetry only to nearby TacticalLink peers. It is a simulator feature and is not a public tracking service.
+| Mouse | What it does |
+| --- | --- |
+| Click a target | Change its affiliation, such as friend or enemy |
+| Right click a target or label | Correct its callsign, or give it a name of your own |
+| Middle click a target or label | Hide or show the label |
+| Drag a label | Move it |
+
+A name such as `HAWK 1-4` means that the flight is known, but not which member the aircraft is.
+
+### Hotkeys
+
+| Default key | What it does |
+| --- | --- |
+| `Ctrl+H` | Settings |
+| `Ctrl+D` | Declutter |
+| `Ctrl+T` | Pin the window on top |
+| `Ctrl+K` | Kneepad |
+| `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next kneepad page |
+
+To change the keyboard and XInput gamepad bindings, open the settings > `Hotkeys` > `Configure Hotkeys`.
+
+## TacticalLink
+
+TacticalLink shares your simulator position directly with nearby VTSD users. It is a simulator feature, not a public tracking service.
+
+- **Nothing is shared until you connect.** Signing in to VTSD Cloud does not connect you or share your location.
+- Press `TAC` and then Connect to start sharing. Disconnect stops it.
+- Only nearby users who are connected to TacticalLink receive your data.
+- Your active VATSIM callsign identifies you to them.
+
+## VTSD Cloud
+
+Open the settings > `Online` > `VTSD Cloud` to sign in with VATSIM. You can then:
+
+- sync the collections you have access to, and redeem share codes for more
+- see synced kneepad pages and map features in VTSD
+- keep content for offline use
 
 ## VATSIM ATC
 
-`ATC` colors the sectors and airports that have open VATSIM ATC in blue on the map. A column beside the scope lists the frequencies: UNICOM first, then the sector you are in, the airports in range from the nearest, and the other sectors. Click its header to fold it. Sectors are found from the controller's callsign, so the drawn area can differ from the one the controller really covers. Altitude limits are not shown, and positions without a known location are listed under `Settings`.
+`ATC` shows open VATSIM ATC in blue:
+
+- **Area control:** a thicker line around the sector
+- **Approach:** a thin line with a wide soft inner edge
+- **Airports:** a dot, with letters for what is open: `D` delivery, `G` ground, `T` tower, and `A` approach
+
+A column beside the scope lists the frequencies: UNICOM first, then the sector you are in, the airports in range from the nearest, and the other sectors. Click its header to fold it.
+
+Sectors are found from the controller's callsign, so the drawn area can differ from the one the controller really covers. Altitude limits are not shown, and positions without a known location are listed under `Settings`.
+
+Sector boundaries come from the [VAT-Spy Data Project](https://github.com/vatsimnetwork/vatspy-data-project), licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Approach areas come from the [SimAware TRACON Project](https://github.com/vatsimnetwork/simaware-tracon-project).
 
 The alert voice was made with [Kokoro-82M](https://github.com/hexgrad/kokoro), licensed under Apache 2.0.
 
-Sector boundaries come from the [VAT-Spy Data Project](https://github.com/vatsimnetwork/vatspy-data-project), licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
-
 ## Tablet Display
 
-Turn on `WEB`, then open the `Web: http://...:8787/` address shown in the app footer from a tablet or another device on the same local network. The tablet asks once for a code, which VTSD shows under `Settings > Online`. A browser on the same computer needs no code when it is opened through `localhost`.
+1. Connect the tablet to the same local network as the computer.
+2. Press `WEB` in VTSD.
+3. On the tablet, open the `Web: http://...:8787/` address shown at the bottom of the VTSD window.
+4. Enter the code that VTSD shows under `Settings > Online`. The tablet asks for it only once.
 
-If the tablet cannot connect, allow VTSD through Windows Firewall for private networks and check that both devices are on the same network.
+A browser on the same computer needs no code when it is opened through `localhost`.
 
 ## Kneepad
 
@@ -114,33 +162,32 @@ Kneepad pages can contain mission text, imported images, briefing PDFs, URL page
 
 On a PDF page, the hotkeys turn the pages of the PDF first. Enlarge it with the mouse wheel, `+`, or two fingers on the tablet, drag to move it, and press `FIT` to see the whole page. The PDF stays on your computer and is sent only to your paired tablet. Local pages, also PDFs, are hidden on the desktop while a VTSD Cloud collection with kneepad pages is active.
 
-## Hotkeys
-
-Open the settings > `Hotkeys` > `Configure Hotkeys` to change keyboard and XInput gamepad bindings.
-
-Common default keyboard bindings:
-
-- `Ctrl+H`: settings
-- `Ctrl+D`: declutter
-- `Ctrl+T`: pin window on top
-- `Ctrl+K`: kneepad
-- `Ctrl+PageUp` / `Ctrl+PageDown`: kneepad pages
-
 ## Troubleshooting
 
-If live data does not appear, check that the correct source is selected, the simulator is running, and the required simulator interface is enabled.
+| Problem | What to do |
+| --- | --- |
+| No live traffic | Check that the simulator is running and that the right source is selected and applied. |
+| No live traffic in X-Plane 12 | Check that the local Web API is available at `http://localhost:8086/`. |
+| No live traffic in older X-Plane | Check that XPUIPC is installed in `X-Plane\Resources\plugins`. |
+| The map says `Map unavailable` | Install or repair the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
+| The tablet cannot connect | Allow VTSD through Windows Firewall for private networks, and check that both devices are on the same network. |
+| The picture stops | VTSD restarts itself. If it does not, close VTSD and start it again. |
 
-For X-Plane 12, check that the local Web API is available at `http://localhost:8086/`. For legacy X-Plane, check that XPUIPC is installed in `X-Plane\Resources\plugins`.
-
-If the picture stops, for example after the display has been off, VTSD restarts itself. If it does not, close VTSD and start it again.
-
-If the map says `Map unavailable`, install or repair Microsoft Edge WebView2 Runtime.
-
-Debug logs are written to `%APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log` when Debug is enabled in settings. Debug turns itself off after 30 minutes.
+**Still stuck?** Turn on Debug in the settings under `Support`, repeat the problem, and report it in [GitHub issues](https://github.com/viille/Virtual-Tactical-Situation-Display/issues). The log is in `%APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log`. Debug turns itself off after 30 minutes.
 
 ## Roadmap
 
-The goal is one tool for vFiAF and other groups that fly together. VTSD works alongside the tools that are already in use: a planning dashboard with PDF briefings, JoinFS for shared traffic, and Tacview for the debrief. This is the current plan. It has no fixed dates, and the order can change. Finished changes are listed in the [changelog](CHANGELOG.md).
+The goal is one tool for vFiAF and other groups that fly together. VTSD works alongside the tools that are already in use: a planning dashboard with PDF briefings, JoinFS for shared traffic, and Tacview for the debrief.
+
+- **0.16.4:** reliability
+- **0.17:** air-to-air refueling, briefings, and an easier start
+- **0.18:** shared tactical picture
+- **0.19:** from plan to debrief
+
+This is the current plan. It has no fixed dates, and the order can change. Finished changes are listed in the [changelog](CHANGELOG.md).
+
+<details>
+<summary><b>Show the full roadmap</b></summary>
 
 ### 0.16.4: reliability
 
@@ -216,8 +263,10 @@ These are not planned for a specific version:
 - Stream Deck support
 - an open interface for add-ons
 
+</details>
+
 Ideas and bug reports are welcome in [GitHub issues](https://github.com/viille/Virtual-Tactical-Situation-Display/issues).
 
 ## License
 
-This project is licensed under the terms in `LICENSE`.
+VTSD is licensed under the [GNU General Public License v3.0](LICENSE).

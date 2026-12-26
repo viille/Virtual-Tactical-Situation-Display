@@ -27,7 +27,7 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - `JOIN AS TANKER` opens the tanker panel at once.
 - The refueling panel on the tablet shows the same as the computer for the tanker and the receiver. A clearance, an accepted request, and `BREAKAWAY` from the tablet reach the other crew, and a double tap gives only one clearance. Without Wi-Fi it says `NO CONNECTION TO VTSD`.
 - A tablet pairs with the code and keeps working after VTSD restarts.
-- `ATC` colors open sectors and airports. Its list is beside the map, never on it, and scrolls and folds; the map gets narrower and wider with it.
+- `ATC` outlines open area control with a thicker blue line, gives open approach areas a thin line with a wide soft inner edge, and marks open airports with a blue dot and letters for the open services. Its list is beside the map, never on it, and scrolls and folds; the map gets narrower and wider with it.
 - The ADIZ is red at full strength at once after the start, also without a network, with `LARA` off, with any `MAP` choice, and with the lowest area opacity.
 - Flying towards the ADIZ shows a warning on the desktop and the tablet, and `ADIZ - TURN AWAY` inside it, also over the kneepad and its web pages. It is at the bottom of the display and never covers the heading; in the desktop kneepad it has its own row.
 - `CLEARANCE` in the warning silences the ADIZ and leaves `ADIZ CLEARED` on the display, on the desktop, the tablet, and over the desktop kneepad. A double click does not turn it off again. The Russian border still warns, without the button. The clearance is gone after a restart.
@@ -48,6 +48,7 @@ Until these pass, refueling stays marked as experimental.
 - Two aircraft can refuel in MSFS with the engines running and with one tank full. Connection loss and breakaway stop the transfer.
 - DISCONNECT during a transfer ends the refueling normally within a few seconds, without RECONCILE.
 - The transfer ends without an error when the tanker reaches its reserve and when the receiver is full.
+- `JOIN AS TANKER` changes to leaving the tanker mode at once, and the tanker can be set available.
 - The selected tanker, receiver, and request stay selected while the refueling panel updates.
 - The refueling panel opens with JOIN AS TANKER and when a refueling starts. Its lights, large button, and radio calls follow each phase for both crews, also in a dry-hookup, where no fuel moves.
 - With the panel closed during a refueling, BREAKAWAY is beside the scope. The ATC list folds while the panel is open and comes back after it. Nothing is cut off at the smallest window size.

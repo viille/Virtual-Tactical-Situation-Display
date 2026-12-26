@@ -12,8 +12,12 @@ public sealed class VatsimAtcService : IDisposable
 {
     // Boundaries: VAT-Spy Data Project, CC BY-SA 4.0. Downloaded instead of bundled, so they stay current.
     private const string SectorDataBaseUrl = "https://raw.githubusercontent.com/vatsimnetwork/vatspy-data-project/master";
+    // Approach areas: SimAware TRACON Project. Also downloaded, and not needed for the rest.
+    private const string ApproachDataUrl = "https://github.com/vatsimnetwork/simaware-tracon-project/releases/latest/download/TRACONBoundaries.geojson";
     private const string DefaultFeedUrl = "https://data.vatsim.net/v3/vatsim-data.json";
     private static readonly TimeSpan SectorDataMaxAge = TimeSpan.FromDays(7);
+
+    private static readonly TimeSpan ApproachRetryInterval = TimeSpan.FromMinutes(10);
 
     /// <summary>The common frequency where no position is open.</summary>
     public const string Unicom = "UNICOM 122.800";
@@ -26,6 +30,7 @@ public sealed class VatsimAtcService : IDisposable
     private readonly TimeProvider _clock;
     private AtcSectorCatalog? _catalog;
     private DateTimeOffset _catalogLoadedAt;
+    private DateTimeOffset? _approachesDueAt;
     private AtcOverview _overview = new([], []);
     private DateTimeOffset _sectorsLoadedAt = DateTimeOffset.MinValue;
 
@@ -51,7 +56,10 @@ public sealed class VatsimAtcService : IDisposable
             {
                 _catalog = await LoadCatalogAsync(cancellationToken).ConfigureAwait(false);
                 _catalogLoadedAt = now;
+                _approachesDueAt = now;
             }
+            if (now >= _approachesDueAt)
+                _approachesDueAt = await TryAddApproachesAsync(_catalog, cancellationToken).ConfigureAwait(false) ? null : now + ApproachRetryInterval;
 
             var uri = Uri.TryCreate(feedUrl, UriKind.Absolute, out var configured) && configured.Scheme is "http" or "https" ? configured : new Uri(DefaultFeedUrl);
             await using var stream = await _httpClient.GetStreamAsync(uri, cancellationToken).ConfigureAwait(false);
@@ -125,6 +133,52 @@ public sealed class VatsimAtcService : IDisposable
             if (await TryReadCatalogAsync(dataPath, boundariesPath, cancellationToken).ConfigureAwait(false) is not { } saved) throw;
             DataSourceDebugLog.Warn("ATC", $"Sector boundaries could not be updated; using the saved copy | {ex.Message}");
             return saved;
+        }
+    }
+
+    /// <summary>Approach areas are an extra: without them, the sectors, airports, and frequencies are still shown.</summary>
+    private async Task<bool> TryAddApproachesAsync(AtcSectorCatalog catalog, CancellationToken cancellationToken)
+    {
+        var path = Path.Combine(_cacheDirectory, "approach-areas.geojson");
+        if (IsFresh(path) && await TryReadAsync().ConfigureAwait(false)) return true;
+        try
+        {
+            var text = await _httpClient.GetStringAsync(ApproachDataUrl, cancellationToken).ConfigureAwait(false);
+            Add(text);
+            try
+            {
+                Directory.CreateDirectory(_cacheDirectory);
+                await File.WriteAllTextAsync(path, text, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                DataSourceDebugLog.Warn("ATC", $"Approach areas could not be saved | {ex.Message}");
+            }
+            return true;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            DataSourceDebugLog.Warn("ATC", $"Approach areas could not be updated | {ex.Message}");
+            return await TryReadAsync().ConfigureAwait(false);
+        }
+
+        void Add(string text)
+        {
+            using var document = JsonDocument.Parse(text);
+            catalog.AddApproaches(document.RootElement);
+        }
+
+        async Task<bool> TryReadAsync()
+        {
+            try
+            {
+                Add(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException)
+            {
+                return false;
+            }
         }
     }
 

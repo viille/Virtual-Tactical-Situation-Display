@@ -80,6 +80,25 @@ public sealed class TacticalLinkTankerModeTests
         await receiver.WaitFor(() => receiver.Link.NearbyPeers.Count > 0 && (Seen() == Track) == isKept);
     }
 
+    /// <summary>The server that runs before this fix only answers the command.</summary>
+    [Fact]
+    public void AnswerOfAnOldServerIsEnough()
+    {
+        var link = new TacticalLinkClient(null!);
+        using var aar = new AarClient(link, CancellationToken.None);
+        var sequence = 0;
+        void Receive(string kind, string availability) => link.HandleMessage(JsonSerializer.Serialize(new
+        {
+            protocolVersion = 1, type = "MODULE_EVENT", module = "aar", moduleProtocolVersion = 1, transportSequence = ++sequence, kind, payload = new { availability }
+        }));
+        Receive("TANKER_MODE_JOINED", "Unavailable");
+        Assert.True(aar is { IsTankerJoined: true, IsTankerAvailable: false });
+        Receive("TANKER_AVAILABILITY_UPDATED", "Available");
+        Assert.True(aar.IsTankerAvailable);
+        Receive("TANKER_MODE_LEFT", "Off");
+        Assert.False(aar.IsTankerJoined);
+    }
+
     private sealed class Server : IDisposable
     {
         private readonly TacticalLinkHub _hub;
