@@ -162,6 +162,20 @@ public sealed class WebAarPanelTests : IDisposable
         Assert.Equal("", WebAarPanel.Create(CreateTanker(own: Own(20000, 300))).Arrival);
     }
 
+    /// <summary>Like a real TACAN: straight through the air to the tanker, and never to the join point.</summary>
+    [Fact]
+    public void TacanMeasuresTheSlantRangeToTheTanker()
+    {
+        Peer("mmf52", true, 65.05, 32152, 300);
+        var own = Own(20000, 400);
+        var aar = new AarViewModel(_client, _fuel, _link, new TacticalDisplaySettings(), () => null,
+            () => [.. _link.NearbyPeers.Select(peer => new TacticalLinkPeerDisplay(peer.ParticipantId, peer.Callsign, peer.AircraftType ?? "", "", ""))],
+            () => own, () => false, () => true, () => true, () => { }, CancellationToken.None);
+        aar.NotifyContextChanged();
+        // 3 NM ahead and 2 NM above.
+        Assert.Equal("0036", WebAarPanel.Create(aar).TacanMiles);
+    }
+
     [Fact]
     public void TankerEntersItsTrackOnTheTablet()
     {

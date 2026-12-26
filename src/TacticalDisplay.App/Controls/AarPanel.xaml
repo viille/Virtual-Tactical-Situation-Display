@@ -320,7 +320,8 @@
                                          ToolTip="Bearing and distance to the tanker over TacticalLink. The channel is for the radio; the TACAN of your aircraft does not receive it." />
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="{Binding TacanBearing}" FontWeight="Bold" />
-                            <TextBlock Text="{Binding JoinTitle}" FontSize="16" FontWeight="Bold" Foreground="#83F2D0" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <TextBlock Text="GUIDANCE" Style="{StaticResource Caption}" Margin="0,8,0,0" ToolTip="From VTSD, not from the TACAN: the way to the join point behind the tanker" />
+                            <TextBlock Text="{Binding JoinTitle}" FontSize="16" FontWeight="Bold" Foreground="#83F2D0" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding JoinDetail}" Style="{StaticResource Caption}" />
                             <TextBlock Text="{Binding JoinAltitude}" FontWeight="Bold" TextWrapping="Wrap" Margin="0,4,0,0" ToolTip="Join 1000 FT below the tanker">
                                 <TextBlock.Style>

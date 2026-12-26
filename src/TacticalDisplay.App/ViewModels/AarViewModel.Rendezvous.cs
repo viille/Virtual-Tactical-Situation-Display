@@ -68,7 +68,8 @@ public sealed partial class AarViewModel
         }
 
         TacanBearing = "BRG " + FormatDirection(way.BearingToTankerDeg, own);
-        TacanMiles = Math.Min(9999, Math.Round(way.DistanceNm * 10)).ToString("0000", CultureInfo.InvariantCulture);
+        // The signal comes from the tanker itself, never from the join point, and is measured straight through the air.
+        TacanMiles = Math.Min(9999, Math.Round(Math.Sqrt(way.DistanceNm * way.DistanceNm + Math.Pow(way.HeightAboveTankerFt / 6076.12, 2)) * 10)).ToString("0000", CultureInfo.InvariantCulture);
         TacanNeedleDeg = GeoMath.NormalizeDegrees(way.BearingToTankerDeg - own.HeadingDeg);
         if (way is { MeetLatitudeDeg: { } latitude, MeetLongitudeDeg: { } longitude }) JoinPoint = new(latitude, longitude);
         // The wind moves the track away from the nose. On the right track, the difference is exact.

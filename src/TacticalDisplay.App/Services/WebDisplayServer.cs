@@ -1295,6 +1295,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     .aar-choice { display: flex; }
     .aar-choice button { flex: 1; }
     .aar-panel .aar-choice button.active { border-color: #83f2d0; background: #2f6b62; color: #fff; }
+    .aar-guidance { margin-top: 8px; }
     .aar-track { color: #7dbeff; }
     .aar-pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: end; }
     .aar-amount { display: flex; gap: 6px; }
@@ -1627,6 +1628,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
             </svg>
             <div class="aar-guide">
               <b data-text="tacanBearing"></b>
+              <span class="muted aar-guidance">GUIDANCE</span>
               <b class="aar-title aar-call" data-text="joinTitle"></b>
               <span class="muted aar-lines" data-text="joinDetail"></span>
               <b id="joinAltitude" data-text="joinAltitude"></b>
