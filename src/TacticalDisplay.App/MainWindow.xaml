@@ -609,9 +609,9 @@
                                             </StackPanel>
                                             <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
                                                 <Grid Width="28" Height="18">
-                                                    <Ellipse Width="5" Height="5" Fill="#FF6464" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    <Ellipse Width="5" Height="5" Fill="#F0F5F4" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                 </Grid>
-                                                <TextBlock Text="Red dot: unknown. This is how most traffic starts; it does not mean enemy" Foreground="#D9F2EC" VerticalAlignment="Center" />
+                                                <TextBlock Text="White dot: unknown. This is how most traffic starts" Foreground="#D9F2EC" VerticalAlignment="Center" />
                                             </StackPanel>
                                             <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
                                                 <Grid Width="28" Height="18">

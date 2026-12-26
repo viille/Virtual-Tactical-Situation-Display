@@ -3326,7 +3326,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
       if (category === 'Enemy') return '#ff5f5f';
       if (category === 'Package') return '#50f0aa';
       if (category === 'Support') return '#f0c864';
-      return '#ff6464';
+      return '#f0f5f4';
     }
 
     function circle(x, y, radius, fill) {

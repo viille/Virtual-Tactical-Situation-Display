@@ -1202,7 +1202,7 @@ public sealed class TacticalScopeControl : FrameworkElement
             TargetCategory.Package => Color.FromRgb(80, 240, 170),
             TargetCategory.Support => Color.FromRgb(240, 200, 100),
             TargetCategory.Stale => Color.FromRgb(180, 180, 180),
-            _ => Color.FromRgb(255, 100, 100)
+            _ => Color.FromRgb(240, 245, 244)
         };
 
     private void DrawCenteredText(DrawingContext dc, string text, double x, double y, Color color, double size, FontWeight weight)
