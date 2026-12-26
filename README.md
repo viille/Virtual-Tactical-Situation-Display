@@ -237,7 +237,7 @@ In planned order:
 - [x] refueling panel for the receiver: signal lights, received fuel, rate, and space left, and a request form with fuel or dry-hookup; both panels show the radio call for each phase
 - [x] the same refueling panels on the tablet, which open and close separately from the computer
 - [ ] receiver guidance on the scope and tablet: lateral and vertical offset from the contact position
-- [x] rendezvous help for both: an air-to-air TACAN to the selected tanker and the altitude difference for the receiver, and the distance and arrival time of each receiver for the tanker
+- [x] rendezvous help for both: an air-to-air TACAN to the selected tanker, with a needle and bar for its track, and the altitude difference for the receiver, and the distance and arrival time of each receiver for the tanker
 - [x] tanker track on the map, shared with the receivers, with altitude, speed, and time to the next turn
 - [x] sounds for a new request, contact, fuel flow, disconnect, breakaway, completed transfer, and when a refueling stops or continues
 - [ ] several receivers at the same time, two on the hoses or one on the boom: the server and the panels are ready and off at first; still missing are marks on the map, the station in the voice calls, and a flight with three aircraft

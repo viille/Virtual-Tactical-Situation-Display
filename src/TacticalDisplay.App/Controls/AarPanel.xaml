@@ -384,9 +384,10 @@
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
                     <StackPanel Margin="0,0,0,8" Visibility="{Binding ShowTacan, Converter={StaticResource Visible}}">
-                        <local:TacanDial Width="140" Height="168" CardDeg="{Binding TacanCardDeg, Mode=OneWay}" NeedleDeg="{Binding TacanNeedleDeg, Mode=OneWay}"
+                        <local:TacanDial Width="220" Height="196" CardDeg="{Binding TacanCardDeg, Mode=OneWay}" NeedleDeg="{Binding TacanNeedleDeg, Mode=OneWay}"
                                          Miles="{Binding TacanMiles, Mode=OneWay}" Channel="{Binding TacanChannel, Mode=OneWay}"
-                                         ToolTip="Bearing and distance to the tanker over TacticalLink. The channel is for the radio; the TACAN of your aircraft does not receive it." />
+                                         Course="{Binding TacanCourse, Mode=OneWay}" DeviationDeg="{Binding TacanDeviationDeg, Mode=OneWay}" IsCourseTo="{Binding IsTacanCourseTo, Mode=OneWay}"
+                                         ToolTip="Bearing and distance to the tanker over TacticalLink. The arrow and the bar are its track: with the bar in the center, you are right behind it. The channel is for the radio; the TACAN of your aircraft does not receive it." />
                         <TextBlock Text="{Binding TankerAltitude}" FontWeight="Bold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0" ToolTip="Join 1000 FT below the tanker">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">

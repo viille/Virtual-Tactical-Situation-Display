@@ -1,3 +1,4 @@
+using System.Globalization;
 using TacticalDisplay.App.Commands;
 using TacticalDisplay.App.ViewModels;
 
@@ -65,6 +66,9 @@ public sealed record WebAarPanel
     public string TacanMiles { get; init; } = "";
     public double TacanCard { get; init; }
     public double? TacanNeedle { get; init; }
+    public string TacanCourse { get; init; } = "";
+    public double? TacanDeviation { get; init; }
+    public bool? IsTacanCourseTo { get; init; }
     public string TankerAltitude { get; init; } = "";
     public bool IsTankerAltitudeWrong { get; init; }
     public string TrackText { get; init; } = "";
@@ -144,6 +148,9 @@ public sealed record WebAarPanel
         TacanMiles = aar.TacanMiles,
         TacanCard = aar.TacanCardDeg,
         TacanNeedle = aar.TacanNeedleDeg,
+        TacanCourse = aar.TacanCourse.ToString("000", CultureInfo.InvariantCulture),
+        TacanDeviation = aar.TacanDeviationDeg,
+        IsTacanCourseTo = aar.IsTacanCourseTo,
         TankerAltitude = aar.TankerAltitude,
         IsTankerAltitudeWrong = aar.IsTankerAltitudeWrong,
         TrackText = aar.TrackText,

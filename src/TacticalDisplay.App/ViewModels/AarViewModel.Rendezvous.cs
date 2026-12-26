@@ -21,6 +21,14 @@ public sealed partial class AarViewModel
     public double TacanCardDeg { get; private set; }
     /// <summary>The tanker from the nose, clockwise. Null without a signal.</summary>
     public double? TacanNeedleDeg { get; private set; }
+    /// <summary>The track of the tanker, as on the compass card. The course arrow follows it, so nobody sets it.</summary>
+    public int TacanCourse { get; private set; } = 360;
+    /// <summary>How far the track of the tanker is to the right, seen along the track, in degrees. Null without a signal.</summary>
+    public double? TacanDeviationDeg { get; private set; }
+    /// <summary>True behind the tanker, false in front of it. Null without a signal.</summary>
+    public bool? IsTacanCourseTo { get; private set; }
+    private static int ToCourse(double degrees) => (int)Math.Round(GeoMath.NormalizeDegrees(degrees)) % 360 is var course and not 0 ? course : 360;
+
     /// <summary>The own altitude from the tanker. Empty without its position.</summary>
     public string TankerAltitude { get; private set; } = string.Empty;
     /// <summary>Less than 1000 ft below a tanker that is near.</summary>
@@ -33,7 +41,8 @@ public sealed partial class AarViewModel
         var own = _ownship();
         ShowTacan = false;
         TacanChannel = TankerAltitude = ArrivalText = string.Empty;
-        TacanNeedleDeg = null;
+        TacanNeedleDeg = TacanDeviationDeg = null;
+        IsTacanCourseTo = null;
         IsTankerAltitudeWrong = false;
         // After that, the crews fly by eye.
         var isJoining = operation is null || operation.Slot == "CommittedNext" || operation.Phase == AarOperationPhase.Accepted;
@@ -62,6 +71,12 @@ public sealed partial class AarViewModel
         // The signal comes from the tanker itself and is measured straight through the air.
         TacanMiles = Math.Min(9999, Math.Round(Math.Sqrt(way.DistanceNm * way.DistanceNm + Math.Pow(way.HeightAboveTankerFt / 6076.12, 2)) * 10)).ToString("0000", CultureInfo.InvariantCulture);
         TacanNeedleDeg = GeoMath.NormalizeDegrees(way.BearingToTankerDeg - own.HeadingDeg);
+        // The bar is the tanker's line of flight: in the center, this aircraft is right behind it. The own heading does not move it.
+        var course = tanker.GroundTrackDeg ?? tanker.HeadingDeg ?? way.BearingToTankerDeg;
+        TacanCourse = ToCourse(course - Variation(own));
+        var fromCourse = GeoMath.SignedRelativeBearingDeg(course, way.BearingToTankerDeg);
+        IsTacanCourseTo = Math.Abs(fromCourse) < 90;
+        TacanDeviationDeg = IsTacanCourseTo.Value ? fromCourse : Math.Sign(fromCourse) * (180 - Math.Abs(fromCourse));
         var height = Math.Round(way.HeightAboveTankerFt / 100) * 100;
         TankerAltitude = height == 0 ? "SAME ALTITUDE AS TANKER" : FormattableString.Invariant($"{Math.Abs(height):0} FT {(height < 0 ? "BELOW" : "ABOVE")} TANKER");
         IsTankerAltitudeWrong = way.State != AarRendezvousState.InPosition && way.DistanceNm < 10 && height > -(AarRendezvous.JoinDepthFt - 100);

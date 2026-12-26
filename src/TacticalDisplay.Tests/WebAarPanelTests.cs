@@ -140,7 +140,7 @@ public sealed class WebAarPanelTests : IDisposable
         Assert.Equal("LB", WebAarPanel.Create(aar).Unit);
     }
 
-    private void Peer(string id, bool isTanker, double latitude, double altitudeFt, double speedKt) => _link.HandleMessage(JsonSerializer.Serialize(new
+    private void Peer(string id, bool isTanker, double latitude, double altitudeFt, double speedKt, double track = 0) => _link.HandleMessage(JsonSerializer.Serialize(new
     {
         protocolVersion = 1,
         type = "PEER_ENTER",
@@ -149,7 +149,7 @@ public sealed class WebAarPanelTests : IDisposable
         aircraftType = "A332",
         capabilities = new[] { isTanker ? "aar.tanker" : "aar.receiver" },
         operationalStates = isTanker ? new Dictionary<string, string> { ["tankerAvailability"] = "Available" } : [],
-        telemetry = new { sequence = 1, sampleTimestampUtc = DateTimeOffset.UtcNow, latitudeDeg = latitude, longitudeDeg = 26.0, altitudeFt, headingDeg = 0, groundTrackDeg = 0, speedKt }
+        telemetry = new { sequence = 1, sampleTimestampUtc = DateTimeOffset.UtcNow, latitudeDeg = latitude, longitudeDeg = 26.0, altitudeFt, headingDeg = track, groundTrackDeg = track, speedKt }
     }));
 
     private static OwnshipState Own(double altitudeFt, double speedKt) =>
@@ -175,6 +175,27 @@ public sealed class WebAarPanelTests : IDisposable
         settings.TankerGuidance = false;
         aar.NotifyContextChanged();
         Assert.False(WebAarPanel.Create(aar).ShowTacan);
+    }
+
+    [Theory]
+    [InlineData(65.35, 0, 0, true)] // right behind the tanker
+    [InlineData(65.35, 355, 5, true)] // its track is to the right
+    [InlineData(65.35, 10, -10, true)]
+    [InlineData(64.65, 0, 0, false)] // on the same line, but in front of it
+    [InlineData(64.65, 355, -5, false)]
+    public void TheCourseBarIsTheTrackOfTheTanker(double latitude, double track, double deviation, bool isBehind)
+    {
+        Peer("mmf52", true, latitude, 20000, 300, track);
+        var own = Own(20000, 400) with { MagneticVariationDeg = null };
+        var aar = new AarViewModel(_client, _fuel, _link, new TacticalDisplaySettings(), () => null,
+            () => [.. _link.NearbyPeers.Select(peer => new TacticalLinkPeerDisplay(peer.ParticipantId, peer.Callsign, peer.AircraftType ?? "", "", ""))],
+            () => own, () => false, () => true, () => true, () => { }, CancellationToken.None);
+        aar.NotifyContextChanged();
+        own = own with { HeadingDeg = 90 }; // the own heading does not move the bar
+        aar.NotifyContextChanged();
+        var panel = WebAarPanel.Create(aar);
+        Assert.Equal((track == 0 ? "360" : track.ToString("000"), isBehind), (panel.TacanCourse, panel.IsTacanCourseTo));
+        Assert.Equal(deviation, panel.TacanDeviation!.Value, 0.2);
     }
 
     [Fact]
