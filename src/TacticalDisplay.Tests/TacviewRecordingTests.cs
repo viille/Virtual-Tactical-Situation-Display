@@ -39,6 +39,20 @@ public sealed class TacviewRecordingTests : IDisposable
     }
 
     [Fact]
+    public void WritesAirspeedMachGForceAndAngleOfAttackOfTheOwnAircraft()
+    {
+        var output = new StringWriter();
+        var writer = new TacviewWriter(output, "x", Start);
+        writer.Write(Own(1) with { IndicatedAirspeedKt = 350, Mach = 0.8512, GForce = 4.257, AngleOfAttackDeg = 8.24 }, "A", null, null, [], _ => TargetCategory.Unknown, Start.AddSeconds(1));
+        // Standing still, the airflow says nothing.
+        writer.Write(Own(2) with { IndicatedAirspeedKt = 0, Mach = double.NaN, GForce = 1, AngleOfAttackDeg = 90 }, "A", null, null, [], _ => TargetCategory.Unknown, Start.AddSeconds(2));
+        Assert.Contains(Lines(output), line => line.StartsWith("1,T=25|60.001|3048|-30|2|45,IAS=180.1,Mach=0.851,VerticalGForce=4.26,AOA=8.2,Type", StringComparison.Ordinal));
+        Assert.Contains("1,T=25|60.002|3048|-30|2|45,IAS=0,VerticalGForce=1", Lines(output));
+        // The replay reads past them.
+        Assert.Equal(2, TacviewReader.Read(new StringReader(output.ToString())).EndSecond);
+    }
+
+    [Fact]
     public void WithoutBankTacviewGetsTheHeading()
     {
         var output = new StringWriter();

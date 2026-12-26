@@ -161,6 +161,10 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
         await TryResolveOptionalDataRefAsync("sim/flightmodel/failures/onground_any", cancellationToken);
         await TryResolveOptionalDataRefAsync("sim/flightmodel/position/theta", cancellationToken);
         await TryResolveOptionalDataRefAsync("sim/flightmodel/position/phi", cancellationToken);
+        await TryResolveOptionalDataRefAsync("sim/flightmodel/position/indicated_airspeed", cancellationToken);
+        await TryResolveOptionalDataRefAsync("sim/flightmodel/misc/machno", cancellationToken);
+        await TryResolveOptionalDataRefAsync("sim/flightmodel/forces/g_nrml", cancellationToken);
+        await TryResolveOptionalDataRefAsync("sim/flightmodel/position/alpha", cancellationToken);
         if (_aarFuelAdapter is not null)
         {
             try { await _aarFuelAdapter.InitializeAsync(cancellationToken).ConfigureAwait(false); }
@@ -452,9 +456,13 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
         var onGroundTask = GetOptionalDoubleAsync("sim/flightmodel/failures/onground_any", cancellationToken);
         var pitchTask = GetOptionalDoubleAsync("sim/flightmodel/position/theta", cancellationToken);
         var bankTask = GetOptionalDoubleAsync("sim/flightmodel/position/phi", cancellationToken);
+        var airspeedTask = GetOptionalDoubleAsync("sim/flightmodel/position/indicated_airspeed", cancellationToken);
+        var machTask = GetOptionalDoubleAsync("sim/flightmodel/misc/machno", cancellationToken);
+        var gForceTask = GetOptionalDoubleAsync("sim/flightmodel/forces/g_nrml", cancellationToken);
+        var angleOfAttackTask = GetOptionalDoubleAsync("sim/flightmodel/position/alpha", cancellationToken);
         var groundspeedTask = GetDoubleAsync(_dataRefIds["sim/flightmodel/position/groundspeed"], cancellationToken);
 
-        await Task.WhenAll(latitudeTask, longitudeTask, elevationTask, headingTask, trackTask, magneticHeadingTask, pressureAltitudeTask, onGroundTask, pitchTask, bankTask, groundspeedTask);
+        await Task.WhenAll(latitudeTask, longitudeTask, elevationTask, headingTask, trackTask, magneticHeadingTask, pressureAltitudeTask, onGroundTask, pitchTask, bankTask, airspeedTask, machTask, gForceTask, angleOfAttackTask, groundspeedTask);
 
         var trueHeading = GeoMath.NormalizeDegrees(headingTask.Result);
         var magneticVariation = magneticHeadingTask.Result.HasValue
@@ -474,7 +482,11 @@ public sealed class XPlane12WebApiTrafficFeed : ITrafficDataFeed, IAarPoseSource
             PressureAltitudeFt: pressureAltitudeTask.Result,
             IsOnGround: onGroundTask.Result is { } onGround ? onGround != 0 : null,
             PitchDeg: pitchTask.Result,
-            BankDeg: bankTask.Result);
+            BankDeg: bankTask.Result,
+            IndicatedAirspeedKt: airspeedTask.Result,
+            Mach: machTask.Result,
+            GForce: gForceTask.Result,
+            AngleOfAttackDeg: angleOfAttackTask.Result);
 
         DataSourceDebugLog.ThrottledDebug(
             LogSource,

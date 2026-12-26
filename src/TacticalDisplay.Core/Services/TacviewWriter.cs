@@ -12,6 +12,9 @@ public sealed class TacviewWriter
     internal const string VariationText = "Magnetic variation ";
     private const int OwnId = 1;
     private const double MetersPerFoot = 0.3048;
+    private const double MetersPerSecondPerKnot = 1852.0 / 3600;
+    /// <summary>Below this, the airflow is too weak for a meaningful angle of attack.</summary>
+    private const double AngleOfAttackMinKt = 40;
     /// <summary>Aircraft this close are recorded as often as the own one, for formation flying and refueling.</summary>
     private const double CloseNm = 10;
     private static readonly TimeSpan CloseInterval = TimeSpan.FromSeconds(0.18);
@@ -63,7 +66,7 @@ public sealed class TacviewWriter
         if (own.Timestamp - _ownAt >= CloseInterval)
         {
             _ownAt = own.Timestamp;
-            var text = $"{OwnId},{Position(own.LongitudeDeg, own.LatitudeDeg, own.AltitudeFt, own.HeadingDeg, own.PitchDeg, own.BankDeg)}";
+            var text = $"{OwnId},{Position(own.LongitudeDeg, own.LatitudeDeg, own.AltitudeFt, own.HeadingDeg, own.PitchDeg, own.BankDeg)}{FlightValues(own)}";
             var properties = Properties(callsign.Length > 0 ? callsign : "OWN", aircraftType, "Blue");
             if (properties != _ownProperties) text += _ownProperties = properties;
             if (fuelKg is { } fuel && now - _fuelAt >= FuelInterval)
@@ -140,6 +143,15 @@ public sealed class TacviewWriter
             pitch is { } up && bank is { } right ? $"{place}|{Number(right, 1)}|{Number(up, 1)}|{Number(yaw, 1)}" :
             $"{place},HDG={Number(yaw, 1)}";
     }
+
+    private static string FlightValues(OwnshipState own) =>
+        Value("IAS", own.IndicatedAirspeedKt * MetersPerSecondPerKnot, 1) +
+        Value("Mach", own.Mach, 3) +
+        Value("VerticalGForce", own.GForce, 2) +
+        Value("AOA", own.IndicatedAirspeedKt >= AngleOfAttackMinKt ? own.AngleOfAttackDeg : null, 1);
+
+    private static string Value(string name, double? value, int decimals) =>
+        value is { } number && double.IsFinite(number) ? $",{name}={Number(number, decimals)}" : string.Empty;
 
     private static string Properties(string callsign, string? aircraftType, string color) =>
         $",Type=Air+FixedWing,Name={(string.IsNullOrWhiteSpace(aircraftType) ? "Unknown" : Clean(aircraftType))},CallSign={Clean(callsign)},Color={color}";

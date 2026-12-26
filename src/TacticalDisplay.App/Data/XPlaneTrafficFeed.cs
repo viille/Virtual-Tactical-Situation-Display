@@ -145,7 +145,8 @@ public sealed class XPlaneTrafficFeed : ITrafficDataFeed
             NormalizeDegrees(snapshot.HeadingDegreesTrue),
             groundSpeedKt,
             now,
-            GroundTrackDeg: trackDeg);
+            GroundTrackDeg: trackDeg,
+            IndicatedAirspeedKt: snapshot.IndicatedAirspeedKnots);
     }
 
     private void RefreshTrafficIfDue(DateTimeOffset now)

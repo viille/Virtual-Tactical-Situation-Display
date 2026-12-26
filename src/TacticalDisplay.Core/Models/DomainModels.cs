@@ -55,7 +55,12 @@ public sealed record OwnshipState(
     /// <summary>Nose up is positive.</summary>
     double? PitchDeg = null,
     /// <summary>Right wing down is positive.</summary>
-    double? BankDeg = null);
+    double? BankDeg = null,
+    double? IndicatedAirspeedKt = null,
+    double? Mach = null,
+    /// <summary>One in level flight.</summary>
+    double? GForce = null,
+    double? AngleOfAttackDeg = null);
 
 public sealed record TrafficContactState(
     string Id,

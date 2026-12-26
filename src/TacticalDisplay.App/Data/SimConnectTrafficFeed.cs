@@ -387,6 +387,10 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "SIM ON GROUND", "bool", (uint)SimConnectDataType.Float64, 0, 20);
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "PLANE PITCH DEGREES", "degrees", (uint)SimConnectDataType.Float64, 0, 21);
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "PLANE BANK DEGREES", "degrees", (uint)SimConnectDataType.Float64, 0, 22);
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "AIRSPEED INDICATED", "knots", (uint)SimConnectDataType.Float64, 0, 25);
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "AIRSPEED MACH", "mach", (uint)SimConnectDataType.Float64, 0, 26);
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "G FORCE", "GForce", (uint)SimConnectDataType.Float64, 0, 27);
+        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Ownship, "INCIDENCE ALPHA", "degrees", (uint)SimConnectDataType.Float64, 0, 28);
 
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "PLANE LATITUDE", "degrees", (uint)SimConnectDataType.Float64, 0, 11);
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "PLANE LONGITUDE", "degrees", (uint)SimConnectDataType.Float64, 0, 12);
@@ -568,7 +572,11 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                     PressureAltitude.FromPressure(ownshipRaw.AmbientPressureHpa),
                     ownshipRaw.IsOnGround != 0,
                     -ownshipRaw.PitchDownDeg,
-                    -ownshipRaw.BankLeftDeg);
+                    -ownshipRaw.BankLeftDeg,
+                    ownshipRaw.IndicatedAirspeedKt,
+                    ownshipRaw.Mach,
+                    ownshipRaw.GForce,
+                    ownshipRaw.AngleOfAttackDeg);
                 _latestOwnship = ownship;
             }
             if (AarSamplingEnabled) AarPoseSampled?.Invoke(this, ownship);
@@ -1207,6 +1215,10 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         // In MSFS, nose down and left wing down are positive.
         public double PitchDownDeg;
         public double BankLeftDeg;
+        public double IndicatedAirspeedKt;
+        public double Mach;
+        public double GForce;
+        public double AngleOfAttackDeg;
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
