@@ -548,11 +548,11 @@
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,14">
                                 <!-- At the bottom, so that it never covers the heading. The margin leaves room for the intercept readout. -->
                                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AlertTemplate}" Focusable="False" Margin="0,0,0,18" />
-                                <Border Background="#D0071015" BorderBrush="#F0C060" BorderThickness="1" Padding="12,5" IsHitTestVisible="False"
+                                <Border HorizontalAlignment="Center" Background="#D0071015" BorderBrush="#F0C060" BorderThickness="1" Padding="12,5" IsHitTestVisible="False"
                                         Visibility="{Binding IsDemo, Converter={StaticResource BooleanToVisibilityConverter}}">
                                     <TextBlock Text="{Binding DemoBannerText}" FontFamily="Consolas" FontSize="15" FontWeight="Bold" Foreground="#F0C060" />
                                 </Border>
-                                <Border Background="#D0071015" BorderBrush="#F0C060" BorderThickness="1" Padding="12,5" IsHitTestVisible="False"
+                                <Border HorizontalAlignment="Center" Background="#D0071015" BorderBrush="#F0C060" BorderThickness="1" Padding="12,5" IsHitTestVisible="False"
                                         Visibility="{Binding HasConnectionGuidance, Converter={StaticResource BooleanToVisibilityConverter}}">
                                     <TextBlock Text="{Binding ConnectionGuidanceText}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="520"
                                                FontSize="14" FontWeight="SemiBold" Foreground="#F0C060" />
