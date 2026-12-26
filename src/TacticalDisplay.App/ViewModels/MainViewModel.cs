@@ -243,6 +243,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
                 NotifyHotkeyBindingsChanged)));
         AirspaceRegionOptions = new ObservableCollection<AirspaceRegionOptionViewModel>(
             CreateAirspaceRegionOptions());
+        HotkeyBindingViewModel.FindConflicts(HotkeyRows);
 
         // At a lower priority, frames come unevenly and a turn looks jerky.
         _renderTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = SteadyFrameInterval };
@@ -1405,6 +1406,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void NotifyHotkeyBindingsChanged()
     {
+        HotkeyBindingViewModel.FindConflicts(HotkeyRows);
         SaveSettings();
         HotkeyBindingsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -1504,7 +1506,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(Settings));
     }
 
-    private bool HasUnsavedSettings => _settingsSaveFailed || _manualTargetsSaveFailed;
+    private bool HasUnsavedSettings => _settingsSaveFailed || _manualTargetsSaveFailed || _callsignListsSaveFailed;
 
     private void SaveSettings() => TrySave(ref _settingsSaveFailed, "display.json", () => _configStore.SaveDisplaySettings(Settings));
 
@@ -1544,6 +1546,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _lastSaveRetryAt = DateTimeOffset.UtcNow;
         if (_settingsSaveFailed) SaveSettings();
         if (_manualTargetsSaveFailed) SaveManualTargets();
+        if (_callsignListsSaveFailed) SaveCallsignLists();
     }
 
     private RelayCommand CreateUiCommand(string name, Action execute) =>
@@ -2357,9 +2360,9 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
             MessageBox.Show(
                 deleted
-                    ? "WebView cookies cleared. Restart the app if a page still shows an existing session."
+                    ? "You are signed out of the web pages in the kneepad. Restart the app if a page still shows an existing session."
                     : "No WebView cookies were found.",
-                "Clear WebView Cookies",
+                "Sign Out of Kneepad Pages",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
         }
@@ -2367,7 +2370,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             MessageBox.Show(
                 $"Could not clear WebView cookies.\n\nClose any active WebView page and try again.\n\n{ex.Message}",
-                "Clear WebView Cookies",
+                "Sign Out of Kneepad Pages",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
         }
@@ -3080,7 +3083,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             yield return new AirspaceRegionOptionViewModel(
                 firCode,
-                firCode.ToUpperInvariant(),
+                firCode == "efin" ? "Finland" : "Estonia",
                 selected.Contains(firCode),
                 SetAirspaceRegionEnabled);
         }
@@ -3112,26 +3115,6 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(Settings));
         _ = LoadAirspacesAsync();
         return true;
-    }
-
-    public void CycleTargetAffiliation(string targetId)
-    {
-        if (!_manualTargetMetadata.TryGetValue(targetId, out var metadata))
-        {
-            metadata = new ManualTargetMetadata { Id = targetId, Affiliation = ManualAffiliation.Neutral };
-            _manualTargetMetadata[targetId] = metadata;
-        }
-
-        metadata.Affiliation = metadata.Affiliation switch
-        {
-            ManualAffiliation.Neutral => ManualAffiliation.Friendly,
-            ManualAffiliation.Friendly => ManualAffiliation.Enemy,
-            _ => ManualAffiliation.Neutral
-        };
-
-        SaveManualTargets();
-        Raise(nameof(ManualTargetMetadata));
-        RefreshPicture();
     }
 
     public bool TrySelectInterceptTarget(string targetId)
@@ -3267,14 +3250,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         var displayName = string.IsNullOrWhiteSpace(metadata.DisplayName) ? target.DisplayName : metadata.DisplayName!;
-        var category = metadata.Affiliation switch
-        {
-            ManualAffiliation.Friendly => TargetCategory.Friend,
-            ManualAffiliation.Enemy => TargetCategory.Enemy,
-            _ => target.Category is TargetCategory.Friend or TargetCategory.Enemy ? TargetCategory.Unknown : target.Category
-        };
-
-        return target with { DisplayName = displayName, Category = category };
+        return target with { DisplayName = displayName, Category = TargetMarks.Apply(target.Category, metadata.Affiliation) };
     }
 }
 

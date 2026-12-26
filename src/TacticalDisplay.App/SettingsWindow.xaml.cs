@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using TacticalDisplay.App.Services;
 using TacticalDisplay.App.ViewModels;
 
 namespace TacticalDisplay.App;
@@ -13,12 +14,15 @@ public partial class SettingsWindow : Window
 {
     private static int _lastTab;
     private readonly MainViewModel _viewModel;
+    private readonly GlobalHotkeyService _hotkeyService;
 
-    public SettingsWindow(MainViewModel viewModel)
+    public SettingsWindow(MainViewModel viewModel, GlobalHotkeyService hotkeyService)
     {
         InitializeComponent();
+        _hotkeyService = hotkeyService;
         DataContext = _viewModel = viewModel;
         Tabs.SelectedIndex = Math.Clamp(_lastTab, 0, Tabs.Items.Count - 1);
+        StartHotkeys();
         var settings = viewModel.Settings;
         Width = Math.Max(settings.SettingsWindowWidth, MinWidth);
         Height = Math.Max(settings.SettingsWindowHeight, MinHeight);
@@ -29,12 +33,10 @@ public partial class SettingsWindow : Window
         }
     }
 
-    public event EventHandler? ConfigureHotkeysRequested;
     public event EventHandler? OpenCloudRequested;
     public event EventHandler? InstallFinalVersionRequested;
     public event EventHandler? DebugReportRequested;
 
-    private void OnConfigureHotkeysClick(object sender, RoutedEventArgs e) => ConfigureHotkeysRequested?.Invoke(this, EventArgs.Empty);
     private void OnOpenCloudClick(object sender, RoutedEventArgs e) => OpenCloudRequested?.Invoke(this, EventArgs.Empty);
     private void OnInstallFinalVersionClicked(object sender, RoutedEventArgs e) => InstallFinalVersionRequested?.Invoke(this, EventArgs.Empty);
     private void OnSendDebugReportClicked(object sender, RoutedEventArgs e) => DebugReportRequested?.Invoke(this, EventArgs.Empty);

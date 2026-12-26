@@ -251,6 +251,20 @@ public sealed class JsonConfigStore
         };
     }
 
+    public void SaveClassification(ClassificationConfig classification)
+    {
+        SaveCallsignSet("friends.json", classification.FriendCallsigns);
+        SaveCallsignSet("package.json", classification.PackageCallsigns);
+        SaveCallsignSet("support.json", classification.SupportCallsigns);
+    }
+
+    private void SaveCallsignSet(string fileName, IEnumerable<string> callsigns)
+    {
+        var path = Path.Combine(ConfigDirectory, fileName);
+        PreserveUnreadFile(path);
+        WriteAllTextAtomic(path, JsonSerializer.Serialize(callsigns.Order(StringComparer.Ordinal), _jsonOptions));
+    }
+
     public Dictionary<string, ManualTargetMetadata> LoadManualTargetMetadata()
     {
         var path = Path.Combine(ConfigDirectory, "manual-targets.json");
@@ -323,6 +337,7 @@ public sealed class JsonConfigStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _unreadPaths.Add(path);
             AddWarning($"{fileName} could not be read ({ex.Message})");
             list = [];
         }

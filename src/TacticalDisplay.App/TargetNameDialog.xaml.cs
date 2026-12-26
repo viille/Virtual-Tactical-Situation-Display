@@ -2,18 +2,21 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using TacticalDisplay.App.Data;
+using TacticalDisplay.Core.Models;
 
 namespace TacticalDisplay.App;
 
-/// <summary>Corrects the callsign of a target, or gives it a name of the user's own.</summary>
+/// <summary>Changes the symbol of a target, corrects its callsign, or gives it a name of the user's own.</summary>
 public partial class TargetNameDialog : Window
 {
     private readonly DateTimeOffset _ignoreRightClickUntil = DateTimeOffset.UtcNow.AddMilliseconds(500);
     private readonly bool _isInitialized;
 
-    public TargetNameDialog(IReadOnlyList<CallsignChoice> choices, string? correctedCallsign, string? ownName)
+    public TargetNameDialog(IReadOnlyList<CallsignChoice> choices, string? correctedCallsign, string? ownName, ManualAffiliation mark)
     {
         InitializeComponent();
+        SymbolList.ItemsSource = new[] { new TargetSymbolOption(ManualAffiliation.Neutral, "Automatic", "VTSD chooses it from your callsign lists in the settings under Traffic", System.Windows.Media.Geometry.Empty, null, null) }.Concat(TargetSymbolOption.All).ToArray();
+        SymbolList.SelectedValue = mark;
         NameBox.Text = ownName ?? string.Empty;
         CallsignPanel.Visibility = choices.Count > 0 || correctedCallsign is not null ? Visibility.Visible : Visibility.Collapsed;
         var items = new List<Item> { new(null, "Automatic") };
@@ -28,6 +31,8 @@ public partial class TargetNameDialog : Window
 
     /// <summary>Null for automatic callsigns.</summary>
     public string? Callsign => (CallsignList.SelectedItem as Item)?.Callsign;
+
+    public ManualAffiliation Mark => SymbolList.SelectedValue is ManualAffiliation mark ? mark : ManualAffiliation.Neutral;
 
     public string OwnName => NameBox.Text.Trim();
 

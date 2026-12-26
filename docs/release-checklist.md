@@ -14,7 +14,8 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - Changing a setting while `display.json` is locked shows a warning and does not close the app.
 - The app closes cleanly while the simulator is running.
 - The demo marking, connection guidance, tooltips, and help look right. Starting MSFS after VTSD opens no diagnostics dialog.
-- Hotkeys work, also after several minutes and while the app is busy.
+- Hotkeys work, also after several minutes and while the app is busy. A key, a gamepad button, and a joystick button can be set and removed in the settings; Esc keeps the old one without closing the window.
+- Clicking a target goes through friend, enemy, package, support, and unknown on the desktop and the tablet view follows. Right-clicking it offers the same symbols. Callsigns listed under Traffic get their symbol.
 - Debug logging does not slow the simulator, and turns itself off after 30 minutes.
 
 ## Map and tablet

@@ -17,7 +17,7 @@ You need Windows and the [Microsoft Edge WebView2 Runtime](https://developer.mic
 1. Download `TacticalDisplay.App.exe` from the [latest release](https://github.com/viille/Virtual-Tactical-Situation-Display/releases/latest) and start it.
 2. Check that the display works in `Demo` mode. It shows made-up traffic, an active training area, and the ADIZ.
 3. Open the settings with the gear in the top right corner, and go to the `Simulator` tab.
-4. Select your simulator and click `Apply Source`.
+4. Select your simulator and click `CONNECT`.
 
 | Simulator | Select | What it needs |
 | --- | --- | --- |
@@ -93,10 +93,12 @@ The warnings also sound on the computer, not on the tablet. Click or tap the war
 
 | Mouse | What it does |
 | --- | --- |
-| Click a target | Change its affiliation, such as friend or enemy |
-| Right click a target or label | Correct its callsign, or give it a name of your own |
+| Click a target | Change its symbol: friend, enemy, package, support, unknown |
+| Right click a target or label | Choose its symbol, correct its callsign, or give it a name of your own |
 | Middle click a target or label | Hide or show the label |
 | Drag a label | Move it |
+
+To give the same callsigns the same symbol on every flight, list them in the settings under `Traffic`.
 
 A name such as `HAWK 1-4` means that the flight is known, but not which member the aircraft is.
 
@@ -110,7 +112,7 @@ A name such as `HAWK 1-4` means that the flight is known, but not which member t
 | `Ctrl+K` | Kneepad |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next kneepad page |
 
-To change the keyboard and XInput gamepad bindings, open the settings > `Hotkeys` > `Configure Hotkeys`.
+To change a key, or a gamepad or joystick button, open the settings > `Hotkeys`, click it, and press the new one.
 
 ## TacticalLink
 
@@ -173,7 +175,7 @@ On a PDF page, the hotkeys turn the pages of the PDF first. Enlarge it with the 
 | The tablet cannot connect | Allow VTSD through Windows Firewall for private networks, and check that both devices are on the same network. |
 | The picture stops | VTSD restarts itself. If it does not, close VTSD and start it again. |
 
-**Still stuck?** Turn on Debug in the settings under `Support`, repeat the problem, and report it in [GitHub issues](https://github.com/viille/Virtual-Tactical-Situation-Display/issues). The log is in `%APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log`. Debug turns itself off after 30 minutes.
+**Still stuck?** Turn on the debug log in the settings under `Support`, repeat the problem, and report it in [GitHub issues](https://github.com/viille/Virtual-Tactical-Situation-Display/issues). The log is in `%APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log`. The log turns itself off after 30 minutes.
 
 ## Roadmap
 

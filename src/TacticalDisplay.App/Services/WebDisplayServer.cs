@@ -1105,7 +1105,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
 </head>
 <body>
   <form method="get" action="/">
-    <p>Enter the tablet code shown in VTSD under Settings, Tablet Web.</p>
+    <p>Enter the tablet code shown in VTSD in its settings under Online.</p>
     <input name="code" aria-label="Tablet code" autocomplete="off" autocapitalize="characters" autofocus required>
     <button type="submit">Connect</button>
     <p class="error" role="alert">{{MESSAGE}}</p>
