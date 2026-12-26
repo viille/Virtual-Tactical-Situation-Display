@@ -21,8 +21,7 @@
 - Open the settings in their own window (`SettingsWindow`) beside the scope. It keeps its place and size, follows the pin, and saves changes without a button.
 - Choose the colors of active reservations, upcoming reservations, and open ATC (`MapColors`) in the settings under Colors, with a live preview, for the scope and the tablet, with a button for the defaults. There are six ready colors, and sliders for any other. Red is not offered, because it means the ADIZ and danger.
 - List the hotkeys directly in the settings, without a second window. A key or button that two actions share is marked, and Delete now also removes a gamepad or joystick button.
-- Mark a target as package or support by clicking it, or choose its symbol in the right-click window (`TargetMarks`). Edit the callsigns that always get a symbol in the settings under Traffic. Moving the label of a listed friend no longer turns it into unknown.
-- Forget the marks, names, and label positions of MSFS targets at every start (`TargetMarks.ForgetMsfsTargets`), because MSFS gives the same numbers to other aircraft on the next flight. A restart after a crash keeps them.
+- Edit the callsigns that always get a symbol in the settings under Traffic.
 - Show unknown targets as a white dot instead of a red one, which looked like an enemy.
 - Use plainer words in the settings, and show the AAR Bridge only when MSFS is chosen.
 - Choose fuel or dry-hookup for a request with two buttons. The first request in the queue is selected.
@@ -54,7 +53,8 @@ All changes since 0.16.2, the previous final version. The release candidate sect
 - Releases: run the tests, and check the bridge package, release notes, and changelog before publishing.
 
 ## 0.16.4-rc.9 - 2026-12-26
-- Edit the callsigns that always get a symbol in the settings under Traffic.
+- Mark a target as package or support by clicking it, or choose its symbol in the right-click window (`TargetMarks`). These two could be set only in `package.json` and `support.json`. New marks have new numbers in `manual-targets.json`; older versions show them as unknown.
+- Forget the marks, names, and label positions of MSFS targets at every start (`TargetMarks.ForgetMsfsTargets`), because MSFS gives the same numbers to other aircraft on the next flight. A restart after a crash keeps them.
 - Moving the label of a target listed in `friends.json` no longer turns it into unknown.
 
 ## 0.16.4-rc.8 - 2026-12-26
