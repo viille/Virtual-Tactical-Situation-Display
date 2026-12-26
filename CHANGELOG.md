@@ -22,6 +22,7 @@
 - Choose the colors of active reservations, upcoming reservations, and open ATC (`MapColors`) in the settings under Colors, with a live preview, for the scope and the tablet, with a button for the defaults. There are six ready colors, and sliders for any other. Red is not offered, because it means the ADIZ and danger.
 - List the hotkeys directly in the settings, without a second window. A key or button that two actions share is marked, and Delete now also removes a gamepad or joystick button.
 - Mark a target as package or support by clicking it, or choose its symbol in the right-click window (`TargetMarks`). Edit the callsigns that always get a symbol in the settings under Traffic. Moving the label of a listed friend no longer turns it into unknown.
+- Forget the marks, names, and label positions of MSFS targets at every start (`TargetMarks.ForgetMsfsTargets`), because MSFS gives the same numbers to other aircraft on the next flight. A restart after a crash keeps them.
 - Show unknown targets as a white dot instead of a red one, which looked like an enemy.
 - Use plainer words in the settings, and show the AAR Bridge only when MSFS is chosen.
 - Choose fuel or dry-hookup for a request with two buttons. The first request in the queue is selected.

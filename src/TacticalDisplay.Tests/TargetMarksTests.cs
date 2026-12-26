@@ -65,4 +65,12 @@ public sealed class TargetMarksTests
         HotkeyBindingViewModel.FindConflicts([first, second, third]);
         Assert.Equal("", first.ConflictText);
     }
+
+    [Fact]
+    public void ForgetMsfsTargets_KeepsTargetsWhoseIdStaysTheSame()
+    {
+        var targets = new Dictionary<string, ManualTargetMetadata> { ["1234"] = new(), ["tactical:hawk"] = new(), ["46A1F2"] = new() };
+        TargetMarks.ForgetMsfsTargets(targets);
+        Assert.Equal(["46A1F2", "tactical:hawk"], targets.Keys.Order(StringComparer.Ordinal));
+    }
 }

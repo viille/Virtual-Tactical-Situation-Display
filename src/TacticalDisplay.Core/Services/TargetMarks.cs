@@ -15,6 +15,12 @@ public static class TargetMarks
         _ => ManualAffiliation.Friendly
     };
 
+    /// <summary>MSFS numbers its aircraft again on every flight, so what was saved for a number would be shown on another aircraft.</summary>
+    public static void ForgetMsfsTargets(IDictionary<string, ManualTargetMetadata> targets)
+    {
+        foreach (var id in targets.Keys.Where(static id => id.Length > 0 && id.All(char.IsAsciiDigit)).ToArray()) targets.Remove(id);
+    }
+
     public static TargetCategory Apply(TargetCategory automatic, ManualAffiliation mark) => mark switch
     {
         ManualAffiliation.Friendly => TargetCategory.Friend,
