@@ -236,7 +236,6 @@ In planned order:
 - [x] refueling panel beside the radar for the tanker: the receiver's distance and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAK AWAY` always in the same place
 - [x] refueling panel for the receiver: signal lights, received fuel, rate, and space left, and a request form with fuel or dry-hookup; both panels show the radio call for each phase
 - [x] the same refueling panels on the tablet, which open and close separately from the computer
-- [ ] receiver guidance on the scope and tablet: lateral and vertical offset from the contact position
 - [x] rendezvous help for both: an air-to-air TACAN to the selected tanker, with a needle and bar for its track, and the altitude difference for the receiver, and the distance and arrival time of each receiver for the tanker
 - [x] tanker track on the map, shared with the receivers, with altitude, speed, and time to the next turn
 - [x] sounds for a new request, contact, fuel flow, disconnect, breakaway, completed transfer, and when a refueling stops or continues
