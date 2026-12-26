@@ -159,6 +159,9 @@ public partial class MainWindow : Window
             ScopeControl.Visibility = displayOn ? Visibility.Visible : Visibility.Hidden;
         });
         _hotkeyService.Start(_viewModel.Settings.Hotkeys);
+        // The telemetry question comes right after the guide, so it tells whether VTSD has been used before.
+        if (!_viewModel.Settings.DiagnosticTelemetryConsentAsked && !_viewModel.DiagnosticTelemetryEnabled) ShowFirstStartGuide(isFirstStart: true);
+        if (_isClosing) return;
         await LoadCloudOverlaysAsync();
         _ = RefreshCloudOverlaysAfterStartupAsync();
         await InitializeKneepadWebViewsAsync();
@@ -294,6 +297,11 @@ public partial class MainWindow : Window
 
         var window = new SettingsWindow(_viewModel, _hotkeyService) { Owner = this };
         window.OpenCloudRequested += (_, _) => OpenCloud();
+        window.FirstStartGuideRequested += async (_, _) =>
+        {
+            ShowFirstStartGuide(isFirstStart: false);
+            await LoadCloudOverlaysAsync();
+        };
         window.InstallFinalVersionRequested += (_, _) => _ = OfferFinalVersionAsync(reportFailure: true);
         window.DebugReportRequested += (_, _) => new DebugReportDialog(GetReportedVersion(), _viewModel.Settings, _telemetryService) { Owner = DialogOwner }.ShowDialog();
         window.Closed += (_, _) => _settingsWindow = null;
@@ -398,6 +406,20 @@ public partial class MainWindow : Window
     }
 
     private void OnOpenCloudClick(object sender, RoutedEventArgs e) => OpenCloud();
+
+    private void ShowFirstStartGuide(bool isFirstStart)
+    {
+        try
+        {
+            var cloud = TacticalDisplay.App.Cloud.CloudBootstrapper.Provider.GetRequiredService<TacticalDisplay.App.Cloud.CloudSettingsViewModel>();
+            new FirstStartWindow(_viewModel, cloud, isFirstStart) { Owner = DialogOwner, Topmost = Topmost }.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            // Without the guide everything can still be set in the settings.
+            DataSourceDebugLog.Warn("App", $"The first-start guide could not be shown | {ex}");
+        }
+    }
 
     private async void OpenCloud()
     {

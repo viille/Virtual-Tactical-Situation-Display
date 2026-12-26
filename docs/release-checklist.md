@@ -13,6 +13,7 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - The beta setting is remembered after a restart. Turning it off in a candidate build offers the final version, and going back works.
 - Changing a setting while `display.json` is locked shows a warning and does not close the app.
 - The app closes cleanly while the simulator is running.
+- On a computer without VTSD settings, the first-start guide opens once, before the telemetry question. It marks a running simulator, the VATSIM sign-in returns from the browser, and the test turns to "Connected" when the simulator starts. An update from an older version does not open it.
 - The demo marking, connection guidance, tooltips, and help look right. Starting MSFS after VTSD opens no diagnostics dialog.
 - Hotkeys work, also after several minutes and while the app is busy. A key, a gamepad button, and a joystick button can be set and removed in the settings; Esc keeps the old one without closing the window.
 - Clicking a target goes through friend, enemy, package, support, and unknown on the desktop and the tablet view follows. Right-clicking it offers the same symbols. Callsigns listed under Traffic get their symbol.

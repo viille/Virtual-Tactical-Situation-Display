@@ -1,0 +1,127 @@
+<Window x:Class="TacticalDisplay.App.FirstStartWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Welcome to VTSD"
+        Icon="Assets/VTSD.png"
+        Width="600"
+        Height="540"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="#102028"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#D9F2EC" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#D9F2EC" />
+            <Setter Property="Background" Value="#283843" />
+            <Setter Property="BorderBrush" Value="#617480" />
+            <Setter Property="Padding" Value="18,8" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <TextBlock Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#9AFAD7" /></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#FFFFFF" /></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="24,20">
+        <TextBlock DockPanel.Dock="Top" Text="{Binding StepText}" Foreground="#7CB9A9" />
+        <TextBlock DockPanel.Dock="Top" Text="{Binding Title}" Foreground="#9AFAD7" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,14" />
+        <DockPanel DockPanel.Dock="Bottom" LastChildFill="False" Margin="0,14,0,0">
+            <Button DockPanel.Dock="Left" Content="BACK" Click="OnBackClick" IsEnabled="{Binding CanGoBack}"
+                    Visibility="{Binding CanGoBack, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            <Button DockPanel.Dock="Right" Content="{Binding NextText}" Click="OnNextClick" IsEnabled="{Binding CanGoOn}" IsDefault="True" Background="#1F5B4C" MinWidth="120" />
+        </DockPanel>
+        <Grid>
+            <StackPanel Visibility="{Binding IsSimulatorStep, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <ListBox ItemsSource="{Binding Simulators}" SelectedItem="{Binding Simulator, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Padding="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Simulator">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="Frame" Background="#192F38" BorderBrush="#355A56" BorderThickness="2" Padding="14,10" Margin="0,0,0,8"><ContentPresenter /></Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="#284651" /></Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Frame" Property="BorderBrush" Value="#9AFAD7" />
+                                                <Setter TargetName="Frame" Property="Background" Value="#1F4A42" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel>
+                                <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding Text}" Foreground="#A9C5BE" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Text="{Binding RunningText}" Foreground="#9AFAD7" />
+            </StackPanel>
+
+            <StackPanel Visibility="{Binding IsSignInStep, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="Sign in with VATSIM to use:" />
+                <TextBlock Text="•  TacticalLink: see others who use VTSD, and refuel in the air" Margin="8,8,0,0" />
+                <TextBlock Text="•  VTSD Cloud: shared maps and kneepad pages" Margin="8,4,0,0" />
+                <TextBlock Text="You do not need it for the map, the traffic, and the warnings. You can also sign in later in the settings under Online." Foreground="#A9C5BE" Margin="0,12,0,0" />
+                <Border Background="#192F38" BorderBrush="#355A56" BorderThickness="1" Padding="14,12" Margin="0,18,0,0">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Cloud.AccountText, Mode=OneWay}" FontSize="15" />
+                        <Button Content="SIGN IN WITH VATSIM" Click="OnSignInClick" IsEnabled="{Binding CanStartSignIn}" HorizontalAlignment="Left" Margin="0,12,0,0"
+                                Visibility="{Binding Cloud.CanSignIn, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <Button Content="CANCEL" Click="OnCancelSignInClick" HorizontalAlignment="Left" Margin="0,12,0,0"
+                                Visibility="{Binding Cloud.IsSigningIn, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    </StackPanel>
+                </Border>
+                <TextBlock Text="{Binding Problem}" Foreground="#F0C060" Margin="0,10,0,0" />
+            </StackPanel>
+
+            <StackPanel Visibility="{Binding IsTestStep, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <ItemsControl ItemsSource="{Binding Checks}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="#192F38" Padding="14,9" Margin="0,0,0,6">
+                                <DockPanel>
+                                    <TextBlock x:Name="Mark" DockPanel.Dock="Left" Text="✓" Foreground="#9AFAD7" FontSize="18" FontWeight="Bold" Width="30" VerticalAlignment="Center" />
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Text}" Foreground="#A9C5BE" Margin="0,1,0,0" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding State}" Value="Waiting"><Setter TargetName="Mark" Property="Text" Value="…" /><Setter TargetName="Mark" Property="Foreground" Value="#F0C060" /></DataTrigger>
+                                <DataTrigger Binding="{Binding State}" Value="NotUsed"><Setter TargetName="Mark" Property="Text" Value="–" /><Setter TargetName="Mark" Property="Foreground" Value="#7CB9A9" /></DataTrigger>
+                                <DataTrigger Binding="{Binding State}" Value="Problem"><Setter TargetName="Mark" Property="Text" Value="!" /><Setter TargetName="Mark" Property="Foreground" Value="#F0C060" /></DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="{Binding Summary, Mode=OneWay}" FontSize="15" Margin="0,8,0,0" />
+                <TextBlock Text="Press ? in VTSD to see what the buttons and symbols mean." Foreground="#A9C5BE" Margin="0,4,0,0" />
+            </StackPanel>
+        </Grid>
+    </DockPanel>
+</Window>

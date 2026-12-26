@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using Microsoft.Extensions.DependencyInjection;
 using TacticalDisplay.App;
+using TacticalDisplay.App.Cloud;
 using TacticalDisplay.App.Services;
 using TacticalDisplay.App.ViewModels;
 using TacticalDisplay.Core.Models;
@@ -60,6 +62,19 @@ public sealed class SettingsWindowTests
             LayOut(content);
         }
 
+        var guide = new FirstStartWindow(viewModel, CloudBootstrapper.Provider.GetRequiredService<CloudSettingsViewModel>(), isFirstStart: true);
+        var steps = (FirstStartViewModel)guide.DataContext;
+        var pages = Detach(guide);
+        LayOut(pages);
+        Assert.False(steps.CanGoOn);
+        steps.Simulator = steps.Simulators[^1];
+        for (var step = 1; step <= 3; step++)
+        {
+            LayOut(pages);
+            Assert.Equal(step < 3, Dispatcher.CurrentDispatcher.Invoke(steps.GoOnAsync).GetAwaiter().GetResult());
+        }
+
+        steps.Dispose();
         LayOut(Detach(new TargetNameDialog([], "HAWK11", null, ManualAffiliation.Package)));
         Stop(viewModel);
         Assert.Equal(string.Empty, errors.Text);

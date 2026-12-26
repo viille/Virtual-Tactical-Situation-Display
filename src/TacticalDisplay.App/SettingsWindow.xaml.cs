@@ -34,9 +34,11 @@ public partial class SettingsWindow : Window
     }
 
     public event EventHandler? OpenCloudRequested;
+    public event EventHandler? FirstStartGuideRequested;
     public event EventHandler? InstallFinalVersionRequested;
     public event EventHandler? DebugReportRequested;
 
+    private void OnFirstStartGuideClick(object sender, RoutedEventArgs e) => FirstStartGuideRequested?.Invoke(this, EventArgs.Empty);
     private void OnOpenCloudClick(object sender, RoutedEventArgs e) => OpenCloudRequested?.Invoke(this, EventArgs.Empty);
     private void OnInstallFinalVersionClicked(object sender, RoutedEventArgs e) => InstallFinalVersionRequested?.Invoke(this, EventArgs.Empty);
     private void OnSendDebugReportClicked(object sender, RoutedEventArgs e) => DebugReportRequested?.Invoke(this, EventArgs.Empty);

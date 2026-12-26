@@ -2177,6 +2177,12 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _ = SwitchDataSourceAsync(SelectedDataSource, forceRestart: true);
     }
 
+    public Task UseSimulatorAsync(string mode)
+    {
+        SelectedDataSource = mode;
+        return SwitchDataSourceAsync(mode, forceRestart: false);
+    }
+
     private static string NormalizeXPlane12ApiBaseUrl(string value)
     {
         var trimmed = value.Trim();
@@ -2493,6 +2499,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         await _feed.StartAsync(_runCts.Token);
 
         UpdateSourceState(Settings.DataSourceMode);
+        SaveSettings();
     }
 
     private async Task SelectMsfsExeAndReconnectAsync()
@@ -2611,19 +2618,19 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
         var text = ConnectionGuidance.Describe(Settings.DataSourceMode, SimConnected, Picture is not null, _msfsRunning) ?? string.Empty;
         if (text != ConnectionGuidanceText) ConnectionGuidanceText = text;
+    }
 
-        static bool IsProcessRunning(string name)
+    internal static bool IsProcessRunning(string name)
+    {
+        try
         {
-            try
-            {
-                var processes = System.Diagnostics.Process.GetProcessesByName(name);
-                foreach (var process in processes) process.Dispose();
-                return processes.Length > 0;
-            }
-            catch (InvalidOperationException)
-            {
-                return false;
-            }
+            var processes = System.Diagnostics.Process.GetProcessesByName(name);
+            foreach (var process in processes) process.Dispose();
+            return processes.Length > 0;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
         }
     }
 

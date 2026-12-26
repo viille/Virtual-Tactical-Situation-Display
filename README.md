@@ -15,9 +15,11 @@ VTSD is a Windows app that shows a simple tactical air picture around your own a
 You need Windows and the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). You can try VTSD without a simulator.
 
 1. Download `TacticalDisplay.App.exe` from the [latest release](https://github.com/viille/Virtual-Tactical-Situation-Display/releases/latest) and start it.
-2. Check that the display works in `Demo` mode. It shows made-up traffic, an active training area, and the ADIZ.
-3. Open the settings with the gear in the top right corner, and go to the `Simulator` tab.
-4. Select your simulator and click `CONNECT`.
+2. The first-start guide opens by itself. Choose your simulator, or `No simulator now` to see made-up traffic.
+3. Sign in with VATSIM if you want TacticalLink and shared maps. You can skip this.
+4. The connection test shows what works and what to do next. VTSD connects by itself when the simulator is ready.
+
+You can open the guide again in the settings under `Simulator`, or choose the simulator there yourself and click `CONNECT`.
 
 | Simulator | Select | What it needs |
 | --- | --- | --- |
@@ -224,7 +226,7 @@ In planned order:
 - [x] settings in their own window, so that the scope keeps its size
 - [x] your own colors for active reservations, upcoming reservations, and open ATC, with a button that brings the defaults back; red stays the same for everyone
 - [ ] practice mode with a simulated tanker or receiver, for training either role without another pilot
-- [ ] first-start guide in three steps: simulator, sign-in, and connection test
+- [x] first-start guide in three steps: simulator, sign-in, and connection test
 - [ ] push numbers for the open ATC frequencies around the aircraft on TacticalLink, anywhere in the world, given out by the server so that everyone in the group has the same ones and a flight can call "push 4" instead of a frequency; ATIS is listed without a number
 - [ ] basic mode with only the most important buttons
 
