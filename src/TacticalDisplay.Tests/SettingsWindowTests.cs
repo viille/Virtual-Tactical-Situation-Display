@@ -113,6 +113,8 @@ public sealed class SettingsWindowTests
         {
             var source = viewModel.Settings.DataSourceMode;
             var marks = viewModel.ManualTargetMetadata;
+            // One of the two recorded aircraft is 60 NM away.
+            viewModel.Settings.SelectedRangeNm = 80;
             Wait(Dispatcher.CurrentDispatcher.Invoke(() => viewModel.Replay.OpenAsync(path)));
             Assert.Equal(string.Empty, viewModel.Replay.Message);
             Assert.True(viewModel.IsReplay);
