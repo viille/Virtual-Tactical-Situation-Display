@@ -60,6 +60,23 @@ public sealed class OwnshipMirrorFilterTests
     }
 
     [Fact]
+    public void Observe_TrustsUserFlagOnlyNearOwnship()
+    {
+        var filter = new OwnshipMirrorFilter();
+        var time = DateTimeOffset.UtcNow;
+        var ownship = new OwnshipState("OWN", 60, 24, 36000, 218, 471, time);
+        // One second at 471 kt is 0.13 NM.
+        var own = GeoMath.DestinationPoint(60, 24, 218, 0.13);
+        var other = GeoMath.DestinationPoint(60, 24, 218, 1);
+        var contact = new TrafficContactState("10", null, own.latitudeDeg, own.longitudeDeg, 36000, 218, 471, time.AddSeconds(1));
+        var player = contact with { Id = "11", LatitudeDeg = other.latitudeDeg, LongitudeDeg = other.longitudeDeg };
+
+        Assert.True(filter.Observe(10, ownship, contact, isUserAircraft: true));
+        Assert.False(filter.Observe(11, ownship, player, isUserAircraft: true));
+        Assert.Equal("10", Assert.Single(filter.GetSuppressedIds(time.AddSeconds(1))));
+    }
+
+    [Fact]
     public void Observe_SuppressesFastMirrorSampledLaterButKeepsAircraftBeside()
     {
         var filter = new OwnshipMirrorFilter();

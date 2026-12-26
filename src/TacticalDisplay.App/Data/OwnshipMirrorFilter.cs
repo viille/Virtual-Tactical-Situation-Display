@@ -13,16 +13,17 @@ public sealed class OwnshipMirrorFilter
     // Samples are timed when they are read, up to one 50 ms polling step after the simulator took them.
     private static readonly TimeSpan SampleTimingError = TimeSpan.FromMilliseconds(50);
     private const double PositionToleranceNm = 0.003;
+    private const double UserAircraftRadiusNm = 0.27; // 500 m
 
     private readonly Dictionary<uint, Evidence> _evidence = [];
 
     /// <summary>
-    /// Returns true when the contact is the user's own aircraft: at once when the simulator says so,
-    /// and otherwise when another object has followed the ownship exactly for several samples.
+    /// Returns true when the contact is the user's own aircraft: at once when the simulator says so
+    /// and it is near the ownship, and otherwise when another object has followed the ownship exactly for several samples.
     /// </summary>
     public bool Observe(uint objectId, OwnshipState? ownship, TrafficContactState contact, bool isUserAircraft = false)
     {
-        if (isUserAircraft)
+        if (isUserAircraft && (ownship is null || IsNear(ownship, contact)))
         {
             _evidence[objectId] = new Evidence(
                 RequiredSamples, contact.Timestamp, contact.Timestamp, ownship?.Timestamp ?? contact.Timestamp, true);
@@ -65,6 +66,11 @@ public sealed class OwnshipMirrorFilter
 
     public void Remove(uint objectId) => _evidence.Remove(objectId);
     public void Clear() => _evidence.Clear();
+
+    /// <summary>A wrong user flag must not hide other players far away.</summary>
+    private static bool IsNear(OwnshipState ownship, TrafficContactState contact) =>
+        GeoMath.DistanceNm(ownship.LatitudeDeg, ownship.LongitudeDeg, contact.LatitudeDeg, contact.LongitudeDeg) <=
+            UserAircraftRadiusNm + (ownship.SpeedKt ?? 0) * (contact.Timestamp - ownship.Timestamp).Duration().TotalHours;
 
     private static bool IsCoincident(OwnshipState ownship, TrafficContactState contact) =>
         (ownship.Timestamp - contact.Timestamp).Duration() <= MaximumSampleSkew &&
