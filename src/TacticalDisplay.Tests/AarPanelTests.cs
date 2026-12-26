@@ -57,10 +57,18 @@ public sealed class AarPanelTests
     [Fact]
     public void CallsFollowTheVFiAFPhraseology()
     {
-        Assert.Equal(["VIPER1, GO ECHELON LEFT", "VIPER1, CLEARED ASTERN", "VIPER1, YOU ARE CLEARED TO CONTACT. REPORT STABLE",
-            "CONTACT, PASSING FUEL ON MY MARK, 3-2-1-MARK", "REPORT FUEL FLOW", "VIPER1, GO ECHELON RIGHT"], Calls(true));
-        Assert.Equal(["GO ECHELON LEFT, VIPER1", "VIPER1, ASTERN, READY", "VIPER1, CONTACT POSITION AND STABLE",
-            "", "POSITIVE FUEL FLOW, VIPER1", "GO ECHELON RIGHT, VIPER1"], Calls(false));
+        Assert.Equal(["VIPER1, GO ECHELON LEFT",
+            "VIPER1, CLEARED ASTERN",
+            "VIPER1, YOU ARE CLEARED TO CONTACT. REPORT STABLE",
+            "CONTACT, PASSING FUEL ON MY MARK, 3-2-1-MARK",
+            "REPORT FUEL FLOW",
+            "VIPER1, GO ECHELON RIGHT"], Calls(true));
+        Assert.Equal(["GO ECHELON LEFT, VIPER1",
+            "VIPER1, ASTERN, READY",
+            "VIPER1, CONTACT POSITION AND STABLE",
+            "",
+            "POSITIVE FUEL FLOW, VIPER1",
+            "GO ECHELON RIGHT, VIPER1"], Calls(false));
 
         static string[] Calls(bool isTanker) => new[] { AarOperationPhase.Accepted, AarOperationPhase.Astern, AarOperationPhase.ClearedContact,
             AarOperationPhase.Contact, AarOperationPhase.Refueling, AarOperationPhase.Complete }.Select(phase => Signal(Operation(phase), isTanker).Call ?? "").ToArray();

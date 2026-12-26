@@ -30,8 +30,15 @@ public sealed class RefuelingSoundTests : IDisposable
 
     private void Receive(string kind, object payload, string? operationId = null) => _link.HandleMessage(JsonSerializer.Serialize(new
     {
-        protocolVersion = 1, type = "MODULE_EVENT", module = "aar", moduleProtocolVersion = 1, transportSequence = ++_sequence, kind,
-        operationId, operationRevision = operationId is null ? (int?)null : ++_revision, payload
+        protocolVersion = 1,
+        type = "MODULE_EVENT",
+        module = "aar",
+        moduleProtocolVersion = 1,
+        transportSequence = ++_sequence,
+        kind,
+        operationId,
+        operationRevision = operationId is null ? (int?)null : ++_revision,
+        payload
     }));
 
     private void Change(string kind, string state, string id = "op") => Receive(kind, _isReceiver

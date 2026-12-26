@@ -15,7 +15,12 @@ public static class AdizAirspace
     // and then inland. They are not drawn as a border.
     private static readonly AirspaceCoordinate[] BehindTheBorder =
     [
-        new(60.15, 26.75), new(59.95, 26.75), new(59.47, 28.05), new(59.40, 28.20), new(59.40, 36), new(69.05, 36)
+        new(60.15, 26.75),
+        new(59.95, 26.75),
+        new(59.47, 28.05),
+        new(59.40, 28.20),
+        new(59.40, 36),
+        new(69.05, 36)
     ];
 
     public static bool IsAdiz(AirspaceArea airspace) =>

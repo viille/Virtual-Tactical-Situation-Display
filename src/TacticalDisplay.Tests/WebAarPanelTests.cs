@@ -31,8 +31,15 @@ public sealed class WebAarPanelTests : IDisposable
 
     private void Receive(string kind, object payload, string? operationId = null) => _link.HandleMessage(JsonSerializer.Serialize(new
     {
-        protocolVersion = 1, type = "MODULE_EVENT", module = "aar", moduleProtocolVersion = 1, transportSequence = ++_sequence, kind,
-        operationId, operationRevision = operationId is null ? (int?)null : _sequence, payload
+        protocolVersion = 1,
+        type = "MODULE_EVENT",
+        module = "aar",
+        moduleProtocolVersion = 1,
+        transportSequence = ++_sequence,
+        kind,
+        operationId,
+        operationRevision = operationId is null ? (int?)null : _sequence,
+        payload
     }));
 
     private AarViewModel CreateTanker(bool isConnected = true, OwnshipState? own = null)
@@ -111,7 +118,11 @@ public sealed class WebAarPanelTests : IDisposable
 
     private void Peer(string id, bool isTanker, double latitude, double altitudeFt, double speedKt) => _link.HandleMessage(JsonSerializer.Serialize(new
     {
-        protocolVersion = 1, type = "PEER_ENTER", participantId = id, callsign = id.ToUpperInvariant(), aircraftType = "A332",
+        protocolVersion = 1,
+        type = "PEER_ENTER",
+        participantId = id,
+        callsign = id.ToUpperInvariant(),
+        aircraftType = "A332",
         capabilities = new[] { isTanker ? "aar.tanker" : "aar.receiver" },
         operationalStates = isTanker ? new Dictionary<string, string> { ["tankerAvailability"] = "Available" } : [],
         telemetry = new { sequence = 1, sampleTimestampUtc = DateTimeOffset.UtcNow, latitudeDeg = latitude, longitudeDeg = 26.0, altitudeFt, headingDeg = 0, groundTrackDeg = 0, speedKt }
