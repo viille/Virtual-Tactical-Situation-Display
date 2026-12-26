@@ -9,15 +9,90 @@
             <Setter Property="FontSize" Value="11" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
+        <!-- Own templates: the ones from Windows turn light grey or white, which is unreadable here. -->
         <Style TargetType="Button">
             <Setter Property="Foreground" Value="#D9F2EC" />
             <Setter Property="Background" Value="#283843" />
             <Setter Property="BorderBrush" Value="#617480" />
             <Setter Property="Padding" Value="6,5" />
             <Setter Property="Margin" Value="0,0,4,4" />
-            <Style.Triggers>
-                <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5" /></Trigger>
-            </Style.Triggers>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Back" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Back" Property="BorderBrush" Value="#FFFFFF" /></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Back" Property="BorderBrush" Value="#FFFFFF" /></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Back" Property="Opacity" Value="0.7" /></Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Back" Property="Background" Value="#121D23" />
+                                <Setter TargetName="Back" Property="BorderBrush" Value="#2C3B44" />
+                                <Setter Property="Foreground" Value="#6F828B" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Foreground" Value="#D9F2EC" />
+            <Setter Property="CaretBrush" Value="#D9F2EC" />
+            <Setter Property="Padding" Value="4,5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Back" Background="#0B171D" BorderBrush="#617480" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ScrollViewer x:Name="PART_ContentHost" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Back" Property="BorderBrush" Value="#83F2D0" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="12" />
+            <Setter Property="MinWidth" Value="12" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Border Background="#0B171D" Margin="4,0,0,0">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" /></Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" /></Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb"><Border Background="#617480" /></ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="More" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="#83F2D0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border Background="Transparent" Padding="0,5">
+                            <StackPanel Orientation="Horizontal">
+                                <Path x:Name="Arrow" Data="M0,0 L5,5 L10,0" Stroke="#83F2D0" StrokeThickness="1.5" VerticalAlignment="Center" Margin="0,0,6,0" RenderTransformOrigin="0.5,0.5" />
+                                <ContentPresenter />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Arrow" Property="RenderTransform"><Setter.Value><ScaleTransform ScaleY="-1" /></Setter.Value></Setter></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style x:Key="Choice" TargetType="RadioButton">
             <Setter Property="Foreground" Value="#D9F2EC" />
@@ -91,7 +166,15 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
-                <TextBlock Text="{Binding PartnerDetail}" Style="{StaticResource Caption}" />
+                <TextBlock Text="{Binding PartnerDetail}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+                            <Style.Triggers>
+                                <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
             </StackPanel>
             <Border DockPanel.Dock="Top" Background="#0B171D" BorderBrush="#3D5360" BorderThickness="1" Padding="10,6" Margin="0,4,0,6">
                 <DockPanel>
@@ -252,22 +335,24 @@
                             <Button Content="REJECT" Command="{Binding RejectAarRequestCommand}" />
                             <Button Content="NEXT BACK TO QUEUE" Command="{Binding ReturnAarCommittedToPendingCommand}" Visibility="{Binding HasAarCommittedNext, Converter={StaticResource Visible}}" />
                         </WrapPanel>
-                        <Expander Header="MORE" Foreground="#83F2D0" Margin="0,4,0,0">
-                            <StackPanel Margin="0,6,0,0" TextElement.Foreground="#D9F2EC">
+                        <ToggleButton x:Name="MoreButton" Content="MORE" Style="{StaticResource More}" />
+                        <StackPanel Visibility="{Binding IsChecked, ElementName=MoreButton, Converter={StaticResource Visible}}">
+                            <StackPanel Margin="0,2,0,0">
                                 <Button Content="{Binding AarAvailabilityButtonText}" Command="{Binding ToggleAarAvailabilityCommand}" HorizontalAlignment="Left" />
                                 <TextBlock Text="Accept and add with" Style="{StaticResource Caption}" Margin="0,4,0,2" />
                                 <UniformGrid Columns="2" Margin="0,0,0,6">
-                                <RadioButton GroupName="TankerMode" Content="FUEL" IsChecked="{Binding UseFuel}" Style="{StaticResource Choice}" />
-                                <RadioButton GroupName="TankerMode" Content="DRY-HOOKUP" IsChecked="{Binding UseDryHookup}" Style="{StaticResource Choice}" ToolTip="Contact without fuel, also when the receiver asked for fuel" />
+                                <RadioButton Content="FUEL" IsChecked="{Binding UseFuel}" Style="{StaticResource Choice}" />
+                                <RadioButton Content="DRY-HOOKUP" IsChecked="{Binding UseDryHookup}" Style="{StaticResource Choice}" ToolTip="Contact without fuel, also when the receiver asked for fuel" />
                             </UniformGrid>
                                 <TextBlock Text="Receivers nearby" Style="{StaticResource Caption}" />
                                 <ListBox ItemsSource="{Binding AvailableAarReceivers}" SelectedItem="{Binding SelectedAarReceiver}" ItemTemplate="{StaticResource Peer}" MaxHeight="150" MinHeight="26" Margin="0,2,0,6" />
                                 <Button Content="ADD TO QUEUE" Command="{Binding AddAarReceiverCommand}" HorizontalAlignment="Left" />
                                 <TextBlock Text="Planned fuel; leave blank for the safe maximum" Style="{StaticResource Caption}" Margin="0,4,0,2" />
                                 <DockPanel Margin="0,0,0,4">
-                                    <ComboBox SelectedValue="{Binding AarFuelUnit}" SelectedValuePath="Content" Width="52" DockPanel.Dock="Right" Margin="4,0,0,0">
-                                    <ComboBoxItem Content="KG" /><ComboBoxItem Content="LB" />
-                                </ComboBox>
+                                    <ListBox SelectedValue="{Binding AarFuelUnit}" SelectedValuePath="Content" DockPanel.Dock="Right" Margin="4,0,0,0" ToolTip="Fuel unit">
+                                        <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ListBox.ItemsPanel>
+                                        <ListBoxItem Content="KG" /><ListBoxItem Content="LB" />
+                                    </ListBox>
                                     <TextBox Text="{Binding AarPlannedAmountText, UpdateSourceTrigger=PropertyChanged}" />
                                 </DockPanel>
                                 <Button Content="SET PLAN" Command="{Binding SetAarPlannedOnloadCommand}" HorizontalAlignment="Left" ToolTip="Changes the fuel for the refueling that goes on" Visibility="{Binding ShowTankerFuelPlan, Converter={StaticResource Visible}}" />
@@ -286,27 +371,34 @@
                                 </WrapPanel>
                                 <Button Content="{Binding TankerButtonText}" Command="{Binding ToggleTankerAvailabilityCommand}" HorizontalAlignment="Left" Margin="0,8,0,4" />
                             </StackPanel>
-                        </Expander>
+                        </StackPanel>
                     </StackPanel>
 
                     <!-- Receiver -->
                     <StackPanel Visibility="{Binding ShowReceiverSide, Converter={StaticResource Visible}}">
-                        <Button Content="RECONCILE" Command="{Binding ReconcileAarOperationCommand}" HorizontalAlignment="Left" ToolTip="Continue after a lost connection, when both crews are ready" Visibility="{Binding HasShownOperation, Converter={StaticResource Visible}}" />
+                        <Button Content="RECONCILE" Command="{Binding ReconcileAarOperationCommand}" HorizontalAlignment="Left" ToolTip="Continue after a lost connection, when both crews are ready">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                    <Style.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
                     </StackPanel>
                     <StackPanel Visibility="{Binding ShowRequestForm, Converter={StaticResource Visible}}">
                         <StackPanel Visibility="{Binding IsAarReceiverCapable, Converter={StaticResource Visible}}">
                             <TextBlock Text="AVAILABLE TANKERS" Style="{StaticResource Caption}" />
                             <ListBox ItemsSource="{Binding AvailableAarTankers}" SelectedItem="{Binding SelectedAarTanker}" ItemTemplate="{StaticResource Peer}" MaxHeight="150" MinHeight="26" Margin="0,2,0,6" />
                             <UniformGrid Columns="2" Margin="0,0,0,6">
-                                <RadioButton GroupName="ReceiverMode" Content="FUEL" IsChecked="{Binding UseFuel}" Style="{StaticResource Choice}" />
-                                <RadioButton GroupName="ReceiverMode" Content="DRY-HOOKUP" IsChecked="{Binding UseDryHookup}" Style="{StaticResource Choice}" ToolTip="Practice contact without fuel" />
+                                <RadioButton Content="FUEL" IsChecked="{Binding UseFuel}" Style="{StaticResource Choice}" />
+                                <RadioButton Content="DRY-HOOKUP" IsChecked="{Binding UseDryHookup}" Style="{StaticResource Choice}" ToolTip="Practice contact without fuel" />
                             </UniformGrid>
                             <StackPanel Visibility="{Binding UseFuel, Converter={StaticResource Visible}}">
                                 <TextBlock Text="Amount" Style="{StaticResource Caption}" />
                                 <DockPanel Margin="0,2,0,6">
-                                    <ComboBox SelectedValue="{Binding AarFuelUnit}" SelectedValuePath="Content" Width="52" DockPanel.Dock="Right" Margin="4,0,0,0">
-                                    <ComboBoxItem Content="KG" /><ComboBoxItem Content="LB" />
-                                </ComboBox>
+                                    <ListBox SelectedValue="{Binding AarFuelUnit}" SelectedValuePath="Content" DockPanel.Dock="Right" Margin="4,0,0,0" ToolTip="Fuel unit">
+                                        <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ListBox.ItemsPanel>
+                                        <ListBoxItem Content="KG" /><ListBoxItem Content="LB" />
+                                    </ListBox>
                                     <TextBox Text="{Binding AarRequestedAmountText, UpdateSourceTrigger=PropertyChanged}" />
                                 </DockPanel>
                             </StackPanel>

@@ -100,7 +100,7 @@ public sealed class AarPanelTests
     {
         var xaml = File.ReadAllText(Path.Combine(Path.GetDirectoryName(SourcePath())!, "..", "TacticalDisplay.App", "Controls", "AarPanel.xaml"));
         var known = new[] { typeof(AarViewModel), typeof(AarPeerOption), typeof(AarPendingRequestDisplay) }.SelectMany(type => type.GetProperties()).Select(property => property.Name).ToHashSet();
-        var names = Regex.Matches(xaml, @"\{Binding (\w+)").Select(match => match.Groups[1].Value).Distinct().ToArray();
+        var names = Regex.Matches(xaml, @"\{Binding (\w+)(?!\w|, ElementName)").Select(match => match.Groups[1].Value).Distinct().ToArray();
         Assert.True(names.Length > 40);
         Assert.All(names, name => Assert.Contains(name, known));
     }

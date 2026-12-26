@@ -13,7 +13,8 @@ namespace TacticalDisplay.App.ViewModels;
 public sealed record AarPendingRequestDisplay(string RequestId, string Callsign, string StatusText,
     string Source, string RequestMode, string? AmountText)
 {
-    public string DisplayText => $"{Callsign} · {Source} · {RequestMode}" + (AmountText is null ? string.Empty : $" · {AmountText}");
+    internal const string DryHookup = "DRY-HOOKUP";
+    public string DisplayText => $"{Callsign} · {(RequestMode == DryHookup ? DryHookup : AmountText ?? RequestMode)}" + (Source.Length == 0 ? string.Empty : $" · {Source}");
 }
 
 /// <summary>A selectable peer. It stays the same while the peer moves, so a selection stays valid.</summary>
@@ -58,7 +59,7 @@ public sealed partial class AarViewModel : ViewModelBase
     private string _reserveText = "0";
     private string _requestedText = "1000";
     private string _plannedText = string.Empty;
-    private string _statusText = "AAR unavailable";
+    private string _statusText = string.Empty;
     private IReadOnlyList<AarPeerOption> _availableTankers = [];
     private IReadOnlyList<AarPeerOption> _availableReceivers = [];
     private string _unit;
@@ -196,6 +197,7 @@ public sealed partial class AarViewModel : ViewModelBase
         get => _unit;
         set
         {
+            if (value is null) return; // A list without a selection.
             var normalized = string.Equals(value, "LB", StringComparison.OrdinalIgnoreCase) ? "LB" : "KG";
             if (_unit == normalized) return;
             var previous = _unit;
@@ -282,17 +284,19 @@ public sealed partial class AarViewModel : ViewModelBase
     }
     private async Task RequestFullAsync()
     {
-        if (!IsAarReceiverCapable || SelectedAarTanker is null) return;
+        if (!IsAarReceiverCapable) return;
+        if (SelectedAarTanker is null) { AarStatusText = "Choose a tanker from the list first"; return; }
         await _client.RequestFullRefuelAsync(SelectedAarTanker.ParticipantId, RequestMode, _token);
         AarStatusText = "FULL request sent";
     }
     private async Task RequestAsync()
     {
-        if (!IsAarReceiverCapable || SelectedAarTanker is null) return;
+        if (!IsAarReceiverCapable) return;
+        if (SelectedAarTanker is null) { AarStatusText = "Choose a tanker from the list first"; return; }
         if (UseDryHookup)
         {
             await _client.RequestFullRefuelAsync(SelectedAarTanker.ParticipantId, RequestMode, _token);
-            AarStatusText = "Dry Hookup request sent";
+            AarStatusText = "Dry-hookup request sent";
             return;
         }
         if (!TryParseAmount(AarRequestedAmountText, out var kg) || kg <= 0) { AarStatusText = $"Enter a positive request amount in {_unit}"; return; }
@@ -301,7 +305,8 @@ public sealed partial class AarViewModel : ViewModelBase
     }
     private async Task AddReceiverAsync()
     {
-        if (!_client.IsTankerJoined || SelectedAarReceiver is null) return;
+        if (!_client.IsTankerJoined) return;
+        if (SelectedAarReceiver is null) { AarStatusText = "Choose a receiver from the list first"; return; }
         await _client.AddReceiverAsync(SelectedAarReceiver.ParticipantId, RequestMode, _token);
     }
     private async Task RemoveQueueEntryAsync()
@@ -432,7 +437,7 @@ public sealed partial class AarViewModel : ViewModelBase
             var selectedId = SelectedAarTanker?.ParticipantId;
             _availableTankers = tankers;
             Raise(nameof(AvailableAarTankers));
-            SelectedAarTanker = tankers.FirstOrDefault(option => option.ParticipantId == selectedId);
+            SelectedAarTanker = tankers.FirstOrDefault(option => option.ParticipantId == selectedId) ?? (tankers.Length == 1 ? tankers[0] : null);
         }
 
         if (!receivers.SequenceEqual(_availableReceivers))
@@ -448,8 +453,8 @@ public sealed partial class AarViewModel : ViewModelBase
     {
         var requests = state.PendingQueue.Select(request => new AarPendingRequestDisplay(request.RequestId,
             _link.NearbyPeers.FirstOrDefault(peer => peer.ParticipantId == request.ReceiverParticipantId)?.Callsign ?? "Receiver",
-            request.Status, request.Source == "TankerAdded" ? "Tanker added" : "Receiver request",
-            request.TransferMode == global::TacticalDisplay.App.TacticalLink.AarTransferMode.DryHookup ? "Dry hookup" : request.RequestMode,
+            request.Status, request.Source == "TankerAdded" ? "added by you" : string.Empty,
+            request.TransferMode == global::TacticalDisplay.App.TacticalLink.AarTransferMode.DryHookup ? AarPendingRequestDisplay.DryHookup : request.RequestMode == "Full" ? "FULL TANKS" : "no amount",
             request.RequestedKg is { } amount ? $"{FormatAmount(amount)} {_unit}" : null)).ToArray();
         if (requests.SequenceEqual(_pendingRequests)) return;
         var selectedId = SelectedAarRequest?.RequestId;
@@ -497,7 +502,8 @@ public sealed partial class AarViewModel : ViewModelBase
             "TRANSFER_STOPPED" when state.LastReason == "RECEIVER_FULL" => "Transfer ended: the receiver is full",
             "OPERATION_STATE" when active?.Phase == AarOperationPhase.Disconnecting => "Disconnecting: the last fuel is being counted",
             "OPERATION_COMPLETE" => "Refueling complete",
-            { } kind => kind.Replace('_', ' '),
+            // The panel itself shows the phase.
+            { } => string.Empty,
             _ => AarStatusText
         };
         UpdatePeerOptions(); Raise(nameof(HasOwnAarPendingRequest));

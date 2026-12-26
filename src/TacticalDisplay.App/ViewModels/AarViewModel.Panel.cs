@@ -128,6 +128,7 @@ public sealed partial class AarViewModel
         if (PanelStepText != step.Text) _panelStepChangedAt = Stopwatch.GetTimestamp();
         PanelStepText = step.Text;
         _panelStep = step.Command is { } command && (operation is null || CanRunOperationCommand(command)) ? step.Command : null;
+        if (step.Command == "START_TRANSFER" && _panelStep is null && _isConnected()) SignalDetail = "Fuel link to the simulator is not ready. See AAR BRIDGE in the status bar.";
         foreach (var option in _availableTankers.Concat(_availableReceivers)) option.RangeText = GetRangeText(option.ParticipantId, now);
 
         foreach (var name in PanelProperties) Raise(name);
