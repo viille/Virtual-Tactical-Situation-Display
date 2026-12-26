@@ -149,6 +149,7 @@ In planned order:
 
 - [ ] ADIZ warning on the desktop and the tablet: a warning before you reach the ADIZ, and `ADIZ - TURN AWAY` inside it, unless you have turned on `ADIZ CLEARANCE`, which is off at every start; the Russian side of the border is marked as forbidden and always gives a warning
 - [ ] open a briefing PDF in the kneepad, on the desktop and the tablet
+- [x] smooth fuel flow in MSFS that continues by itself after a short interruption, for more aircraft, with MSFS AAR Bridge 1.2.0
 - [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway; until then it is marked as experimental
 - [ ] smoother refueling for both crews: `FULL` fills the tanks to the end; receivers can join the queue of a tanker that is already refueling
 - [ ] tanker view on the scope and tablet: the receiver's position and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAKAWAY` always in the same place

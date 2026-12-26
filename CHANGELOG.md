@@ -2,6 +2,14 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## 0.17.0 (Unreleased)
+- AAR: MSFS AAR Bridge 1.2.0 with protocol 2 spreads each portion over one to three seconds (`module_post_sim_systems_update`) and never writes a repeated operation twice. It finds tanks after index gaps, tries both fuel systems, and offers only confirmed write methods. Protocol 1 is removed: VTSD asks for the update when an older bridge is installed.
+- AAR: MSFS AAR Bridge 1.2.0 ends every operation before VTSD stops waiting for it (`expiresAtUnixMs`), tolerates short read failures, accepts aircraft with unusable fuel, retries giving back the A32NX refuel rate, and parses requests without recursion.
+- AAR: fill and empty the tanks in the aircraft's own order. `MsfsTankPriorityReader` reads `Priority` from `flight_model.cfg`. The A32NX family is refueled in steps instead of all at once, and the `aliases` write method is removed.
+- AAR: leave out the tiny engine supply tanks of the FlyByWire A380X, so that its fuel tanks can be refueled.
+- AAR: measure the tanks after a lost bridge answer instead of reporting zero or trying another write method. A result that cannot be measured is `Unknown` and is not acknowledged.
+- AAR: the TacticalLink server evens out partial writes with the next portion and continues by itself after a fuel interruption (`RecoverFromFuelInterruption`). The server must be updated for this.
+
 ## 0.16.4 (Unreleased)
 All changes since 0.16.2, the previous final version. The release candidate sections below have the details.
 - Display: turn the map, compass, and scope together at 60 Hz (`TurnRateHz` replaces `RenderRateFps`), and draw less for each frame (`ScopeTextCache`, `TrailThinner`, `OutlineSimplifier`).
@@ -14,12 +22,6 @@ All changes since 0.16.2, the previous final version. The release candidate sect
 - Tablet: require a pairing code on other devices, compress `/api/snapshot`, and work without WebGL or internet access.
 - TacticalLink: detect silent connections, limit reconnecting, and report stalled server loops from `/healthz`. The server has changed since 0.16.2 and is updated separately.
 - AAR: embed MSFS AAR Bridge 1.1.10, which no longer empties full tanks, and correct the fuel accounting. AAR stays experimental until its live test with two aircraft in 0.17.
-- AAR: MSFS AAR Bridge 1.2.0 with protocol 2 spreads each portion over one to three seconds (`module_post_sim_systems_update`) and never writes a repeated operation twice. It finds tanks after index gaps, tries both fuel systems, and offers only confirmed write methods. Protocol 1 is removed: VTSD asks for the update when an older bridge is installed.
-- AAR: MSFS AAR Bridge 1.2.0 ends every operation before VTSD stops waiting for it (`expiresAtUnixMs`), tolerates short read failures, accepts aircraft with unusable fuel, retries giving back the A32NX refuel rate, and parses requests without recursion.
-- AAR: fill and empty the tanks in the aircraft's own order. `MsfsTankPriorityReader` reads `Priority` from `flight_model.cfg`. The A32NX family is refueled in steps instead of all at once, and the `aliases` write method is removed.
-- AAR: leave out the tiny engine supply tanks of the FlyByWire A380X, so that its fuel tanks can be refueled.
-- AAR: measure the tanks after a lost bridge answer instead of reporting zero or trying another write method. A result that cannot be measured is `Unknown` and is not acknowledged.
-- AAR: the TacticalLink server evens out partial writes with the next portion and continues by itself after a fuel interruption (`RecoverFromFuelInterruption`). The server must be updated for this.
 - Cloud: send usage events only with consent, follow the owner's offline setting, and keep syncing when one collection fails.
 - Releases: run the tests, and check the bridge package, release notes, and changelog before publishing.
 
