@@ -18,6 +18,7 @@ public sealed class UpdateCheckService
     private const string EmbeddedUpdaterResourceName = "tacticaldisplay.updater.exe";
     private static readonly Uri ReleasesPageUri = new("https://github.com/viille/Virtual-Tactical-Situation-Display/releases/latest");
 
+    /// <summary>Returns null when there is no newer release, and throws when the releases cannot be read.</summary>
     public Task<UpdateCheckResult?> CheckForUpdateAsync(bool includePrereleases, CancellationToken cancellationToken) =>
         FindReleaseAsync(includePrereleases, UpdateReleaseSelector.SelectNewer, cancellationToken);
 
@@ -30,11 +31,8 @@ public sealed class UpdateCheckService
         Func<JsonElement, SemanticVersion, (JsonElement Release, SemanticVersion Version)?> select,
         CancellationToken cancellationToken)
     {
-        var currentVersion = GetCurrentVersion();
-        if (currentVersion is null)
-        {
-            return null;
-        }
+        var currentVersion = GetCurrentVersion()
+            ?? throw new InvalidOperationException("The version of this program is unknown.");
 
         using var client = new HttpClient
         {
@@ -44,10 +42,7 @@ public sealed class UpdateCheckService
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
 
         using var response = await client.GetAsync(UpdateReleaseSelector.GetApiUri(includePrereleases), cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            return null;
-        }
+        response.EnsureSuccessStatusCode();
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
