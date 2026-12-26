@@ -247,6 +247,26 @@ In planned order:
 - [ ] record the flight as a Tacview file, with callsigns, target classifications, warnings, and refueling events, and replay the same file on the scope, always marked as not live
 - [ ] controller view without an own aircraft
 
+### 0.20: air shows and formation flying
+
+Made with the display flying of the vFiAF Midnight Hawks in mind, for the leader, the wingmen, and the show director. It works with TacticalLink and with JoinFS traffic alone; TacticalLink adds what only the other pilot's VTSD can send. It helps with joining up, timing, and placement. Close formation is still flown by looking outside.
+
+In planned order:
+
+- [ ] `SHOW` mode for the pilot: a few large numbers and sounds, on the desktop and the tablet
+- [ ] display box: crowd line, show center, minimum distance lines, and height limits on the map, with a warning before you cross them
+- [ ] show clock: time to show center, seconds early or late, and the speed needed to arrive on time
+- [ ] formation zoom: ranges of about 0.5, 1, and 2 km
+- [ ] rejoin view: distance in meters, closure rate, altitude difference, and a warning when you close too fast
+- [ ] measure how exact the positions are with two aircraft in a live simulator, over TacticalLink and over JoinFS, before the station guide is made
+- [ ] station guide for route and tactical formation: your place in the formation, and how far you are from it forward, sideways, and vertically; it is hidden when the position data is too old or not exact enough
+- [ ] leader data for the wingmen: heading, speed, and altitude, and also bank over TacticalLink
+- [ ] opposing pass timer: when each aircraft reaches the crossing point
+- [ ] sequence card: the current and the next maneuver
+- [ ] share the display box, show time, and sequence with the group
+- [ ] show director view: the whole display without an own aircraft, built on the controller view
+- [ ] show debrief: timing, spacing, and crossed lines
+
 ### Under the hood
 
 - [ ] replay recorded flights in automated tests, from the same Tacview files and with the callsigns replaced
