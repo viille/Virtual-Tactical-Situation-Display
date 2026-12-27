@@ -2,13 +2,7 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
-## Unreleased
-- Remove code that nothing used: the `TacticalDisplay.Rendering` project, `CsvCacheService`, the plaintext `FileFallbackTokenStore`, `AarBridgeFuelDistributionPolicy`, two diagnostic methods of `VatsimCallsignMatcher`, and unused members, parameters, styles, and usings.
-- Remove `src/SimConnect.dll`, a copy of `src/TacticalDisplay.App/simconnect/SimConnect.dll`.
-- Store `ADIZ.geojson` with six decimals and one area per line. It shrinks from 2.3 MB to 0.5 MB, and no point moves more than 10 cm.
-- Update the setting names in `config/display.json`: `TrailLengthSeconds` instead of `TrailLengthSamples`, and no `RenderRateFps`.
-
-## 0.17.0 (Unreleased)
+## 0.17.0-rc.1 - 2026-12-27
 - ADIZ warning on the scope and tablet (`AdizMonitor`): when the ground track reaches the ADIZ within two minutes, or closer than 5 NM and closing by at least 20 kt, and `ADIZ - TURN AWAY` inside it. There are no warnings below 40 kt, because some airfields are inside the ADIZ.
 - The warning has a `CLEARANCE` button on the scope and tablet. It silences the ADIZ but not the Russian border, and is not saved. An `ADIZ CLEARED` mark shows that it is on, and turns it off.
 - Sounds for these warnings (`AlertSoundPolicy`, `AlertSoundPlayer`): a tone and a voice, repeated every 10 to 15 seconds until acknowledged. The voice is made in advance with Kokoro-82M (`af_kore`, speed 0.88, Apache 2.0). They are played with NAudio.WinMM (MIT).
@@ -73,17 +67,22 @@
 - TacticalLink server: one member can add at most 256 stations to the push numbers.
 - Fuel amounts may be typed with a thousands separator, such as `1,500` (`FuelAmount`).
 - `FlightLogStore` does not write over saved flights that it could not read.
+- Remove code that nothing used: the `TacticalDisplay.Rendering` project, `CsvCacheService`, the plaintext `FileFallbackTokenStore`, `AarBridgeFuelDistributionPolicy`, two diagnostic methods of `VatsimCallsignMatcher`, and unused members, parameters, styles, and usings.
+- Remove `src/SimConnect.dll`, a copy of `src/TacticalDisplay.App/simconnect/SimConnect.dll`.
+- Store `ADIZ.geojson` with six decimals and one area per line. It shrinks from 2.3 MB to 0.5 MB, and no point moves more than 10 cm.
+- Update the setting names in `config/display.json`: `TrailLengthSeconds` instead of `TrailLengthSamples`, and no `RenderRateFps`.
 
-## 0.16.4 - 2026-12-25
+## 0.16.4 - 2026-12-27
 All changes since 0.16.2, the previous final version. The release candidate sections below have the details.
 - Display: turn the map, compass, and scope together at 60 Hz (`TurnRateHz` replaces `RenderRateFps`), and draw less for each frame (`ScopeTextCache`, `TrailThinner`, `OutlineSimplifier`).
 - Airspace: always draw the ADIZ, show V-LARA bookings up to three hours ahead, and keep bookings through feed outages.
 - ATC: outline open VATSIM area control, draw approach areas with a soft inner edge, mark open airports with their services, and list their frequencies beside the map.
 - Traffic: show moving and identified ground traffic, and aircraft below 200 ft. The minimum tracked altitude is now zero, and the former 200 ft default is migrated once.
-- Targets: mark any target as friend, enemy, package, support, or unknown.
+- Targets: mark any target as friend, enemy, package, support, or unknown. Do not show the ownship as an MSFS target.
 - Callsigns: match with trajectory evidence over about ten minutes and the MSFS aircraft type, correct them by hand, and share them over TacticalLink.
 - Recovery: restart after a crash or a dead render thread (`RenderThreadMonitor`), recreate the map and kneepad browsers, keep running when settings cannot be saved, and limit the time of every shutdown step.
 - Updater: compare versions by semantic-versioning precedence, offer beta versions by choice, check the new file before replacing the installed one, and restore the previous version when an update does not start.
+- Updates: check for a newer version from the settings, and start the installed version again when an update cannot be installed.
 - Tablet: require a pairing code on other devices, compress `/api/snapshot`, and work without WebGL or internet access.
 - TacticalLink: detect silent connections, limit reconnecting, and report stalled server loops from `/healthz`. The server has changed since 0.16.2 and is updated separately.
 - AAR: embed MSFS AAR Bridge 1.1.10, which no longer empties full tanks, and correct the fuel accounting. AAR stays experimental until its live test with two aircraft in 0.17.
