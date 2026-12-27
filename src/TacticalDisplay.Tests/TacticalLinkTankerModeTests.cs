@@ -28,6 +28,58 @@ public sealed class TacticalLinkTankerModeTests
         await tanker.WaitFor(() => !tanker.Aar.IsTankerJoined);
     }
 
+    private const string Track = "60;25;90;50;10;L;22000;400";
+
+    [Fact]
+    public async Task ReceiverSeesTheTrackUntilTheTankerLeaves()
+    {
+        using var server = new Server();
+        var tanker = server.Connect("t", "KC135");
+        tanker.Send("SET_TANKER_TRACK", new { track = Track });
+        await tanker.WaitFor(() => tanker.Aar.State.LastEventKind == "MODULE_ERROR");
+        tanker.Send("JOIN_AS_TANKER", new { });
+        tanker.Send("SET_TANKER_TRACK", new { track = Track });
+        await tanker.WaitFor(() => tanker.Aar.State.SharedTrack == Track);
+
+        // Also for someone who arrives later.
+        var receiver = server.Connect("r", "F35A");
+        string? Seen() => receiver.Link.NearbyPeers.FirstOrDefault()?.OperationalStates.GetValueOrDefault("tankerTrack");
+        await receiver.WaitFor(() => Seen() == Track);
+
+        tanker.Send("SET_TANKER_TRACK", new { track = "60;25;90;5000;10;L;22000;400" });
+        await tanker.WaitFor(() => tanker.Aar.State.LastEventKind == "MODULE_ERROR");
+        tanker.Send("SET_TANKER_AVAILABILITY", new { availability = "Available" });
+        await receiver.WaitFor(() => receiver.Link.NearbyPeers.FirstOrDefault()?.OperationalStates.GetValueOrDefault("tankerAvailability") == "Available");
+        Assert.Equal(Track, Seen());
+
+        tanker.Send("SET_TANKER_TRACK", new { track = (string?)null });
+        await receiver.WaitFor(() => receiver.Link.NearbyPeers.Count > 0 && Seen() is null);
+        tanker.Send("SET_TANKER_TRACK", new { track = Track });
+        await receiver.WaitFor(() => Seen() == Track);
+        tanker.Send("LEAVE_TANKER_MODE", new { });
+        await receiver.WaitFor(() => receiver.Link.NearbyPeers.Count > 0 && Seen() is null);
+        Assert.False(tanker.Aar.IsTankerJoined);
+    }
+
+    [Theory]
+    [InlineData("app", true)]
+    [InlineData("restarted", false)]
+    public async Task TrackSurvivesALostConnectionButNotARestart(string instance, bool isKept)
+    {
+        using var server = new Server();
+        var tanker = server.Connect("t", "KC135");
+        tanker.Send("JOIN_AS_TANKER", new { });
+        tanker.Send("SET_TANKER_TRACK", new { track = Track });
+        await tanker.WaitFor(() => tanker.Aar.State.SharedTrack == Track);
+        var receiver = server.Connect("r", "F35A");
+        string? Seen() => receiver.Link.NearbyPeers.FirstOrDefault()?.OperationalStates.GetValueOrDefault("tankerTrack");
+        await receiver.WaitFor(() => Seen() == Track);
+
+        var again = server.Connect("t", "KC135", instance);
+        await again.WaitFor(() => again.Link.LocalParticipantId is not null && again.Link.LocalOperationalStates.ContainsKey("tankerTrack") == isKept);
+        await receiver.WaitFor(() => receiver.Link.NearbyPeers.Count > 0 && (Seen() == Track) == isKept);
+    }
+
     /// <summary>The server that runs before this fix only answers the command.</summary>
     [Fact]
     public void AnswerOfAnOldServerIsEnough()
@@ -64,11 +116,11 @@ public sealed class TacticalLinkTankerModeTests
             _hub = new TacticalLinkHub(new PeerInterestResolver(), moduleRouter: new ModuleRouter([aar]), aarModuleHandler: aar);
         }
 
-        public Crew Connect(string user, string type)
+        public Crew Connect(string user, string type, string instance = "app")
         {
             var socket = new Socket();
             _ = _hub.RunPeerAsync(socket, new AuthenticatedParticipant(user, "1234567", user.ToUpperInvariant() + "1", type, DateTimeOffset.UtcNow.AddMinutes(2)), _stop.Token);
-            return new Crew(socket, _stop.Token);
+            return new Crew(socket, instance, _stop.Token);
         }
 
         public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
@@ -79,11 +131,11 @@ public sealed class TacticalLinkTankerModeTests
         private readonly Socket _socket;
         private int _sequence;
 
-        public Crew(Socket socket, CancellationToken token)
+        public Crew(Socket socket, string instance, CancellationToken token)
         {
             _socket = socket;
             Aar = new AarClient(Link, token);
-            Write(new { protocolVersion = 1, type = "CONNECT", clientInstanceId = "app" });
+            Write(new { protocolVersion = 1, type = "CONNECT", clientInstanceId = instance });
             Fly();
             _ = Task.Run(async () => { await foreach (var text in socket.ToClient.Reader.ReadAllAsync(token)) Link.HandleMessage(text); }, token);
         }

@@ -1,4 +1,6 @@
 using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Text.Json;
 using TacticalDisplay.App.Services;
 
@@ -114,6 +116,9 @@ internal sealed class XPlane12AarFuelAdapter : IAarFuelAdapter
         if (!CanWriteFuel || _tankCapacitiesKg is not { } capacities)
             return new AarFuelApplyResult(deltaKg, 0, AarFuelApplyStatus.Failed, "XP12 has no current verified writable fuel state.");
 
+        // From then on, fuel may have moved, and only a measured amount may be reported.
+        var isSent = false;
+        var isAccepted = false;
         try
         {
             DataSourceDebugLog.Debug("XPlane12", $"AAR fuel mutation | requestedKg={deltaKg:0.00}");
@@ -131,41 +136,48 @@ internal sealed class XPlane12AarFuelAdapter : IAarFuelAdapter
 
             // A cancelled transfer must still report the fuel that was written, so only the request timeout ends these calls.
             cancellationToken.ThrowIfCancellationRequested();
+            isSent = true;
             await _webApi.PatchValueAsync(_ids[FuelMassDataRef], target, CancellationToken.None).ConfigureAwait(false);
+            isAccepted = true;
             var after = await ReadArrayAsync(FuelMassDataRef, CancellationToken.None).ConfigureAwait(false);
             var burnAllowanceKg = BurnAllowanceKg(beforeTimestamp);
             if (!ValidateTankArray(after, capacities))
             {
                 _writeProbePassed = false;
                 lock (_gate) _latestFuel = null;
-                return new AarFuelApplyResult(deltaKg, 0, AarFuelApplyStatus.Failed, "XP12 rewrote fuel values outside the supported tank limits.");
+                return new AarFuelApplyResult(deltaKg, 0, AarFuelApplyStatus.Unknown, "XP12 rewrote fuel values outside the supported tank limits.");
             }
 
             var applied = after.Sum() - before.Sum();
             var aggregate = await ReadScalarAsync(TotalFuelDataRef, CancellationToken.None).ConfigureAwait(false);
             // A tanker loses the burned fuel on top of the transfer and a receiver gains less than was written.
             if (Math.Abs(applied - deltaKg) > 0.05 && Math.Abs(applied - deltaKg) <= burnAllowanceKg && applied < deltaKg) applied = deltaKg;
-            if (!double.IsFinite(applied) || Math.Sign(applied) != Math.Sign(deltaKg) || Math.Abs(applied) > Math.Abs(deltaKg) + 0.05 ||
-                !double.IsFinite(aggregate) || Math.Abs(aggregate - after.Sum()) > 0.5)
+            var isMeasured = double.IsFinite(applied) && double.IsFinite(aggregate) && Math.Abs(aggregate - after.Sum()) <= 0.5;
+            if (isMeasured && applied * Math.Sign(deltaKg) < 0.001 && Math.Abs(applied) <= burnAllowanceKg + 0.05)
+            {
+                // Nothing arrived. At most, the engines burned a little.
+                MarkUnavailable();
+                return new AarFuelApplyResult(deltaKg, 0, AarFuelApplyStatus.Failed, "XP12 did not keep the written fuel.");
+            }
+            if (!isMeasured || Math.Sign(applied) != Math.Sign(deltaKg) || Math.Abs(applied) > Math.Abs(deltaKg) + 0.05)
             {
                 _writeProbePassed = false;
                 lock (_gate) _latestFuel = null;
-                return new AarFuelApplyResult(deltaKg, 0, AarFuelApplyStatus.Failed, "XP12 post-write aggregate read-back did not match the tank values.");
+                return new AarFuelApplyResult(deltaKg, 0, AarFuelApplyStatus.Unknown, "XP12 post-write aggregate read-back did not match the tank values.");
             }
 
             UpdateFuelReading(after, capacities);
-            var status = Math.Abs(applied) < 0.001 ? AarFuelApplyStatus.Failed :
-                Math.Abs(applied - deltaKg) <= 0.05 ? AarFuelApplyStatus.Success : AarFuelApplyStatus.Partial;
-            if (status == AarFuelApplyStatus.Failed) _writeProbePassed = false;
+            var status = Math.Abs(applied - deltaKg) <= 0.05 ? AarFuelApplyStatus.Success : AarFuelApplyStatus.Partial;
             DataSourceDebugLog.Info("XPlane12", $"AAR fuel mutation | requestedKg={deltaKg:0.00} beforeKg={before.Sum():0.00} afterKg={after.Sum():0.00} appliedKg={applied:0.00} status={status}");
             return new AarFuelApplyResult(deltaKg, applied, status, status == AarFuelApplyStatus.Partial ? "XP12 applied a bounded partial fuel change." : null);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (!isSent && cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _writeProbePassed = false;
             DataSourceDebugLog.Error("XPlane12", $"AAR fuel mutation failed | requestedKg={deltaKg:0.00}", ex);
-            return new AarFuelApplyResult(deltaKg, 0, AarFuelApplyStatus.Failed, ex.Message);
+            var isRefused = !isAccepted && ex is HttpRequestException { StatusCode: >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError };
+            return new AarFuelApplyResult(deltaKg, 0, isSent && !isRefused ? AarFuelApplyStatus.Unknown : AarFuelApplyStatus.Failed, ex.Message);
         }
     }
 

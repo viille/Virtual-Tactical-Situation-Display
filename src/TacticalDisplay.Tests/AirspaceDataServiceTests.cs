@@ -47,7 +47,7 @@ public sealed class AirspaceDataServiceTests
         using var service = new AirspaceDataService(new HttpClient(feed));
         var adiz = (await service.LoadAsync(feed.Settings(), CancellationToken.None)).Where(AdizAirspace.IsAdiz).ToArray();
         Assert.Equal(["EFD400", "EFR100"], adiz.Select(area => area.Name).Order());
-        Assert.Equal(adiz, await AirspaceDataService.LoadLocalAdizAsync());
+        Assert.Equal(adiz, (await AirspaceDataService.LoadLocalAdizAsync()).Where(AdizAirspace.IsAdiz));
 
         using var stream = typeof(AirspaceDataService).Assembly.GetManifestResourceStream("TacticalDisplay.App.Data.ADIZ.geojson")!;
         using var source = JsonDocument.Parse(stream);

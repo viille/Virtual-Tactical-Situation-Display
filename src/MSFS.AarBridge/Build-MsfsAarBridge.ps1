@@ -71,6 +71,7 @@ else {
         '--export=free',
         '--export=module_init',
         '--export=module_deinit',
+        '--export=module_post_sim_systems_update',
         '--undefined=GetSimConnectVersion',
         '--export=GetSimConnectVersion',
         '-L', $wasiLibraries,

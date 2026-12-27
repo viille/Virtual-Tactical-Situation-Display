@@ -44,6 +44,8 @@ public static class AirspaceLabel
     // Some languages of Windows would write 14.30.
     private static string Time(DateTimeOffset time) => time.UtcDateTime.ToString("HH:mm'Z'", CultureInfo.InvariantCulture);
 
+    public static string Limit(int? altitudeFt) => Level(altitudeFt / 100);
+
     private static string Level(int? flightLevel) => flightLevel switch
     {
         null => "?",

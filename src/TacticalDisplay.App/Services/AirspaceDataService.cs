@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using TacticalDisplay.Core.Math;
 using TacticalDisplay.Core.Models;
+using TacticalDisplay.Core.Services;
 
 namespace TacticalDisplay.App.Services;
 
@@ -393,7 +394,11 @@ public sealed class AirspaceDataService : IDisposable
         }
 
         using var document = JsonDocument.Parse(stream);
-        return ParseGeoJson(document.RootElement, new Dictionary<string, List<AirspaceReservation>>())
+        var adiz = ParseGeoJson(document.RootElement, new Dictionary<string, List<AirspaceReservation>>());
+        var forbidden = adiz.Where(area => area.Name == "EFD400").SelectMany(area => area.Polygons)
+            .Select(polygon => AdizAirspace.CreateForbiddenArea(polygon.Exterior)).OfType<AirspaceArea>().FirstOrDefault();
+        if (forbidden is null) DataSourceDebugLog.Warn("Airspace", "The Russian border was not found in the built-in ADIZ");
+        return (forbidden is null ? adiz : adiz.Append(forbidden))
             .Select(area => area with
             {
                 Polygons = area.Polygons.Select(polygon => new AirspacePolygon(OutlineSimplifier.Simplify(polygon.Exterior, AdizToleranceNm))).ToArray()

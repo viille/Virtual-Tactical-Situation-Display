@@ -38,7 +38,22 @@ internal sealed record AarOperationState(
     double RemainingKg,
     double? EffectiveFlowKgPerSecond,
     AarTransferMode TransferMode,
-    bool FuelOnAuthorized);
+    bool FuelOnAuthorized)
+{
+    /// <summary>The phase before a gap in the fuel data. The server continues from it by itself, so the crews stay where they are.</summary>
+    public AarOperationPhase? PausedFrom { get; init; }
+    /// <summary>Left, Right, Center, or Boom. Null when the tanker takes one receiver at a time.</summary>
+    public string? Station { get; init; }
+}
+
+/// <summary>A boom or hose of the tanker: InUse, Free, or Blocked by one that cannot be used at the same time.</summary>
+internal sealed record AarStationState(string Station, string State);
+
+/// <summary>A receiver that is at the tanker while another one waits.</summary>
+internal sealed record AarStationUser(string Station, string? ReceiverParticipantId, string Status);
+
+/// <summary>The place of this aircraft in the queue, counted from one.</summary>
+internal sealed record AarQueuePositionState(int Position, int Count, IReadOnlyList<AarStationUser> Stations);
 
 internal sealed record AarQueueEntryState(
     string RequestId,
@@ -70,8 +85,19 @@ internal sealed record AarState(
     string? LastEventKind,
     string? LastError,
     double? MaxAllowedKg,
-    string? LastReason = null)
+    string? LastReason = null,
+    string? OwnTankerParticipantId = null,
+    string? SharedTrack = null)
 {
+    private static readonly Dictionary<string, IReadOnlyList<string>> NoProposals = new(StringComparer.Ordinal);
+
+    /// <summary>The server lets this tanker serve several receivers at the same time.</summary>
+    public bool SeveralReceivers { get; init; }
+    public IReadOnlyList<AarStationState> Stations { get; init; } = [];
+    /// <summary>Where each waiting receiver could go now, by request.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Proposals { get; init; } = NoProposals;
+    public AarQueuePositionState? OwnQueuePosition { get; init; }
+
     public static AarState Empty { get; } = new(false, "Off", null, [], null,
         new Dictionary<string, AarOperationState>(StringComparer.Ordinal), null, AarTransferMode.Fuel, null, null, null);
 

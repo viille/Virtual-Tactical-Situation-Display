@@ -29,6 +29,7 @@ public sealed class AarFuelApplicationService(IAarFuelAdapter adapter, TimeProvi
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex) { return new AarFuelApplyResult(deltaKg, 0, AarFuelApplyStatus.Failed, ex.Message); }
 
+        if (result.Status == AarFuelApplyStatus.Unknown) return new AarFuelApplyResult(deltaKg, 0, AarFuelApplyStatus.Unknown, result.Error);
         if (!double.IsFinite(result.AppliedKg))
             return new AarFuelApplyResult(deltaKg, 0, AarFuelApplyStatus.Failed, "Adapter returned a non-finite applied amount.");
         if (result.AppliedKg != 0 && Math.Sign(result.AppliedKg) != Math.Sign(deltaKg))

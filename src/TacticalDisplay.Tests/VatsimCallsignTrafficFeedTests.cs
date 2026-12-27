@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http;
 using System.Text;
 using System.Collections.Concurrent;
 using TacticalDisplay.App.Data;
@@ -269,7 +268,7 @@ public sealed class VatsimCallsignTrafficFeedTests
     private static TrafficSnapshot FormationSnapshot(DateTimeOffset timestamp, double firstLatitude, double secondLatitude) =>
         new(new OwnshipState("OWN", 60, 24, 5000, 0, 250, timestamp),
             [new TrafficContactState("T1", null, firstLatitude, 24, 5000, 90, 250, timestamp),
-             new TrafficContactState("T2", null, secondLatitude, 24, 5000, 90, 250, timestamp)], timestamp);
+                new TrafficContactState("T2", null, secondLatitude, 24, 5000, 90, 250, timestamp)], timestamp);
 
     internal sealed class ManualTrafficFeed : ITrafficDataFeed
     {

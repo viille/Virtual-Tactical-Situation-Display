@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net.Http;
 using TacticalDisplay.App.Data;
 using TacticalDisplay.App.Services;
 using TacticalDisplay.Core.Models;

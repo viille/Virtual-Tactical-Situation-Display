@@ -2,15 +2,15 @@
   "content": [
     {
       "path": "manifest.json",
-      "size": 233,
-      "date": 1798062462,
-      "hash": "7cd3765c2f6546eceb30ef5776906547"
+      "size": 232,
+      "date": 1798244331,
+      "hash": "484f983c1d4d58bd1f62199d245cdb2e"
     },
     {
       "path": "modules/vtsd_aar_bridge.wasm",
-      "size": 197793,
-      "date": 1798062463,
-      "hash": "a8a716ab9b1bf8c6e1ed7681d03f63ae"
+      "size": 247774,
+      "date": 1798275625,
+      "hash": "83cb008a7dddc2eb6a232ea6753cb4ed"
     }
   ]
 }

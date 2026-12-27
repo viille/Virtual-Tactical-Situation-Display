@@ -13,6 +13,7 @@ public static class DataSourceDebugLog
     // Held only while adding to memory. The disk must never delay the simulator feed.
     private static readonly object PendingSync = new();
     private static readonly LogLineBuffer Pending = new(MaxLinesPerSource);
+    private static readonly WarningLimiter Warnings = new(TimeProvider.System);
     private static readonly Timer WriteTimer = new(static _ => Flush());
     private static readonly Timer DisableTimer = new(static _ => DisableAfterTimeLimit());
     private static readonly ConcurrentDictionary<string, DateTimeOffset> LastWriteByKey = new(StringComparer.Ordinal);
@@ -59,11 +60,27 @@ public static class DataSourceDebugLog
 
     public static void Debug(string source, string message) => Write("DEBUG", source, message);
     public static void Info(string source, string message) => Write("INFO", source, message);
-    public static void Warn(string source, string message) => Write("WARN", source, message);
+    /// <summary>Warnings and errors are also written while debug logging is off, because problems are often noticed only afterwards.</summary>
+    public static void Warn(string source, string message) => WriteWarning("WARN", source, message);
     public static void Error(string source, string message, Exception? ex = null)
     {
         var details = ex is null ? message : $"{message} | {ex.GetType().Name}: {ex.Message}";
-        Write("ERROR", source, details);
+        WriteWarning("ERROR", source, details);
+    }
+
+    private static void WriteWarning(string level, string source, string message)
+    {
+        if (!_isEnabled)
+        {
+            int leftOut;
+            lock (Warnings)
+            {
+                if (!Warnings.IsAllowed(source, message, out leftOut)) return;
+            }
+            if (leftOut > 0) message += $" | {leftOut} earlier warnings of this kind left out";
+        }
+
+        Write(level, source, message, force: true);
     }
 
     public static void Important(string source, string message)

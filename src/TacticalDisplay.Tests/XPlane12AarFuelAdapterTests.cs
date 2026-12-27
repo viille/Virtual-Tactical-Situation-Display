@@ -69,6 +69,25 @@ public sealed class XPlane12AarFuelAdapterTests
         Assert.False(overwrittenAdapter.CanWriteFuel);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FuelThatWasWrittenButNotMeasuredIsReportedAsUnknown(bool isWriteUnanswered)
+    {
+        using var simulator = new FakeXPlaneWebApi();
+        using var webApi = new XPlane12WebApiClient("http://xp.test/", simulator.CreateClient());
+        var adapter = new XPlane12AarFuelAdapter(webApi, () => true);
+        await adapter.InitializeAsync(CancellationToken.None);
+        Assert.True(adapter.CanWriteFuel);
+        if (isWriteUnanswered) simulator.IsWriteUnanswered = true;
+        else simulator.IsSilentAfterWrite = true;
+
+        var result = await adapter.ApplyFuelDeltaKgAsync(100, CancellationToken.None);
+
+        Assert.Equal(AarFuelApplyStatus.Unknown, result.Status);
+        Assert.False(adapter.CanWriteFuel);
+    }
+
     private sealed class FakeXPlaneWebApi : IDisposable
     {
         private static readonly Dictionary<string, long> Ids = new(StringComparer.Ordinal)
@@ -82,6 +101,9 @@ public sealed class XPlane12AarFuelAdapterTests
         private double[] _fuel = Enumerable.Repeat(50d, 9).ToArray();
         public bool RejectWrites { get; init; }
         public bool IgnoreWrites { get; init; }
+        public bool IsWriteUnanswered { get; set; }
+        public bool IsSilentAfterWrite { get; set; }
+        private bool _isSilent;
         public int PatchCount { get; private set; }
 
         public FakeXPlaneWebApi() => _client = new HttpClient(new Handler(this));
@@ -91,6 +113,7 @@ public sealed class XPlane12AarFuelAdapterTests
 
         private HttpResponseMessage Send(HttpRequestMessage request)
         {
+            if (_isSilent) throw new TaskCanceledException("simulated timeout");
             var path = request.RequestUri!.AbsolutePath;
             if (path == "/api/capabilities") return Json(HttpStatusCode.OK, "{\"api\":{\"versions\":[\"v1\"]}} ");
             if (path == "/api/v1/datarefs" && request.Method == HttpMethod.Get)
@@ -124,6 +147,8 @@ public sealed class XPlane12AarFuelAdapterTests
                     using var body = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
                     _fuel = body.RootElement.GetProperty("data").EnumerateArray().Select(item => item.GetDouble()).ToArray();
                 }
+                _isSilent = IsSilentAfterWrite;
+                if (IsWriteUnanswered) throw new TaskCanceledException("simulated timeout");
                 return Json(HttpStatusCode.OK, "{}");
             }
             return Json(HttpStatusCode.NotFound, "{}");

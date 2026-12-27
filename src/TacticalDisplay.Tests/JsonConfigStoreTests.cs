@@ -1,6 +1,7 @@
 using System.Text.Json;
 using TacticalDisplay.Core.Config;
 using TacticalDisplay.Core.Models;
+using TacticalDisplay.Core.Services;
 using Xunit;
 
 namespace TacticalDisplay.Tests;
@@ -62,6 +63,54 @@ public sealed class JsonConfigStoreTests
         Assert.Contains("https://lara-backend.lusep.fi/data/reservations/efin.json", settings.AirspaceActivationUrls);
         Assert.Contains("https://lara-backend.lusep.fi/data/reservations/eett.json", settings.AirspaceActivationUrls);
     }
+
+    [Theory]
+    [InlineData("{}", "Yellow", "Blue")]
+    [InlineData("{\"ActiveAirspaceColor\":\"violet\",\"AtcColor\":\"Green\"}", "Violet", "Green")]
+    [InlineData("{\"ActiveAirspaceColor\":\"Red\",\"AtcColor\":null}", "Yellow", "Blue")]
+    public void LoadDisplaySettings_UnknownMapColorsGiveTheDefaults(string json, string active, string atc)
+    {
+        var directory = CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory, "display.json"), json);
+
+        var settings = new JsonConfigStore(directory).LoadDisplaySettings();
+
+        Assert.Equal((active, "Yellow", atc), (MapColors.Active(settings).Name, MapColors.Upcoming(settings).Name, MapColors.Atc(settings).Name));
+    }
+
+    [Theory]
+    [InlineData("#ff8040", "Yellow")]
+    [InlineData("#FF0000", "Yellow")]
+    [InlineData("#101820", "Yellow")]
+    [InlineData("#12", "Yellow")]
+    [InlineData("#GG8000", "Yellow")]
+    [InlineData("#c0ff20", "#C0FF20")]
+    [InlineData("#FFF0F0", "#FFF0F0")]
+    public void MapColors_ReadsOwnColorsButNoneThatLooksLikeDangerOrIsTooDark(string setting, string expected) =>
+        Assert.Equal(expected, MapColors.Active(new TacticalDisplaySettings { ActiveAirspaceColor = setting }).Name);
+
+    /// <summary>Whatever the sliders give must still be there after a restart.</summary>
+    [Fact]
+    public void MapColors_EverySliderPositionIsKept()
+    {
+        for (var hue = 0; hue <= 360; hue += 2)
+            for (var strength = 0; strength <= 20; strength++)
+                for (var brightness = 10; brightness <= 20; brightness++)
+                {
+                    var color = MapColors.CreateCustom(hue, strength / 20.0, brightness / 20.0);
+                    Assert.Equal(color, MapColors.Atc(new TacticalDisplaySettings { AtcColor = color.Name }));
+                }
+
+        Assert.Equal("#00FF00", MapColors.CreateCustom(120, 1, 1).Name);
+        Assert.Equal((210, 0.5, 1.0), Round(MapColors.Describe(MapColors.CreateCustom(210, 0.5, 1))));
+
+        static (double, double, double) Round((double Hue, double Strength, double Brightness) color) =>
+            (Math.Round(color.Hue), Math.Round(color.Strength, 1), Math.Round(color.Brightness, 1));
+    }
+
+    /// <summary>Red means the ADIZ and danger, so none of the choices may look like it.</summary>
+    [Fact]
+    public void NoMapColorLooksRed() => Assert.All(MapColors.All, color => Assert.True(color.Green >= 150));
 
     [Fact]
     public void LoadDisplaySettings_OldConfigDefaultsUpcomingBookingsToOff()
@@ -161,6 +210,18 @@ public sealed class JsonConfigStoreTests
         Assert.Empty(metadata);
         Assert.Equal("{}", File.ReadAllText(path));
         Assert.Single(Directory.GetFiles(directory, "manual-targets.json.corrupt-*"));
+    }
+
+    [Fact]
+    public void KneepadPdfAndItsPageAreKept()
+    {
+        var directory = CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory, "display.json"), """
+        { "KneepadPages": [ { "ContentMode": "Pdf", "PdfPath": "C:\\brief.pdf", "PdfPageNumber": 7 }, { "ContentMode": "Pdf", "PdfPath": null, "PdfPageNumber": -2 } ] }
+        """);
+        var pages = new JsonConfigStore(directory).LoadDisplaySettings().KneepadPages;
+        Assert.Equal(("Pdf", "C:\\brief.pdf", 7), (pages[0].ContentMode, pages[0].PdfPath, pages[0].PdfPageNumber));
+        Assert.Equal(("Pdf", "", 1), (pages[1].ContentMode, pages[1].PdfPath, pages[1].PdfPageNumber));
     }
 
     [Fact]

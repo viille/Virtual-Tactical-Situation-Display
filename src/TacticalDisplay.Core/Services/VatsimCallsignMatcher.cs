@@ -24,7 +24,6 @@ public static class VatsimCallsignMatcher
     private const double MinBestScoreMargin = 0.75;
     private const double MinGlobalAssignmentMargin = 0.25;
     private const double DirectMatchUnmatchedPenalty = 1.5;
-    private const double FallbackMatchUnmatchedPenalty = 7.5;
     private const double DistantFallbackUnmatchedPenalty = 110.0;
     // Keep the historical match bounded so stale positions cannot be assigned
     // to a current VATSIM pilot. Interpolation handles the normal update gap.
@@ -289,96 +288,6 @@ public static class VatsimCallsignMatcher
         }
 
         return assignments;
-    }
-
-    public static VatsimMatchDiagnostics InspectBestMatch(
-        TrafficContactState contact,
-        IReadOnlyList<VatsimPilotCandidate> pilots)
-    {
-        VatsimMatchDiagnostics? best = null;
-        for (var i = 0; i < pilots.Count; i++)
-        {
-            var pilot = pilots[i];
-            var candidate = InspectCandidate(contact, pilot);
-            if (best is null || candidate.Score < best.Score)
-            {
-                best = candidate;
-            }
-        }
-
-        return best ?? VatsimMatchDiagnostics.None;
-    }
-
-    /// <summary>Returns compact current-position assignment decisions for diagnostics.</summary>
-    public static IReadOnlyDictionary<string, VatsimAssignmentDecision> InspectCurrentAssignment(
-        IReadOnlyList<TrafficContactState> contacts,
-        IReadOnlyList<VatsimPilotCandidate> pilots)
-    {
-        var candidates = new List<MatchCandidate>();
-        for (var contactIndex = 0; contactIndex < contacts.Count; contactIndex++)
-        {
-            if (!string.IsNullOrWhiteSpace(contacts[contactIndex].Callsign)) continue;
-            for (var pilotIndex = 0; pilotIndex < pilots.Count; pilotIndex++)
-            {
-                if (IsCandidate(contacts[contactIndex], pilots[pilotIndex], out var score))
-                {
-                    candidates.Add(new MatchCandidate(contactIndex, pilotIndex, score));
-                }
-            }
-        }
-
-        var stablePairs = FindBestAssignment(candidates).ToDictionary(pair => pair.ContactIndex);
-        var candidatesByContact = candidates.GroupBy(pair => pair.ContactIndex)
-            .ToDictionary(group => group.Key, group => group.ToArray());
-        var candidatesByPilot = candidates.GroupBy(pair => pair.PilotIndex)
-            .ToDictionary(group => group.Key, group => group.Select(pair => pair.ContactIndex).Distinct().ToArray());
-        var componentByContact = new Dictionary<int, int>();
-        var componentSizeByContact = new Dictionary<int, int>();
-        foreach (var root in candidatesByContact.Keys.Order())
-        {
-            if (componentByContact.ContainsKey(root)) continue;
-            var componentContacts = new HashSet<int>();
-            var componentPilots = new HashSet<int>();
-            var queue = new Queue<int>();
-            queue.Enqueue(root);
-            while (queue.TryDequeue(out var contactIndex))
-            {
-                if (!componentContacts.Add(contactIndex)) continue;
-                foreach (var edge in candidatesByContact[contactIndex])
-                {
-                    if (!componentPilots.Add(edge.PilotIndex)) continue;
-                    foreach (var neighbor in candidatesByPilot[edge.PilotIndex]) queue.Enqueue(neighbor);
-                }
-            }
-
-            var componentId = componentContacts.Min();
-            foreach (var contactIndex in componentContacts)
-            {
-                componentByContact[contactIndex] = componentId;
-                componentSizeByContact[contactIndex] = componentContacts.Count;
-            }
-        }
-
-        var decisions = new Dictionary<string, VatsimAssignmentDecision>(StringComparer.OrdinalIgnoreCase);
-        for (var index = 0; index < contacts.Count; index++)
-        {
-            candidatesByContact.TryGetValue(index, out var options);
-            var hasStablePair = stablePairs.TryGetValue(index, out var pair);
-            var bestScore = options?.Min(candidate => candidate.Score);
-            var unmatchedAlternativeCost = bestScore.HasValue ? DirectMatchUnmatchedPenalty - bestScore.Value : 0;
-            var reason = hasStablePair ? "stable-across-plausible-solutions" : options is null ? "no-valid-candidate" :
-                unmatchedAlternativeCost < MinBestScoreMargin ? "unmatched-is-plausible" :
-                options.Length > 1 ? "multiple-pilot-alternatives" : "global-assignment-conflict";
-            decisions[contacts[index].Id] = new VatsimAssignmentDecision(
-                hasStablePair && pair is not null ? pilots[pair.PilotIndex].Callsign.Trim().ToUpperInvariant() : null,
-                componentByContact.GetValueOrDefault(index, -1),
-                componentSizeByContact.GetValueOrDefault(index),
-                hasStablePair,
-                unmatchedAlternativeCost,
-                reason);
-        }
-
-        return decisions;
     }
 
     public static VatsimMatchDiagnostics InspectMatch(
@@ -670,20 +579,6 @@ public static class VatsimCallsignMatcher
 
     internal sealed record MatchCandidate(int ContactIndex, int PilotIndex, double Score);
 
-    private static HashSet<int> FindTimestampedPilotIndexes(IReadOnlyList<VatsimPilotCandidate> pilots)
-    {
-        var timestampedPilotIndexes = new HashSet<int>();
-        for (var i = 0; i < pilots.Count; i++)
-        {
-            if (pilots[i].LastUpdated.HasValue)
-            {
-                timestampedPilotIndexes.Add(i);
-            }
-        }
-
-        return timestampedPilotIndexes;
-    }
-
     /// <summary>The samples of each contact in time order.</summary>
     public static IReadOnlyDictionary<string, TrafficContactState[]> IndexHistory(
         IReadOnlyList<TrafficSnapshot> history)
@@ -937,14 +832,6 @@ public static class VatsimCallsignMatcher
         contact.SpeedKt.Value >= MinAirborneSpeedForMotionCheckKt &&
         pilot.GroundspeedKt >= MinAirborneSpeedForMotionCheckKt;
 }
-
-public sealed record VatsimAssignmentDecision(
-    string? Callsign,
-    int ComponentId,
-    int ComponentContactCount,
-    bool StableAcrossPlausibleSolutions,
-    double UnmatchedAlternativeCost,
-    string AmbiguityReason);
 
 public sealed record VatsimAssignmentSearchMetrics(
     int CandidateEdges,

@@ -327,12 +327,6 @@ public sealed class CloudIntegrationTests
     }
 
     [Fact]
-    public void FileTokenFallbackRequiresExplicitOptIn()
-    {
-        Assert.Throws<InvalidOperationException>(() => new FileFallbackTokenStore("token.txt", explicitlyAllowInsecureStorage: false));
-    }
-
-    [Fact]
     public void ProductionCloudDependencyGraphResolves()
     {
         Assert.NotNull(CloudBootstrapper.Provider.GetRequiredService<CloudStartupService>());

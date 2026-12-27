@@ -1,0 +1,18 @@
+{
+  "callsign:HAWK2": {
+    "Id": "callsign:HAWK2",
+    "DisplayName": "Two",
+    "Affiliation": 2,
+    "LabelOffsetX": 12,
+    "LabelOffsetY": -8,
+    "LabelHidden": true
+  },
+  "xp:7": {
+    "Id": "xp:7",
+    "DisplayName": null,
+    "Affiliation": 1,
+    "LabelOffsetX": 0,
+    "LabelOffsetY": 0,
+    "LabelHidden": false
+  }
+}

@@ -48,7 +48,19 @@ public sealed record OwnshipState(
     DateTimeOffset Timestamp,
     double? MagneticVariationDeg = null,
     double? GroundTrackDeg = null,
-    long SessionGeneration = 0);
+    long SessionGeneration = 0,
+    double? PressureAltitudeFt = null,
+    /// <summary>Null when the simulator does not tell it.</summary>
+    bool? IsOnGround = null,
+    /// <summary>Nose up is positive.</summary>
+    double? PitchDeg = null,
+    /// <summary>Right wing down is positive.</summary>
+    double? BankDeg = null,
+    double? IndicatedAirspeedKt = null,
+    double? Mach = null,
+    /// <summary>One in level flight.</summary>
+    double? GForce = null,
+    double? AngleOfAttackDeg = null);
 
 public sealed record TrafficContactState(
     string Id,
@@ -69,7 +81,9 @@ public sealed record TrafficContactState(
     string? AircraftType = null,
     string? SimulatorId = null,
     /// <summary>Names the flight, such as "HAWK 1-4", when the callsign is not known.</summary>
-    string? FlightLabel = null);
+    string? FlightLabel = null,
+    double? PitchDeg = null,
+    double? BankDeg = null);
 
 public sealed record PositionHistoryPoint(
     double LatitudeDeg,

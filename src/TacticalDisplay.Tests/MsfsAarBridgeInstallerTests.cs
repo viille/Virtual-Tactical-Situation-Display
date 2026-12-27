@@ -106,7 +106,7 @@ public sealed class MsfsAarBridgeInstallerTests
         var source = CreatePackage(temp.Path, "collision-source", "1.0.0");
         var installer = new MsfsAarBridgeInstaller();
 
-        Assert.Equal(AarBridgeInstallationState.Invalid, installer.GetInstallationState(community));
+        Assert.Equal(AarBridgeInstallationState.Invalid, installer.InspectInstallation(community).State);
         await Assert.ThrowsAsync<IOException>(() => installer.InstallOrUpdateAsync(source, community, CancellationToken.None));
 
         Assert.Equal("unrelated collision", File.ReadAllText(packagePath));

@@ -152,13 +152,13 @@ public sealed class CloudSettingsViewModel : ViewModelBase, IDisposable
         "RATE_LIMITED" => "Too many attempts. Try again later.",
         _ => ex.Message
     };
-    private void ApplyAuth(AuthState state)
+    private void ApplyAuth()
     {
         Raise(nameof(AuthState)); Raise(nameof(AccountText)); Raise(nameof(IsSignedIn)); Raise(nameof(CanSignIn)); Raise(nameof(IsSigningIn)); Raise(nameof(CanSignOut));
     }
     private void OnAuthStateChanged(object? sender, AuthState state)
     {
-        if (_uiContext is null) ApplyAuth(state); else _uiContext.Post(_ => ApplyAuth(state), null);
+        if (_uiContext is null) ApplyAuth(); else _uiContext.Post(_ => ApplyAuth(), null);
     }
     private void OnSelectedCollectionChanged(object? sender, PropertyChangedEventArgs e)
     {

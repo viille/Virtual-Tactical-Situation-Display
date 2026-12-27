@@ -32,6 +32,12 @@ internal sealed class FuelBurnEstimator(TimeProvider clock)
         }
     }
 
+    /// <summary>Keeps a burn rate that was measured in another way, for example between two readings after a write.</summary>
+    public void SetEstimate(double kgPerSecond)
+    {
+        lock (_gate) _estimate = (clock.GetTimestamp(), kgPerSecond);
+    }
+
     /// <summary>Starts a new series after fuel was written or the aircraft changed.</summary>
     public void Restart(bool forgetEstimate = false)
     {

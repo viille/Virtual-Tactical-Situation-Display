@@ -7,7 +7,6 @@ public static class WindowsEventLogCollector
 {
     private const string LogSource = "WindowsEventLog";
     private const string ApplicationLogName = "Application";
-    private const string FaultProviderName = "Application Error";
     private const string AsusOsgModuleName = "GTIII-OSD64.dll";
 
     public static string? CaptureLatestCrash()

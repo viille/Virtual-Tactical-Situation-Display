@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Net.Http.Headers;
-using Microsoft.Extensions.Hosting;
 
 namespace TacticalLink.Server.Aar;
 

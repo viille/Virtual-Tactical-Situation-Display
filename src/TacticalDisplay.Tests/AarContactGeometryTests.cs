@@ -24,6 +24,29 @@ public sealed class AarContactGeometryTests
         Assert.True(AarContactGeometry.IsInsideCapture(measured, new AarContactConfiguration()));
     }
 
+    // Measured from the models of two MSFS add-ons, in meters from the reference point of the tanker. A probe is a few meters
+    // ahead of the reference point of its own aircraft, and a receptacle a little above it.
+    [Theory]
+    [InlineData(AarStations.Left, 34.8, -19.7, 4.3)]
+    [InlineData(AarStations.Right, 34.8, 19.7, 4.3)]
+    [InlineData(AarStations.Boom, 38.2, 0, 9.3)]
+    public void AreaIsAroundTheHoseOrBoomOfTheA330(string station, double behind, double lateral, double below)
+    {
+        var area = AarContactAreas.ForStation(new AarContactConfiguration(), station, tankerHasWingHoses: true);
+        foreach (var (length, side, height) in new[] { (0, 0, 0), (12, 0, 0), (-8, 0, 0), (6, 5, 0), (6, -5, 0), (6, 0, 5), (6, 0, -5) })
+            Assert.True(AarContactGeometry.IsInsideCapture(new AarRelativePosition(behind + length, lateral + side, below + height, 1), area), $"{length} {side} {height}");
+    }
+
+    [Fact]
+    public void WingHoseAllowsAReceiverThatIsLevelWithTheTanker()
+    {
+        var hose = AarContactAreas.ForWingHose(new AarContactConfiguration());
+        Assert.True(AarContactGeometry.IsInsideCapture(new AarRelativePosition(41, 20, 0, 1), hose));
+        Assert.True(AarContactGeometry.IsInsideRelease(new AarRelativePosition(41, 20, -4, 1), hose));
+        Assert.False(AarContactGeometry.IsInsideRelease(new AarRelativePosition(41, 20, -8, 1), hose));
+        Assert.False(AarContactGeometry.IsInsideCapture(new AarRelativePosition(41, 0, 0, 1), new AarContactConfiguration()));
+    }
+
     [Fact]
     public void CaptureAndReleaseUseDifferentHysteresisLimits()
     {

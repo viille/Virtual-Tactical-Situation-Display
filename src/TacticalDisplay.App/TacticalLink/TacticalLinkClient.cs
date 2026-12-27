@@ -1,5 +1,4 @@
 using System.Net.WebSockets;
-using System.Net.Http;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -21,6 +20,10 @@ public sealed class TacticalLinkClient : IAsyncDisposable
     private readonly object _telemetryLock = new();
     private readonly object _peerLock = new();
     private readonly Dictionary<string, TacticalPeer> _peers = new(StringComparer.Ordinal);
+    /// <summary>A command without an answer is repeated after a reconnect. An older one belongs to a situation that is over.</summary>
+    private static readonly TimeSpan CommandRetention = TimeSpan.FromMinutes(2);
+    /// <summary>The server accepts 15 messages a second after the first 20.</summary>
+    private static readonly TimeSpan ResendInterval = TimeSpan.FromMilliseconds(100);
     private readonly Dictionary<string, PendingModuleMessage> _pendingModuleMessages = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (long Revision, string Fingerprint, DateTimeOffset SeenAt)> _operationRevisions = new(StringComparer.Ordinal);
     private const string ReplacedCloseReason = "reconnected";
@@ -31,12 +34,10 @@ public sealed class TacticalLinkClient : IAsyncDisposable
     private ClientWebSocket? _socket;
     private CancellationTokenSource? _connectionCts;
     private Task? _receiveTask;
-    private Task? _ageRefreshTask;
     private long _sequence;
     private long _moduleTransportSequence;
     private string? _participantId;
     private string? _callsign;
-    private DateTimeOffset _authExpiresAt;
     private CancellationToken _applicationToken;
     private CancellationTokenSource? _reconnectCts;
     private Task? _reconnectTask;
@@ -121,7 +122,6 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         await socket.ConnectAsync(_serverUri, connectToken).ConfigureAwait(false);
         if (_explicitDisconnectRequested) throw new OperationCanceledException("TacticalLink was disconnected while connecting.");
         _callsign = token.Callsign;
-        _authExpiresAt = token.ExpiresAt;
         _connectionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         SetState(TacticalLinkConnectionState.Connected);
         LocalAircraftType = token.AircraftType;
@@ -133,7 +133,7 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         _clockWarningLogged = false;
         _receiveTask = ReceiveLoopAsync(socket, _connectionCts.Token);
         _ = LivenessLoopAsync(socket, _connectionCts.Token);
-        _ageRefreshTask = RefreshPeerAgeLoopAsync(_connectionCts.Token);
+        _ = RefreshPeerAgeLoopAsync(_connectionCts.Token);
         _ = AuthRefreshLoopAsync(_connectionCts.Token);
     }
 
@@ -166,10 +166,10 @@ public sealed class TacticalLinkClient : IAsyncDisposable
             longitudeDeg = ownship.LongitudeDeg,
             altitudeFt = ownship.AltitudeFt,
             headingDeg = ownship.HeadingDeg,
+            pitchDeg = ownship.PitchDeg is >= -90 and <= 90 ? ownship.PitchDeg : null,
+            bankDeg = ownship.BankDeg is >= -180 and <= 180 ? ownship.BankDeg : null,
             groundTrackDeg = ownship.GroundTrackDeg,
             speedKt = ownship.SpeedKt,
-            pitchDeg = (double?)null,
-            bankDeg = (double?)null,
             verticalSpeedFpm,
             velocityNorthMps = horizontalSpeedMps is { } northSpeed ? northSpeed * System.Math.Cos(trackRadians) : (double?)null,
             velocityEastMps = horizontalSpeedMps is { } eastSpeed ? eastSpeed * System.Math.Sin(trackRadians) : (double?)null,
@@ -199,6 +199,12 @@ public sealed class TacticalLinkClient : IAsyncDisposable
                 operationId,
                 payload = payloadElement
             }, cancellationToken).ConfigureAwait(false);
+            return id;
+        }
+        // These are sent again at intervals anyway, and an old one would tell something that is no longer true.
+        if (kind is "FUEL_STATUS" or "GET_STATE" or "GET_PUSH_NUMBERS")
+        {
+            await SendModuleMessageAsync(new PendingModuleMessage(id, module, moduleProtocolVersion, kind, operationId, payloadElement, DateTimeOffset.UtcNow), cancellationToken).ConfigureAwait(false);
             return id;
         }
         var pendingKey = module + "\n" + id;
@@ -424,7 +430,6 @@ public sealed class TacticalLinkClient : IAsyncDisposable
             {
                 var token = await _cloud.CreateTacticalLinkTokenAsync(cancellationToken).ConfigureAwait(false);
                 await SendAsync(new { type = "AUTH_REFRESH", token = token.Token }, cancellationToken).ConfigureAwait(false);
-                _authExpiresAt = token.ExpiresAt;
                 retryDelay = TimeSpan.FromSeconds(5);
                 var remaining = token.ExpiresAt - DateTimeOffset.UtcNow;
                 var refreshIn = remaining - TimeSpan.FromSeconds(Random.Shared.Next(60, 91));
@@ -504,8 +509,6 @@ public sealed class TacticalLinkClient : IAsyncDisposable
             if (root.TryGetProperty("callsign", out var refreshedCallsign)) _callsign = refreshedCallsign.GetString() ?? _callsign;
             if (root.TryGetProperty("aircraftType", out var aircraftType)) LocalAircraftType = aircraftType.GetString();
             UpdateLocalCapabilities(root);
-            if (root.TryGetProperty("expiresAt", out var expiresAt) && expiresAt.TryGetDateTimeOffset(out var refreshedExpiry))
-                _authExpiresAt = refreshedExpiry;
         }
         else if (type == "PONG")
         {
@@ -624,12 +627,13 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         lock (_pendingModuleMessages)
         {
             PrunePendingModuleMessages();
-            ids = _pendingModuleMessages.Keys.ToArray();
+            ids = _pendingModuleMessages.OrderBy(pair => pair.Value.CreatedAt).Select(pair => pair.Key).ToArray();
         }
         foreach (var id in ids)
         {
             if (cancellationToken.IsCancellationRequested) return;
             await SendPendingModuleMessageAsync(id, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(ResendInterval, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -657,21 +661,23 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         PendingModuleMessage? message;
         lock (_pendingModuleMessages) _pendingModuleMessages.TryGetValue(id, out message);
         if (message is null || ConnectionState != TacticalLinkConnectionState.Connected) return;
-        await SendAsync(new
-        {
-            type = "MODULE_MESSAGE",
-            module = message.Module,
-            moduleProtocolVersion = message.ProtocolVersion,
-            messageId = message.MessageId,
-            kind = message.Kind,
-            operationId = message.OperationId,
-            payload = message.Payload
-        }, cancellationToken).ConfigureAwait(false);
+        await SendModuleMessageAsync(message, cancellationToken).ConfigureAwait(false);
     }
+
+    private Task SendModuleMessageAsync(PendingModuleMessage message, CancellationToken cancellationToken) => SendAsync(new
+    {
+        type = "MODULE_MESSAGE",
+        module = message.Module,
+        moduleProtocolVersion = message.ProtocolVersion,
+        messageId = message.MessageId,
+        kind = message.Kind,
+        operationId = message.OperationId,
+        payload = message.Payload
+    }, cancellationToken);
 
     private void PrunePendingModuleMessages()
     {
-        var threshold = DateTimeOffset.UtcNow - TimeSpan.FromHours(24);
+        var threshold = DateTimeOffset.UtcNow - CommandRetention;
         foreach (var id in _pendingModuleMessages.Where(pair => pair.Value.CreatedAt < threshold).Select(pair => pair.Key).ToArray())
             _pendingModuleMessages.Remove(id);
     }

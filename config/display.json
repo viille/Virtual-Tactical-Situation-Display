@@ -37,9 +37,8 @@
   "TrailsEnabled": true,
   "LabelMode": 1,
   "CategoryFilter": 0,
-  "TrailLengthSamples": 90,
+  "TrailLengthSeconds": 90,
   "PollRateHz": 8,
-  "RenderRateFps": 24,
   "StaleSeconds": 4,
   "RemoveAfterSeconds": 12,
   "Hotkeys": [

@@ -69,7 +69,8 @@ public sealed class WebDisplayAccess
         usedCode = false;
         if (remoteAddress is not null && IsLoopback(remoteAddress) && IsLocalHostName(request.Header("Host"))) return true;
         if (HasValidCookie(request.Header("Cookie"))) return true;
-        usedCode = request.Query("code") is { } code && Matches(Normalize(code), _code);
+        // Only on the page, where a wrong code costs a second.
+        usedCode = request.IsPage && request.Query("code") is { } code && Matches(Normalize(code), _code);
         return usedCode;
     }
 
@@ -105,6 +106,8 @@ public sealed class WebDisplayAccess
 /// <summary>The parts of an HTTP request that the tablet display uses.</summary>
 public sealed record WebDisplayRequest(string Method, string Path, string QueryString, IReadOnlyDictionary<string, string> Headers, string Body)
 {
+    public bool IsPage => Method == "GET" && Path is "/" or "/index.html";
+
     public string? Header(string name) => Headers.TryGetValue(name, out var value) ? value : null;
 
     public bool AcceptsGzip => Header("Accept-Encoding")?.Split(',')

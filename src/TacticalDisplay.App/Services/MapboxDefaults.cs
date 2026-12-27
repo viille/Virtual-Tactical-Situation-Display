@@ -28,8 +28,6 @@ public static class MapboxDefaults
     public static string ResolveDisplayStyleUrl(bool useAreasStyle) =>
         useAreasStyle ? ResolveAreasStyleUrl() : ResolveStyleUrl();
 
-    public static bool HasEmbeddedAccessToken => !string.IsNullOrWhiteSpace(DefaultAccessToken);
-
     private static string NormalizeStyleUrl(string? value, string fallback)
     {
         var trimmed = value?.Trim();

@@ -1,0 +1,133 @@
+<UserControl x:Class="TacticalDisplay.App.Controls.BingoPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Foreground="#D9F2EC" FontFamily="Consolas" FontSize="13">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="Visible" />
+        <Style x:Key="Caption" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#8EA5AD" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#D9F2EC" />
+            <Setter Property="Background" Value="#283843" />
+            <Setter Property="BorderBrush" Value="#617480" />
+            <Setter Property="Padding" Value="6,5" />
+            <Setter Property="Margin" Value="0,0,4,4" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Back" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Back" Property="BorderBrush" Value="#FFFFFF" /></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Back" Property="BorderBrush" Value="#FFFFFF" /></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Back" Property="Opacity" Value="0.7" /></Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Back" Property="Background" Value="#121D23" />
+                                <Setter TargetName="Back" Property="BorderBrush" Value="#2C3B44" />
+                                <Setter TargetName="Back" Property="TextElement.Foreground" Value="#6F828B" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Foreground" Value="#D9F2EC" />
+            <Setter Property="CaretBrush" Value="#D9F2EC" />
+            <Setter Property="Padding" Value="4,5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Back" Background="#0B171D" BorderBrush="#617480" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ScrollViewer x:Name="PART_ContentHost" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Back" Property="BorderBrush" Value="#83F2D0" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="AutomationProperties.Name" Value="{Binding Id}" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Back" Background="#192F38" BorderBrush="#355A56" BorderThickness="1" Padding="8,5" Margin="0,0,0,3"><ContentPresenter /></Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Back" Property="BorderBrush" Value="#FFFFFF" /></Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <Border Width="330" Background="#102028" BorderBrush="#9AFAD7" BorderThickness="1" Padding="12">
+        <StackPanel>
+            <TextBlock Text="BINGO FUEL" Foreground="#9AFAD7" FontSize="16" FontWeight="Bold" />
+            <TextBlock Text="VTSD tells you when to leave for:" Style="{StaticResource Caption}" Margin="0,2,0,0" />
+            <DockPanel Margin="0,4,0,8">
+                <Button DockPanel.Dock="Right" Content="TURN OFF" Command="{Binding ClearCommand}" Margin="8,0,0,0" Visibility="{Binding HasDestination, Converter={StaticResource Visible}}" />
+                <TextBlock Text="{Binding DestinationText, Mode=OneWay}" FontSize="15" FontWeight="Bold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            </DockPanel>
+            <TextBlock Text="AIRPORT CODE" Style="{StaticResource Caption}" Margin="0,0,0,3" />
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="CHOOSE" Command="{Binding ChooseAirportCommand}" Margin="6,0,0,0" />
+                <TextBox Text="{Binding AirportCode, UpdateSourceTrigger=PropertyChanged}" MaxLength="8" CharacterCasing="Upper" AutomationProperties.Name="Airport code">
+                    <TextBox.InputBindings><KeyBinding Key="Enter" Command="{Binding ChooseAirportCommand}" /></TextBox.InputBindings>
+                </TextBox>
+            </DockPanel>
+            <TextBlock Text="{Binding Message}" Foreground="#F0C060" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <StackPanel Visibility="{Binding HasTankers, Converter={StaticResource Visible}}" Margin="0,4,0,4">
+                <TextBlock Text="TANKERS" Style="{StaticResource Caption}" Margin="0,0,0,3" />
+                <ListBox ItemsSource="{Binding Tankers}" SelectedItem="{Binding Picked}" MaxHeight="96" AutomationProperties.Name="Tankers">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" Foreground="#A9C5BE" />
+                                <TextBlock Text="{Binding Id}" Foreground="#D9F2EC" FontWeight="Bold" />
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </StackPanel>
+            <TextBlock Text="NEAREST AIRPORTS - check that the runway is long enough" Style="{StaticResource Caption}" Margin="0,4,0,3" />
+            <ListBox ItemsSource="{Binding Airports}" SelectedItem="{Binding Picked}" AutomationProperties.Name="Nearest airports">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" Foreground="#A9C5BE" Margin="8,0,0,0" />
+                            <TextBlock DockPanel.Dock="Left" Text="{Binding Id}" Foreground="#D9F2EC" FontWeight="Bold" Width="44" />
+                            <TextBlock Text="{Binding Name}" Foreground="#D9F2EC" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock Text="RESERVE" Style="{StaticResource Caption}" Margin="0,8,0,3" />
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="LB" Command="{Binding PoundsCommand}" Margin="4,0,0,0" MinWidth="38">
+                    <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Style.Triggers><DataTrigger Binding="{Binding UsesPounds}" Value="True"><Setter Property="Background" Value="#1D5A49" /><Setter Property="BorderBrush" Value="#9AFAD7" /></DataTrigger></Style.Triggers></Style></Button.Style>
+                </Button>
+                <Button DockPanel.Dock="Right" Content="KG" Command="{Binding KilogramsCommand}" Margin="6,0,0,0" MinWidth="38">
+                    <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Style.Triggers><DataTrigger Binding="{Binding UsesKilograms}" Value="True"><Setter Property="Background" Value="#1D5A49" /><Setter Property="BorderBrush" Value="#9AFAD7" /></DataTrigger></Style.Triggers></Style></Button.Style>
+                </Button>
+                <TextBox Text="{Binding ReserveText, UpdateSourceTrigger=PropertyChanged}" MaxLength="7" AutomationProperties.Name="Reserve" />
+            </DockPanel>
+            <TextBlock Text="{Binding ReserveHint, Mode=OneWay}" Style="{StaticResource Caption}" Margin="0,3,0,0" />
+        </StackPanel>
+    </Border>
+</UserControl>

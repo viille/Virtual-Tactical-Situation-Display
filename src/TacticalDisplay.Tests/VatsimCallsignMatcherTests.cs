@@ -438,32 +438,6 @@ public sealed class VatsimCallsignMatcherTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void InspectCurrentAssignment_ReportsStablePairAndLocalAmbiguityComponent()
-    {
-        var now = DateTimeOffset.UtcNow;
-        var contacts = new[]
-        {
-            new TrafficContactState("T1", null, 60.1, 24.1, 5000, 90, 250, now),
-            new TrafficContactState("T2", null, 60.5, 24.5, 5000, 90, 250, now),
-            new TrafficContactState("T3", null, 60.5, 24.5, 5000, 90, 250, now)
-        };
-        var pilots = new[]
-        {
-            new VatsimPilotCandidate("FIN123", 60.1001, 24.1001, 5000, 250, 90),
-            new VatsimPilotCandidate("RETRO61", 60.5, 24.5, 5000, 250, 90),
-            new VatsimPilotCandidate("RETRO62", 60.5, 24.5, 5000, 250, 90)
-        };
-
-        var diagnostics = VatsimCallsignMatcher.InspectCurrentAssignment(contacts, pilots);
-        Assert.True(diagnostics["T1"].StableAcrossPlausibleSolutions);
-        Assert.Equal("FIN123", diagnostics["T1"].Callsign);
-        Assert.False(diagnostics["T2"].StableAcrossPlausibleSolutions);
-        Assert.Equal(diagnostics["T2"].ComponentId, diagnostics["T3"].ComponentId);
-        Assert.Equal(2, diagnostics["T2"].ComponentContactCount);
-        Assert.True(diagnostics["T2"].UnmatchedAlternativeCost > 0);
-    }
-
-    [Fact]
     public void EnrichSnapshot_AmbiguousComponentDoesNotSuppressIndependentClearGroup()
     {
         var now = DateTimeOffset.UtcNow;

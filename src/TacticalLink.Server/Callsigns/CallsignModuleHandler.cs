@@ -18,7 +18,6 @@ public sealed class CallsignModuleHandler(TimeProvider? timeProvider = null) : I
 
     public string Module => "callsigns";
     public int ProtocolVersion => 1;
-    internal int MemberCount => _members.Count;
 
     public Task HandleAsync(ModuleCommandContext context, CancellationToken cancellationToken)
     {

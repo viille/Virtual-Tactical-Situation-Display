@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private bool _fuelWrite;
     private bool _hasFuelState;
     private string[] _writeMethods = [];
+    private const int ProtocolVersion = 2;
 
     public MainWindow()
     {
@@ -42,6 +43,8 @@ public partial class MainWindow : Window
             var hello = await SendAsync("HELLO");
             if (!string.Equals(hello.Status, "Success", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(hello.Error ?? "The bridge did not accept HELLO.");
+            if (hello.ProtocolVersion != ProtocolVersion)
+                throw new InvalidOperationException($"Bridge {hello.BridgeVersion ?? "unknown"} uses protocol {hello.ProtocolVersion}; this tester needs protocol {ProtocolVersion}.");
 
             var capabilities = await SendAsync("GET_CAPABILITIES");
             _fuelRead = capabilities.Capabilities.Contains("fuel.read", StringComparer.Ordinal);
@@ -61,7 +64,7 @@ public partial class MainWindow : Window
             StatusText.Text = $"Bridge {capabilities.BridgeVersion ?? "unknown"} · read={_fuelRead} · write={_fuelWrite}\n" +
                 $"Current {state.FuelState?.CurrentFuelKg:0.00} kg / {state.FuelState?.CapacityKg:0.00} kg · tanks={state.FuelState?.Tanks.Length ?? 0}";
             Append($"Connected: bridge={capabilities.BridgeVersion ?? "unknown"}, fuel.read={_fuelRead}, fuel.write={_fuelWrite}");
-            Append($"Fuel write method(s): {(_writeMethods.Length == 0 ? "auto" : string.Join(", ", _writeMethods))}");
+            Append($"Fuel write method(s): {(_writeMethods.Length == 0 ? "none" : string.Join(", ", _writeMethods))}");
             Append(capabilities.Diagnostics?.FuelReadOnlyReason is { Length: > 0 } reason ? $"Probe: {reason}" : "Write probe: capability advertised by bridge.");
             UpdateButtons();
         }
@@ -135,25 +138,23 @@ public partial class MainWindow : Window
                 var stepKg = Math.Min(requestedChunkKg, remainingKg);
                 // Once a write is sent, wait for its read-back before honoring STOP so we never
                 // lose track of a fuel mutation that the simulator may already have applied.
-                var response = await ApplyAndVerifyFuelDeltaAsync(sign * stepKg);
-                var appliedKg = response.AppliedKg ?? 0;
+                var step = await ApplyAndVerifyFuelDeltaAsync(sign * stepKg);
+                var appliedKg = step.AppliedKg;
                 appliedTotalKg += appliedKg;
                 TransferProgress.Value = 100.0 * Math.Abs(appliedTotalKg) / amount;
-                Append($"Step {index + 1}/{chunkCount}: requested {sign * stepKg:+0.##;-0.##;0} kg, applied {appliedKg:+0.##;-0.##;0} kg, status={response.Status ?? "unknown"}");
-                if (response.FuelState is not null) ShowFuelState(response, logTanks: false);
+                Append($"Step {index + 1}/{chunkCount}: requested {sign * stepKg:+0.##;-0.##;0} kg, applied {appliedKg:+0.##;-0.##;0} kg, status={(step.Error is null ? "Success" : "Stopped")}");
+                if (step.State is not null) ShowFuelState(step.State, logTanks: false);
                 StatusText.Text = $"{(sign > 0 ? "Adding" : "Removing")} fuel · step {index + 1}/{chunkCount}\n" +
                     $"Applied {appliedTotalKg:+0.##;-0.##;0} kg of {requestedKg:+0.##;-0.##;0} kg";
 
-                var complete = string.Equals(response.Status, "Success", StringComparison.OrdinalIgnoreCase) &&
-                    Math.Abs(appliedKg - sign * stepKg) <= 0.05;
-                if (!complete)
+                if (step.Error is not null)
                 {
-                    if (response.FuelState is null)
+                    if (step.State is null)
                     {
                         try { await RefreshFuelStateAsync(); }
                         catch (Exception refreshError) { Append($"Could not recheck fuel after stopped step: {refreshError.Message}"); }
                     }
-                    Append($"Transfer stopped after step {index + 1}: {response.Error ?? "bridge did not verify the full step"}");
+                    Append($"Transfer stopped after step {index + 1}: {step.Error}");
                     break;
                 }
                 transferCts.Token.ThrowIfCancellationRequested();
@@ -187,80 +188,40 @@ public partial class MainWindow : Window
         ShowFuelState(response);
     }
 
-    private async Task<AarBridgeResponse> ApplyAndVerifyFuelDeltaAsync(double deltaKg)
+    /// <summary>Runs one fuel operation of the bridge and measures afterwards what the aircraft kept. Without an error the step is complete.</summary>
+    private async Task<(double AppliedKg, AarBridgeResponse? State, string? Error)> ApplyAndVerifyFuelDeltaAsync(double deltaKg)
     {
-        var baselineResponse = await SendAsync("GET_FUEL_STATE");
-        var baseline = baselineResponse.FuelState ?? throw new InvalidDataException("The bridge returned no pre-transfer fuel state.");
-        var method = _writeMethods.FirstOrDefault() ?? "auto";
+        var baseline = (await SendAsync("GET_FUEL_STATE")).FuelState ?? throw new InvalidDataException("The bridge returned no pre-transfer fuel state.");
+        var method = _writeMethods[0];
+        var operationId = Guid.NewGuid().ToString("N");
         Append($"Applying {deltaKg:+0.##;-0.##;0} kg with {method}.");
-        var apply = await SendAsync("APPLY_FUEL_DELTA", deltaKg, allowFailedResponse: true, writeMethod: method);
-        if (string.Equals(apply.Status, "Failed", StringComparison.OrdinalIgnoreCase)) return apply;
-
-        var native = string.Equals(method, "a32nx-native", StringComparison.Ordinal);
-        AarBridgeFuelState? previous = null;
-        AarBridgeFuelState? verified = null;
-        var latest = apply.FuelState;
-        try
+        var response = await SendAsync("APPLY_FUEL_DELTA", deltaKg, allowFailedResponse: true, writeMethod: method, operationId: operationId);
+        if (string.Equals(response.Status, "Failed", StringComparison.OrdinalIgnoreCase)) return (0, null, response.Error ?? "The bridge rejected the request.");
+        while (response.Operation?.State == "Running")
         {
-            // Headwind/FBW owns its tank state. Keep its refuel controller active until
-            // simulator read-back proves the change settled, rather than trusting a transient write.
-            for (var sample = 0; sample < (native ? 30 : 6); sample++)
-            {
-                await Task.Delay(native ? 500 : sample == 0 ? 450 : 650);
-                var stateResponse = await SendAsync("GET_FUEL_STATE");
-                if (stateResponse.FuelState is not { } current) continue;
-                latest = current;
-                var appliedKg = current.CurrentFuelKg - baseline.CurrentFuelKg;
-                var directionMatches = Math.Abs(appliedKg) >= 1 && Math.Sign(appliedKg) == Math.Sign(deltaKg);
-                var withinRequest = Math.Abs(appliedKg) <= Math.Abs(deltaKg) + 5;
-                var stable = previous is not null && Math.Abs(current.CurrentFuelKg - previous.CurrentFuelKg) <= 3;
-                Append($"Read-back {sample + 1}: {current.CurrentFuelKg:0.00} kg; applied {appliedKg:+0.##;-0.##;0} kg; stable={stable}.");
-                previous = current;
-                if (directionMatches && withinRequest && stable)
-                {
-                    verified = current;
-                    break;
-                }
-            }
+            await Task.Delay(250);
+            response = await SendAsync("GET_OPERATION", operationId: operationId);
         }
-        finally
-        {
-            if (native)
-            {
-                try { await SendAsync("FINISH_FUEL_OPERATION", allowFailedResponse: true); }
-                catch (Exception ex) { Append($"Could not finish aircraft refuel controller cleanly: {ex.Message}"); }
-            }
-        }
+        Append($"Operation {response.Operation?.State ?? "unknown"}: written {response.Operation?.WrittenKg:+0.##;-0.##;0} kg. {response.Operation?.Reason}");
 
-        if (verified is null)
-        {
-            var actual = latest is null ? 0 : latest.CurrentFuelKg - baseline.CurrentFuelKg;
-            var status = Math.Abs(actual) >= 1 && Math.Sign(actual) == Math.Sign(deltaKg) ? "Partial" : "Failed";
-            return apply with
-            {
-                Status = status,
-                Error = "The simulator did not retain a stable fuel change; no more transfer was attempted.",
-                AppliedKg = status == "Partial" ? actual : 0,
-                FuelState = latest
-            };
-        }
-
-        var stableDelta = verified.CurrentFuelKg - baseline.CurrentFuelKg;
-        return apply with
-        {
-            Status = Math.Abs(stableDelta - deltaKg) <= 5 ? "Success" : "Partial",
-            Error = Math.Abs(stableDelta - deltaKg) <= 5 ? null : "The simulator retained a stable partial fuel change.",
-            AppliedKg = stableDelta,
-            FuelState = verified
-        };
+        // The aircraft may put its own value back shortly after a write, so only a value that stays counts.
+        await Task.Delay(1000);
+        var state = await SendAsync("GET_FUEL_STATE");
+        if (state.FuelState is not { } current) return (0, null, "The bridge returned no fuel state after the operation.");
+        var appliedKg = current.CurrentFuelKg - baseline.CurrentFuelKg;
+        // The engines keep burning fuel during the step.
+        return Math.Abs(appliedKg - deltaKg) <= 5
+            ? (appliedKg, state, null)
+            : (appliedKg, state, response.Operation?.Reason ?? "The aircraft did not keep the full amount.");
     }
 
     private async Task<AarBridgeResponse> SendAsync(string action, double? deltaKg = null,
-        CancellationToken cancellationToken = default, bool allowFailedResponse = false, string? writeMethod = null)
+        bool allowFailedResponse = false, string? writeMethod = null, string? operationId = null)
     {
         if (_client is null) throw new InvalidOperationException("Connect to MSFS first.");
-        var request = new AarBridgeRequest(Guid.NewGuid().ToString("N"), action, 1, "local-aar-fuel-tester", deltaKg, writeMethod);
-        var response = await _client.SendAsync(request, cancellationToken);
+        var request = new AarBridgeRequest(Guid.NewGuid().ToString("N"), action, ProtocolVersion, deltaKg, writeMethod, operationId,
+            deltaKg is null ? null : 1000, deltaKg is null ? null : DateTimeOffset.UtcNow.AddSeconds(35).ToUnixTimeMilliseconds());
+        var response = await _client.SendAsync(request, CancellationToken.None);
         if (!string.Equals(response.RequestId, request.RequestId, StringComparison.Ordinal) ||
             !string.Equals(response.Action, action, StringComparison.Ordinal))
             throw new InvalidDataException("The AAR bridge response did not match the request.");
@@ -278,7 +239,7 @@ public partial class MainWindow : Window
             $"Tanks: {fuel.Tanks.Length} · all tank quantities are returned as verified simulator read-back.";
         if (logTanks)
             foreach (var tank in fuel.Tanks)
-                Append($"{tank.TankId}: {tank.CurrentKg:0.00} / {tank.CapacityKg:0.00} kg · writable={tank.Writable}");
+                Append($"{tank.TankId}: {tank.CurrentKg:0.00} / {tank.CapacityKg:0.00} kg");
         UpdateButtons();
     }
 

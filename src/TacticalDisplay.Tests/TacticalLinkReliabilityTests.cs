@@ -12,9 +12,9 @@ using TacticalDisplay.App.TacticalLink;
 using TacticalDisplay.Core.Models;
 using TacticalDisplay.Core.Services;
 using TacticalLink.Server;
-using TacticalLink.Server.Aar;
 using TacticalLink.Server.Callsigns;
 using TacticalLink.Server.Modules;
+using TacticalLink.Server.PushNumbers;
 using Xunit;
 
 namespace TacticalDisplay.Tests;
@@ -46,6 +46,37 @@ public sealed class TacticalLinkReliabilityTests
 
         stop.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => loop);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ListedStationsGetPushNumbersWhenTheServerSupportsIt(bool supported)
+    {
+        var hub = CreateHub(moduleRouter: new ModuleRouter(supported ? [new PushNumberModuleHandler()] : []));
+        await using var server = await Server.StartAsync(hub);
+        await using var client = server.CreateClient("first");
+        using var numbers = new PushNumberClient(client, CancellationToken.None);
+        var errors = 0;
+        client.ModuleEventReceived += (_, message) => { if (message.Kind == "MODULE_ERROR") Interlocked.Increment(ref errors); };
+        await client.ConnectAsync(CancellationToken.None);
+        await WaitUntilAsync(() => client.LocalParticipantId is not null);
+        AtcListGroup[] list = [new("EFHK 4 NM", [new("EFHK_ATIS", "135.080"), new("EFHK_TWR", "118.600"), new("EFHK_GND", "121.800")])];
+        await client.PublishTelemetryAsync(Ownship(60.0), CancellationToken.None);
+        await Task.Delay(300);
+        numbers.Ask(list);
+
+        if (supported)
+        {
+            await WaitUntilAsync(() => numbers.HasNumbers);
+            Assert.Equal(new int?[] { null, 1, 2 }, numbers.AddNumbers(list)[0].Positions.Select(position => position.PushNumber));
+        }
+        else
+        {
+            await WaitUntilAsync(() => Volatile.Read(ref errors) == 1);
+            Assert.Null(numbers.AddNumbers(list)[0].Positions[1].PushNumber);
+            Assert.Equal(TacticalLinkConnectionState.Connected, client.ConnectionState);
+        }
     }
 
     [Theory]
@@ -244,6 +275,30 @@ public sealed class TacticalLinkReliabilityTests
         await Task.Delay(1500);
         Assert.InRange(recorder.Count("GET_STATE"), 1, 3);
         Assert.Equal(1, server.Connections);
+    }
+
+    [Fact]
+    public async Task OnlyUnansweredCommandsAreRepeatedAfterAReconnectAndNotAllAtOnce()
+    {
+        var recorder = new RecordingModule();
+        await using var server = await Server.StartAsync(CreateHub(moduleRouter: new ModuleRouter([recorder])));
+        await using var client = server.CreateClient("user");
+        await client.ConnectAsync(CancellationToken.None);
+        await WaitUntilAsync(() => client.LocalParticipantId is not null);
+        // The server refuses more than 20 at once.
+        for (var batch = 0; batch < 2; batch++)
+        {
+            for (var index = 0; index < 12; index++) await client.SendModuleMessageAsync("aar", 1, "HOLD", null, new { index }, CancellationToken.None);
+            await client.SendModuleMessageAsync("aar", 1, "FUEL_STATUS", null, new { }, CancellationToken.None);
+            await Task.Delay(1000);
+        }
+        Assert.Equal(24, recorder.Count("HOLD"));
+
+        server.AbortAll();
+        await WaitUntilAsync(() => recorder.Count("HOLD") == 48);
+
+        Assert.Equal(2, recorder.Count("FUEL_STATUS"));
+        Assert.Equal(2, server.Connections);
     }
 
     /// <summary>Answers only questions about the state.</summary>

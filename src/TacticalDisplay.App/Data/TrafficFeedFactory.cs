@@ -17,7 +17,9 @@ public static class TrafficFeedFactory
         if (DataSourceModes.IsMsfs(settings.DataSourceMode))
         {
             var simConnectFeed = new SimConnectTrafficFeed(settings);
-            feed = new AarFuelAdapterFeed(simConnectFeed, new MsfsAarFuelAdapter(simConnectFeed));
+            var packages = new Msfs2024PackagePathResolver();
+            var tankOrder = new MsfsTankPriorityReader(() => simConnectFeed.AircraftFile, () => packages.ResolveCommunity2024(settings.Msfs2024CommunityFolder));
+            feed = new AarFuelAdapterFeed(simConnectFeed, new MsfsAarFuelAdapter(simConnectFeed, tankPriorities: tankOrder.Read));
         }
         else if (DataSourceModes.IsXPlane12(settings.DataSourceMode))
         {

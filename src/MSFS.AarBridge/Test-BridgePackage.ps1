@@ -27,6 +27,9 @@ Test-Version 'The built package' (Get-Content -LiteralPath (Join-Path $package '
 $wasmText = [System.Text.Encoding]::GetEncoding('ISO-8859-1').GetString([System.IO.File]::ReadAllBytes((Join-Path $package $wasmPath)))
 if ($wasmText -cnotmatch "(?<![0-9.])$([regex]::Escape($expected))(?![0-9.])") { $problems.Add("The built module does not contain version '$expected'.") }
 
+# Without this export MSFS never calls the module per frame, and a fuel operation would start but never flow.
+if ($wasmText -cnotmatch 'module_post_sim_systems_update') { $problems.Add('The built module does not export module_post_sim_systems_update.') }
+
 # VTSD installs the bridge from the archive, so check that too. Only the module is compared byte for byte,
 # because Git changes the line endings of the JSON files in the folder.
 Add-Type -AssemblyName System.IO.Compression.FileSystem

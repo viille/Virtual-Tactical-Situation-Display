@@ -6,8 +6,6 @@ namespace TacticalDisplay.Core.Services;
 public sealed class TacticalComputationEngine
 {
     public ComputedTarget? Compute(
-        OwnshipState? previousOwnship,
-        OwnshipState ownship,
         TrafficRepository.TrackedContact tracked,
         TacticalDisplaySettings settings)
     {
@@ -42,7 +40,7 @@ public sealed class TacticalComputationEngine
             ? contact.FlightLabel ?? contact.Id
             : contact.Callsign.Trim().ToUpperInvariant();
         var history = settings.TrailsEnabled ? tracked.History : [];
-        var closureKt = tracked.EstimateClosureKt(previousOwnship, ownship, trueBearing);
+        var closureKt = tracked.EstimateClosureKt();
         return new ComputedTarget(
             contact.Id,
             label,

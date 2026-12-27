@@ -40,7 +40,9 @@ public sealed class TrafficFusion
         VelocityNorthMps: telemetry.VelocityNorthMps,
         VelocityEastMps: telemetry.VelocityEastMps,
         VelocityDownMps: telemetry.VelocityDownMps,
-        AircraftType: peer.AircraftType);
+        AircraftType: peer.AircraftType,
+        PitchDeg: telemetry.PitchDeg,
+        BankDeg: telemetry.BankDeg);
 }
 
 public sealed record TrafficFusionResult(
