@@ -65,22 +65,6 @@ public sealed partial class AarModuleHandler
         return Result("BREAKAWAY", null, null, new { operations = behind.Select(OperationView).ToArray() });
     }
 
-    /// <summary>The contact area of each place. They do not overlap, so a receiver behind the wrong hose gets no contact.</summary>
-    private AarContactConfiguration GetStationArea(string station, AarAircraftProfile tanker) => station switch
-    {
-        AarStations.Left or AarStations.Right => _contactConfiguration with
-        {
-            LateralSide = station == AarStations.Left ? -1 : 1,
-            MinimumCaptureLateralMeters = 10,
-            MaximumCaptureLateralMeters = 28,
-            ReleaseMinimumLateralMeters = 4,
-            ReleaseMaximumLateralMeters = 36
-        },
-        _ when tanker.TankerSystems.Any(system => system.Method == "WingDrogue") =>
-            _contactConfiguration with { MaximumCaptureLateralMeters = 9, ReleaseMaximumLateralMeters = 14 },
-        _ => _contactConfiguration
-    };
-
     /// <summary>
     /// The tanker's fuel above its reserve that is not promised to anyone yet. Portions that are given but not in the
     /// last fuel report count, also those of a refueling that has just ended.

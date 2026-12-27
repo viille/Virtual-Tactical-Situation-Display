@@ -1706,16 +1706,14 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
 
     private static bool IsSameMethod(string tankerMethod, string receiverMethod) => (tankerMethod == "Boom") == (receiverMethod == "BoomReceptacle");
 
-    /// <summary>The hoses under the wings are far from the middle of the tanker, so a probe receiver there needs a wider area.</summary>
-    private AarContactConfiguration GetContactArea(AarOperation operation) => operation.Station is { } station ? GetStationArea(station, operation.TankerProfile) :
-        operation.TankerProfile.TankerSystems.Any(system => system.Method == "WingDrogue") &&
-        operation.ReceiverProfile.ReceiverSystems.Any(system => system.Method == "Probe")
-            ? _contactConfiguration with
-            {
-                MaximumCaptureLateralMeters = Math.Max(_contactConfiguration.MaximumCaptureLateralMeters, 28),
-                ReleaseMaximumLateralMeters = Math.Max(_contactConfiguration.ReleaseMaximumLateralMeters, 36)
-            }
+    private AarContactConfiguration GetContactArea(AarOperation operation)
+    {
+        var hasWingHoses = operation.TankerProfile.TankerSystems.Any(system => system.Method == "WingDrogue");
+        if (operation.Station is { } station) return AarContactAreas.ForStation(_contactConfiguration, station, hasWingHoses);
+        return hasWingHoses && operation.ReceiverProfile.ReceiverSystems.Any(system => system.Method == "Probe")
+            ? AarContactAreas.ForWingHose(_contactConfiguration)
             : _contactConfiguration;
+    }
 
     private static bool IsConfirmedPositiveLimit(double? value) => value is > 0 && double.IsFinite(value.Value);
 

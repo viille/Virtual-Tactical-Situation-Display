@@ -67,6 +67,7 @@
 - TacticalLink server: a refueling that was already suspended ends when a crew leaves (`LimitSuspension`), a restarted program cancels its requests for the other crew too, and the oldest command results are forgotten instead of refusing new commands.
 - Tablet: accept the pairing code only on the page, where a wrong one costs a second.
 - Write warnings and errors to the log also while debug logging is off. A repeated one is written every ten minutes, and each source at most ten times a minute (`WarningLimiter`).
+- TacticalLink server: the contact areas match the hoses and the boom in the A330 MRTT add-on, and a receiver behind a wing hose may be level with the tanker (`AarContactAreas`).
 
 ## 0.16.4 - 2026-12-25
 All changes since 0.16.2, the previous final version. The release candidate sections below have the details.

@@ -241,7 +241,7 @@ In planned order:
 - [x] tanker track on the map, shared with the receivers, with altitude, speed, and time to the next turn
 - [x] sounds for a new request, contact, fuel flow, disconnect, breakaway, completed transfer, and when a refueling stops or continues
 - [ ] several receivers at the same time, two on the hoses or one on the boom: built, and off at first until it has been flown with three aircraft
-- [ ] separate contact areas for boom and drogue refueling, by aircraft type
+- [x] separate contact areas for boom and drogue refueling, from the measurements of the A330 MRTT and KC-135R add-ons
 - [x] bingo fuel: when to leave for the selected airport or tanker
 - [x] settings in their own window, so that the scope keeps its size
 - [x] your own colors for active reservations, upcoming reservations, and open ATC, with a button that brings the defaults back; red stays the same for everyone

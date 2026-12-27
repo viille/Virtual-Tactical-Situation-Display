@@ -27,7 +27,8 @@ public sealed record AarContactConfiguration(
     TimeSpan? MaximumAlignmentGap = null,
     double MinimumCaptureLateralMeters = 0,
     double ReleaseMinimumLateralMeters = 0,
-    int LateralSide = 0)
+    int LateralSide = 0,
+    double ReleaseMinimumBelowMeters = 0)
 {
     /// <summary>The distance to the side: to the left (-1) or to the right (1) of the tanker, or to either side (0).</summary>
     public double ToSide(double lateralMeters) => LateralSide == 0 ? Math.Abs(lateralMeters) : LateralSide * lateralMeters;
@@ -35,6 +36,42 @@ public sealed record AarContactConfiguration(
     public TimeSpan EffectiveReleaseDebounce => ReleaseDebounce ?? TimeSpan.FromMilliseconds(250);
     public TimeSpan EffectiveMaximumPoseAge => MaximumPoseAge ?? TimeSpan.FromMilliseconds(750);
     public TimeSpan EffectiveMaximumAlignmentGap => MaximumAlignmentGap ?? TimeSpan.FromMilliseconds(200);
+}
+
+/// <summary>
+/// The contact area of each place behind the tanker. The areas are around the hoses and the boom of the A330 MRTT and KC-135R add-ons
+/// for MSFS. In the A330 model, a wing drogue is 35 m behind, 19.7 m to the side, and 4 m below the reference point, and the tip of the
+/// boom is 38 m behind and 9 m below. The length stays generous, because a receiver flies by the picture of the tanker in its own
+/// simulator, and that picture can be late.
+/// </summary>
+internal static class AarContactAreas
+{
+    /// <summary>They do not overlap, so a receiver behind the wrong hose gets no contact.</summary>
+    public static AarContactConfiguration ForStation(AarContactConfiguration general, string station, bool tankerHasWingHoses) => station switch
+    {
+        AarStations.Left or AarStations.Right => ForWingHose(general) with
+        {
+            LateralSide = station == AarStations.Left ? -1 : 1,
+            MinimumCaptureLateralMeters = 10,
+            MaximumCaptureLateralMeters = 28,
+            ReleaseMinimumLateralMeters = 4,
+            ReleaseMaximumLateralMeters = 36
+        },
+        _ when tankerHasWingHoses => general with { MaximumCaptureLateralMeters = 9, ReleaseMaximumLateralMeters = 14 },
+        _ => general
+    };
+
+    /// <summary>
+    /// For a tanker app that does not tell which hose is in use. A wing hose is far from the middle of the tanker and hangs only a
+    /// little below it, so its receiver can be almost level with the tanker.
+    /// </summary>
+    public static AarContactConfiguration ForWingHose(AarContactConfiguration general) => general with
+    {
+        MinimumBelowMeters = Math.Min(general.MinimumBelowMeters, -2),
+        ReleaseMinimumBelowMeters = Math.Min(general.ReleaseMinimumBelowMeters, -6),
+        MaximumCaptureLateralMeters = Math.Max(general.MaximumCaptureLateralMeters, 28),
+        ReleaseMaximumLateralMeters = Math.Max(general.ReleaseMaximumLateralMeters, 36)
+    };
 }
 
 public readonly record struct AarRelativePosition(double BehindMeters, double LateralMeters, double BelowMeters, double RelativeSpeedMps);
@@ -83,7 +120,7 @@ public static class AarContactGeometry
     public static bool IsInsideRelease(AarRelativePosition relative, AarContactConfiguration configuration) =>
         relative.BehindMeters >= configuration.MinimumBehindMeters * 0.5 && relative.BehindMeters <= configuration.ReleaseMaximumBehindMeters &&
         configuration.ToSide(relative.LateralMeters) >= configuration.ReleaseMinimumLateralMeters && configuration.ToSide(relative.LateralMeters) <= configuration.ReleaseMaximumLateralMeters &&
-        relative.BelowMeters >= 0 && relative.BelowMeters <= configuration.ReleaseMaximumBelowMeters &&
+        relative.BelowMeters >= configuration.ReleaseMinimumBelowMeters && relative.BelowMeters <= configuration.ReleaseMaximumBelowMeters &&
         relative.RelativeSpeedMps <= configuration.ReleaseMaximumRelativeSpeedMps;
 
     public static AarPose InterpolatePose(AarPose first, AarPose second, DateTimeOffset timestamp)
