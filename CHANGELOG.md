@@ -239,7 +239,7 @@ Cloud only. The display, traffic, and refueling are the same as in 0.16.4-rc.5.
 
 - Fix duplicate ownship targets in MSFS by filtering traffic mirrors using horizontal distance.
 
-## 0.17.0-rc.2 - 2026-12-27 (v0.16.0 draft)
+## Unreleased (v0.16.0 draft)
 
 ## 0.16.0-alpha.4 - 2026-10-10
 
