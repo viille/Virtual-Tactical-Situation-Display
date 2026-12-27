@@ -185,6 +185,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             "INT" => InterceptModeActive,
             "KNEE" => ShowKneepad,
             "TAC" => ShowTacticalLinkMenu,
+            "QRA" => Qra is { IsOn: true },
             _ => false
         }, SaveSettings);
         PropertyChanged += (_, e) =>
@@ -193,6 +194,11 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         };
         Bingo = new BingoViewModel(Settings, () => LiveOwnship, () => (_feed as IOwnFuelSource)?.ReadOwnFuel(), _aarViewModel,
             _atcService.GetCatalogAsync, SaveSettings, _runCts.Token);
+        Qra = CreateQra();
+        Qra.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(QraViewModel.IsOn)) Buttons.Refresh();
+        };
         Flights = CreateFlightLog();
         Replay = CreateReplay();
         _aarClient.EventReceived += OnAarEventReceived;
@@ -1422,6 +1428,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             _alertSoundPlayer.Dispose();
             Flights.Close();
             _flightPlans.Dispose();
+            _qraService.Dispose();
             Aar.Dispose();
             _aarFuelTransferCoordinator.Dispose();
             _aarClient.Dispose();
@@ -1676,6 +1683,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (now - _lastUpkeepAt < TimeSpan.FromSeconds(1)) return;
         _lastUpkeepAt = now;
         UpdateAirspaceText();
+        Qra.Update(isLive: !IsReplay, now);
         RetryFailedSaves();
     }
 

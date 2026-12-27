@@ -608,6 +608,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
             NeedsAck = _viewModel.NeedsAck,
             IsAlertUrgent = _viewModel.IsAlertUrgent,
             BingoText = _viewModel.Bingo.Readout,
+            QraText = _viewModel.Qra.Text,
+            IsQraCaution = _viewModel.Qra.IsCaution,
             HiddenButtons = _viewModel.Buttons.Hidden,
             BingoLevel = _viewModel.Bingo.IsWarning ? "warning" : _viewModel.Bingo.IsCaution ? "caution" : "",
             ShowAtcSectors = settings.ShowAtcSectors,
@@ -973,6 +975,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
         public bool ShowsAck { get; init; }
         public bool NeedsAck { get; init; }
         public bool IsAlertUrgent { get; init; }
+        public string QraText { get; init; } = "";
+        public bool IsQraCaution { get; init; }
         public string BingoText { get; init; } = "";
         public IReadOnlyList<string> HiddenButtons { get; init; } = [];
         public string BingoLevel { get; init; } = "";
@@ -1338,7 +1342,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
     .atc-row span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .atc-row span:nth-child(2) { min-width: 20px; margin-right: 2px; text-align: right; color: var(--atc, #78beff); font-weight: 700; }
     .atc-row.plain span:nth-child(2) { display: none; }
-    .bingo { position: absolute; top: 34px; left: 8px; z-index: 5; padding: 3px 8px; border: 1px solid #355a56; background: rgba(7,16,21,0.7); color: #9afad7; font: 600 13px Consolas, monospace; white-space: pre-wrap; max-width: calc(100% - 16px); box-sizing: border-box; pointer-events: none; }
+    .readouts { position: absolute; top: 34px; left: 8px; right: 8px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none; }
+    .bingo { padding: 3px 8px; border: 1px solid #355a56; background: rgba(7,16,21,0.7); color: #9afad7; font: 600 13px Consolas, monospace; white-space: pre-wrap; max-width: 100%; box-sizing: border-box; }
     .bingo[hidden] { display: none; }
     .bingo.caution { border-color: #f0c060; color: #f0c060; }
     .bingo.warning { border-color: #ff5f5f; color: #ff8a8a; }
@@ -1746,7 +1751,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
     <div class="display-surface">
       <div id="map"></div>
       <canvas id="scope"></canvas>
-      <div id="bingo" class="bingo" hidden></div>
+      <div class="readouts">
+        <div id="bingo" class="bingo" hidden></div>
+        <div id="qra" class="bingo" hidden></div>
+      </div>
       <div class="adiz">
         <div id="adizWarning" class="adiz-warning" hidden>
           <button type="button" data-command="ack" class="adiz-text" title="Tap to acknowledge: the sound stops"><span id="adizText" role="alert"></span></button>
@@ -1961,6 +1969,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
       bingo.hidden = !snapshot.bingoText;
       bingo.textContent = snapshot.bingoText || '';
       bingo.className = `bingo ${snapshot.bingoLevel || ''}`;
+      const qra = document.getElementById('qra');
+      qra.hidden = !snapshot.qraText;
+      qra.textContent = snapshot.qraText || '';
+      qra.classList.toggle('caution', !!snapshot.isQraCaution);
       if (fields.adizText.textContent !== (snapshot.alertText || '')) fields.adizText.textContent = snapshot.alertText || '';
       fields.adizWarning.classList.toggle('urgent', !!snapshot.isAlertUrgent);
       setToggle(fields.atcBtn, snapshot.showAtcSectors, 'ATC');

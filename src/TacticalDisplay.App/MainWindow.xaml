@@ -480,6 +480,10 @@
                             </Popup>
                             <Border Style="{StaticResource MfdSideTickStyle}" />
                         </StackPanel>
+                        <StackPanel Visibility="{Binding Buttons[QRA], Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ToggleButton Content="QRA" ToolTip="vFiAF QRA: shows accepted scrambles, and whether the target is still online" Command="{Binding Qra.ToggleCommand}" IsChecked="{Binding Qra.IsOn, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                            <Border Style="{StaticResource MfdSideTickStyle}" />
+                        </StackPanel>
                         <StackPanel Visibility="{Binding CanShowAarPanel, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <ToggleButton Content="AAR" ToolTip="Air refueling panel" Command="{Binding ToggleAarPanelCommand}" IsChecked="{Binding ShowAarPanel, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
                             <Border Style="{StaticResource MfdSideTickStyle}" />
@@ -616,20 +620,35 @@
                                            FontWeight="SemiBold"
                                            Foreground="#9AFAD7" />
                             </Border>
-                            <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,38,0,0" Padding="8,3" Background="#B0071015" BorderThickness="1" IsHitTestVisible="False">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="BorderBrush" Value="#355A56" />
-                                        <Setter Property="TextElement.Foreground" Value="#9AFAD7" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Bingo.IsCaution}" Value="True"><Setter Property="BorderBrush" Value="#F0C060" /><Setter Property="TextElement.Foreground" Value="#F0C060" /></DataTrigger>
-                                            <DataTrigger Binding="{Binding Bingo.IsWarning}" Value="True"><Setter Property="BorderBrush" Value="#FF5F5F" /><Setter Property="TextElement.Foreground" Value="#FF8A8A" /></DataTrigger>
-                                            <DataTrigger Binding="{Binding Bingo.Readout}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                                <TextBlock Text="{Binding Bingo.Readout, Mode=OneWay}" FontFamily="Consolas" FontSize="13" FontWeight="SemiBold" />
-                            </Border>
+                            <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,38,8,0" IsHitTestVisible="False">
+                                <Border HorizontalAlignment="Left" Margin="0,0,0,4" Padding="8,3" Background="#B0071015" BorderThickness="1">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="BorderBrush" Value="#355A56" />
+                                            <Setter Property="TextElement.Foreground" Value="#9AFAD7" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Bingo.IsCaution}" Value="True"><Setter Property="BorderBrush" Value="#F0C060" /><Setter Property="TextElement.Foreground" Value="#F0C060" /></DataTrigger>
+                                                <DataTrigger Binding="{Binding Bingo.IsWarning}" Value="True"><Setter Property="BorderBrush" Value="#FF5F5F" /><Setter Property="TextElement.Foreground" Value="#FF8A8A" /></DataTrigger>
+                                                <DataTrigger Binding="{Binding Bingo.Readout}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="{Binding Bingo.Readout, Mode=OneWay}" FontFamily="Consolas" FontSize="13" FontWeight="SemiBold" />
+                                </Border>
+                                <Border HorizontalAlignment="Left" Padding="8,3" Background="#B0071015" BorderThickness="1">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="BorderBrush" Value="#355A56" />
+                                            <Setter Property="TextElement.Foreground" Value="#9AFAD7" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Qra.IsCaution}" Value="True"><Setter Property="BorderBrush" Value="#F0C060" /><Setter Property="TextElement.Foreground" Value="#F0C060" /></DataTrigger>
+                                                <DataTrigger Binding="{Binding Qra.Text}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="{Binding Qra.Text}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="13" FontWeight="SemiBold" />
+                                </Border>
+                            </StackPanel>
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,14">
                                 <!-- At the bottom, so that it never covers the heading. The margin leaves room for the intercept readout. -->
                                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AlertTemplate}" Focusable="False" Margin="0,0,0,18" />

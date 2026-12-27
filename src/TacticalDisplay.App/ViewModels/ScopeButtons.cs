@@ -45,6 +45,7 @@ public sealed class ScopeButtons : ViewModelBase
             Button("LARA", "LARA", "Reserved military airspace", true),
             Button("ATC", "ATC", "Open ATC and frequencies", true),
             Button("BE", "BE", "Bullseye"),
+            Button("QRA", "QRA", "Target of an accepted vFiAF scramble"),
             Button("MAPLIGHT", "MAP + −", "Brightness of the map"),
             Button("LBLLIGHT", "LBL + −", "Background of the labels"),
             Button("KNEE", "KNEE", "Kneepad", true),
