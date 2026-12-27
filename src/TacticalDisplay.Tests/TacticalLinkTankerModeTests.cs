@@ -77,6 +77,7 @@ public sealed class TacticalLinkTankerModeTests
 
         var again = server.Connect("t", "KC135", instance);
         await again.WaitFor(() => again.Link.LocalParticipantId is not null && again.Link.LocalOperationalStates.ContainsKey("tankerTrack") == isKept);
+        await again.WaitFor(() => again.Aar.IsTankerJoined == isKept);
         await receiver.WaitFor(() => receiver.Link.NearbyPeers.Count > 0 && (Seen() == Track) == isKept);
     }
 

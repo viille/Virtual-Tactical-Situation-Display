@@ -1153,6 +1153,55 @@ public sealed class AarModuleHandlerTests
         Assert.Equal("Failed", fixture.Rig.OperationState(fixture.OperationId));
     }
 
+    [Fact]
+    public async Task ReceiverThatGoesBackToTheQueueLosesItsOldInstruction()
+    {
+        var rig = new Rig();
+        await rig.PrepareTankerAndReceiver();
+        rig.AddReceiver("receiver-2");
+        await rig.Send("receiver-2", "FUEL_STATUS", new { currentFuelKg = 100, capacityKg = 500, adapterReady = true });
+        await rig.Send("tanker", "ACCEPT_REQUEST", new { requestId = rig.RequestIdFrom(await rig.Request("receiver", "tanker", 100)) });
+        var requestId = rig.RequestIdFrom(await rig.Request("receiver-2", "tanker", 100));
+        var next = await rig.Send("tanker", "ACCEPT_REQUEST", new { requestId });
+        var operationId = rig.OperationViewFrom(next).GetProperty("operationId").GetString()!;
+
+        var returned = await rig.Send("tanker", "RETURN_TO_PENDING", new { }, operationId: operationId);
+
+        var events = returned.Events.Where(item => item.Recipient == "receiver-2").ToArray();
+        Assert.Equal(["OPERATION_CANCELLED", "REQUEST_PENDING"], events.Select(item => item.Kind));
+        Assert.Equal(operationId, events[0].Payload.GetProperty("operationId").GetString());
+        Assert.Equal("Cancelled", events[0].Payload.GetProperty("state").GetString());
+        Assert.Equal(requestId, events[1].Payload.GetProperty("requestId").GetString());
+        Assert.Equal("receiver-2", events[1].Payload.GetProperty("receiverParticipantId").GetString());
+        Assert.Equal("tanker", events[1].Payload.GetProperty("tankerParticipantId").GetString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RestartedTankerProgramIsNotInTankerMode(bool wasJoined)
+    {
+        var rig = new Rig();
+        if (wasJoined) await rig.PrepareTankerAndReceiver();
+        else await rig.Send("tanker", "GET_STATE", new { });
+
+        Assert.Equal("Off", rig.Handler.OnParticipantConnected(rig.GetPeer("tanker") with { ClientInstanceId = "new-process-instance", ConnectionGeneration = 2 }));
+    }
+
+    [Fact]
+    public async Task ChangedCallsignEndsTankerModeAndRemovesTheTrack()
+    {
+        const string track = "60;25;90;50;10;L;22000;400";
+        var rig = new Rig();
+        await rig.PrepareTankerAndReceiver();
+        await rig.Send("tanker", "SET_TANKER_TRACK", new { track });
+        Assert.Equal("Available", rig.Handler.OnParticipantCapabilitiesChanged(rig.GetPeer("tanker")));
+        Assert.Equal(track, rig.Handler.GetTrack("tanker"));
+
+        Assert.Equal("Off", rig.Handler.OnParticipantCapabilitiesChanged(rig.GetPeer("tanker") with { Callsign = "TANKER2" }));
+        Assert.Null(rig.Handler.GetTrack("tanker"));
+    }
+
     [Theory]
     [InlineData("receiver", "tanker")]
     [InlineData("tanker", "receiver")]
@@ -1498,6 +1547,7 @@ public sealed class AarModuleHandlerTests
             _router = new ModuleRouter([_handler]);
         }
 
+        public AarPeerSnapshot GetPeer(string participantId) => _peers[participantId];
         public int RequestCount => _handler.RequestCountForTests;
         public AarModuleHandler Handler => _handler;
         public IReadOnlyList<AarServerEvent> HandlerEvents => _events;

@@ -2,6 +2,10 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## Unreleased
+- Server: report tanker mode as off after the app of a tanker restarts or its callsign or aircraft type changes. The app showed it as on while the server refused every tanker command. A changed callsign or type now also removes the shared track.
+- Server: tell a receiver at once that it is back in the queue. It saw the old instruction until the next refresh.
+
 ## 0.17.0-rc.1 - 2026-12-27
 - ADIZ warning on the scope and tablet (`AdizMonitor`): when the ground track reaches the ADIZ within two minutes, or closer than 5 NM and closing by at least 20 kt, and `ADIZ - TURN AWAY` inside it. There are no warnings below 40 kt, because some airfields are inside the ADIZ.
 - The warning has a `CLEARANCE` button on the scope and tablet. It silences the ADIZ but not the Russian border, and is not saved. An `ADIZ CLEARED` mark shows that it is on, and turns it off.
