@@ -10,11 +10,12 @@ namespace TacticalDisplay.App.ViewModels;
 public sealed class QraViewModel : ViewModelBase
 {
     private const int MaxShown = 3;
+    /// <summary>For the positions on VATSIM. The list of vFiAF is read only once.</summary>
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(15);
     /// <summary>A scramble can stay in the list as accepted until its debrief is written.</summary>
     private static readonly TimeSpan MaxAge = TimeSpan.FromHours(2);
-    /// <summary>How long the last answers count while the internet connection fails.</summary>
-    private static readonly TimeSpan DataMaxAge = TimeSpan.FromSeconds(60);
+    /// <summary>How long the last positions count while the internet connection fails.</summary>
+    private static readonly TimeSpan PositionMaxAge = TimeSpan.FromSeconds(60);
 
     private readonly TacticalDisplaySettings _settings;
     private readonly QraService _service;
@@ -26,16 +27,17 @@ public sealed class QraViewModel : ViewModelBase
     private readonly HashSet<long> _intercepted = [];
     private QraScramble? _interceptScramble;
     private string? _interceptId;
-    private Answer? _answer;
-    private DateTimeOffset _requestedAt;
-    private bool _isLoading;
+    private IReadOnlyList<QraScramble>? _scrambles;
+    private IReadOnlyList<QraTargetPosition>? _positions;
+    private DateTimeOffset _positionsAt;
+    private DateTimeOffset _positionsRequestedAt;
+    private bool _isLoadingScrambles;
+    private bool _isLoadingPositions;
     private bool _hasFailed;
+    private bool _hasPositionsFailed;
     private bool _isOn;
     private string _text = string.Empty;
     private bool _isCaution;
-
-    /// <param name="Positions">Null when VATSIM did not answer.</param>
-    private sealed record Answer(DateTimeOffset At, IReadOnlyList<QraScramble> Scrambles, IReadOnlyList<QraTargetPosition>? Positions);
 
     /// <param name="ownship">Null when there is no live position of the own aircraft.</param>
     /// <param name="findContact">Finds an aircraft in the traffic of the simulator by its callsign.</param>
@@ -48,15 +50,16 @@ public sealed class QraViewModel : ViewModelBase
 
     public RelayCommand ToggleCommand { get; }
 
-    /// <summary>Not saved: a pilot turns it on for a scramble. Nothing is downloaded while it is off.</summary>
+    /// <summary>Not saved: a pilot turns it on for a scramble. Turning it on reads the list again, and nothing is downloaded while it is off.</summary>
     public bool IsOn
     {
         get => _isOn;
         private set
         {
-            _answer = null;
-            _hasFailed = false;
-            _requestedAt = DateTimeOffset.MinValue;
+            _scrambles = null;
+            _positions = null;
+            _hasFailed = _hasPositionsFailed = false;
+            _positionsRequestedAt = DateTimeOffset.MinValue;
             _intercepted.Clear();
             (_interceptScramble, _interceptId) = (null, null);
             SetField(ref _isOn, value);
@@ -80,18 +83,19 @@ public sealed class QraViewModel : ViewModelBase
             return;
         }
 
-        if (!_isLoading && (now - _requestedAt).Duration() >= RefreshInterval) _ = LoadAsync(now);
-        if (_answer is not { } answer || now - answer.At > DataMaxAge)
+        if (_scrambles is not { } scrambles)
         {
+            if (!_hasFailed && !_isLoadingScrambles) _ = LoadScramblesAsync();
             IsCaution = _hasFailed;
-            Text = _hasFailed ? "QRA: LIST NOT AVAILABLE" : "QRA: LOADING";
+            Text = _hasFailed ? "QRA: LIST NOT AVAILABLE - TURN QRA OFF AND ON" : "QRA: LOADING";
             return;
         }
 
-        var scrambles = answer.Scrambles.Where(scramble => now - scramble.CreatedAt < MaxAge).ToArray();
+        if (scrambles.Count > 0 && !_isLoadingPositions && (now - _positionsRequestedAt).Duration() >= RefreshInterval) _ = LoadPositionsAsync(scrambles, now);
+        var positions = now - _positionsAt <= PositionMaxAge ? _positions : null;
         // With several, only the pilot knows which one is theirs.
         if (scrambles is [var only]) Intercept(only);
-        var lines = scrambles.Take(MaxShown).Select(scramble => Describe(scramble, answer.Positions)).ToArray();
+        var lines = scrambles.Take(MaxShown).Select(scramble => Describe(scramble, positions)).ToArray();
         IsCaution = lines.Any(line => line.IsCaution);
         Text = lines.Length == 0 ? "QRA: NO ACCEPTED SCRAMBLE" : string.Join("\n", lines.Select(line => line.Text));
     }
@@ -114,7 +118,9 @@ public sealed class QraViewModel : ViewModelBase
         var place = _findContact(scramble.Callsign) is { } contact
             ? new QraTargetPosition(scramble.Callsign, contact.LatitudeDeg, contact.LongitudeDeg, contact.AltitudeFt)
             : positions?.FirstOrDefault(position => position.Callsign == scramble.Callsign);
-        if (place is null) return positions is null ? ($"{name}  NO VATSIM DATA", true) : ($"{name}  OFFLINE", true);
+        if (place is null)
+            return positions is not null ? ($"{name}  OFFLINE", true) :
+                _hasPositionsFailed || _positions is not null ? ($"{name}  NO VATSIM DATA", true) : ($"{name}  LOADING", false);
 
         var altitude = string.Create(CultureInfo.InvariantCulture, $"{System.Math.Round(place.AltitudeFt / 100) * 100:0} FT");
         if (_ownship() is not { } own) return ($"{name}  ONLINE  {altitude}", false);
@@ -125,17 +131,15 @@ public sealed class QraViewModel : ViewModelBase
         return (string.Create(CultureInfo.InvariantCulture, $"{name}  ONLINE  {bearing:000}{(variation is null ? "T" : "M")}  {distance:0} NM  {altitude}"), false);
     }
 
-    private async Task LoadAsync(DateTimeOffset now)
+    /// <summary>One query to vFiAF each time the pilot turns it on.</summary>
+    private async Task LoadScramblesAsync()
     {
-        _isLoading = true;
-        _requestedAt = now;
+        _isLoadingScrambles = true;
         try
         {
-            var url = _settings.VatsimDataFeedUrl;
-            var answer = await Task.Run(() => FetchAsync(url, now), _token);
+            var scrambles = await Task.Run(() => _service.LoadAcceptedAsync(_token), _token);
             if (!IsOn) return;
-            _answer = answer;
-            _hasFailed = false;
+            _scrambles = scrambles.Where(scramble => DateTimeOffset.UtcNow - scramble.CreatedAt < MaxAge).ToArray();
         }
         catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
         catch (Exception ex)
@@ -145,22 +149,31 @@ public sealed class QraViewModel : ViewModelBase
         }
         finally
         {
-            _isLoading = false;
+            _isLoadingScrambles = false;
         }
     }
 
-    private async Task<Answer> FetchAsync(string url, DateTimeOffset now)
+    private async Task LoadPositionsAsync(IReadOnlyList<QraScramble> scrambles, DateTimeOffset now)
     {
-        var scrambles = await _service.LoadAcceptedAsync(_token).ConfigureAwait(false);
-        if (scrambles.Count == 0) return new Answer(now, scrambles, []);
+        _isLoadingPositions = true;
+        _positionsRequestedAt = now;
         try
         {
-            return new Answer(now, scrambles, await _service.LoadPositionsAsync(url, scrambles.Select(scramble => scramble.Callsign).ToArray(), _token).ConfigureAwait(false));
+            var url = _settings.VatsimDataFeedUrl;
+            var callsigns = scrambles.Select(scramble => scramble.Callsign).ToArray();
+            var positions = await Task.Run(() => _service.LoadPositionsAsync(url, callsigns, _token), _token);
+            // It may have been turned off and on again, with other targets.
+            if (ReferenceEquals(scrambles, _scrambles)) (_positions, _positionsAt) = (positions, now);
         }
-        catch (Exception ex) when (!_token.IsCancellationRequested)
+        catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
+        catch (Exception ex)
         {
+            _hasPositionsFailed = true;
             DataSourceDebugLog.Info("QRA", $"Target positions unavailable | {ex.Message}");
-            return new Answer(now, scrambles, null);
+        }
+        finally
+        {
+            _isLoadingPositions = false;
         }
     }
 }

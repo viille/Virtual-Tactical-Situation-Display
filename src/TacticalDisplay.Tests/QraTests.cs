@@ -29,7 +29,7 @@ public sealed class QraTests
     private static async Task<string> TurnOnAsync(QraViewModel qra)
     {
         qra.ToggleCommand.Execute(null);
-        for (var attempt = 0; attempt < 250 && qra.Text == "QRA: LOADING"; attempt++)
+        for (var attempt = 0; attempt < 250 && qra.Text.EndsWith("LOADING"); attempt++)
         {
             await Task.Delay(20);
             qra.Update(true, DateTimeOffset.UtcNow);
@@ -75,9 +75,41 @@ public sealed class QraTests
     }
 
     [Fact]
+    public async Task TheListIsReadOnceEachTimeItIsTurnedOn()
+    {
+        _server.List = $"[{Scramble(1, "Accepted", "FIN535")}]";
+        var qra = Create();
+        await TurnOnAsync(qra);
+        // The scramble stays, while the target leaves VATSIM.
+        _server.List = "[]";
+        _server.Pilots = "{\"pilots\":[]}";
+        for (var second = 1; second <= 120; second++)
+        {
+            qra.Update(true, DateTimeOffset.UtcNow.AddSeconds(second));
+            await Task.Delay(2);
+        }
+        Assert.Equal("QRA FIN535 A320  OFFLINE", qra.Text);
+        Assert.Equal(1, _server.ListReads);
+        Assert.InRange(_server.PilotReads, 5, 10);
+
+        qra.ToggleCommand.Execute(null);
+        Assert.Equal("QRA: NO ACCEPTED SCRAMBLE", await TurnOnAsync(qra));
+        Assert.Equal(2, _server.ListReads);
+    }
+
+    [Fact]
+    public async Task AFailedListIsNotReadAgainByItself()
+    {
+        var qra = Create();
+        await TurnOnAsync(qra);
+        for (var second = 1; second <= 60; second++) qra.Update(true, DateTimeOffset.UtcNow.AddSeconds(second));
+        Assert.Equal(1, _server.ListReads);
+    }
+
+    [Fact]
     public async Task ANetworkFailureIsNotShownAsOffline()
     {
-        Assert.Equal("QRA: LIST NOT AVAILABLE", await TurnOnAsync(Create()));
+        Assert.Equal("QRA: LIST NOT AVAILABLE - TURN QRA OFF AND ON", await TurnOnAsync(Create()));
         _server.List = $"[{Scramble(1, "Accepted", "FIN535")}]";
         _server.Pilots = null;
         Assert.Equal("QRA FIN535 A320  NO VATSIM DATA", await TurnOnAsync(Create()));
@@ -128,13 +160,15 @@ public sealed class QraTests
         public string? List { get; set; }
         public string? Pilots { get; set; }
         public int PilotReads { get; set; }
+        public int ListReads { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             // Reading must never start a scramble.
             Assert.Equal(HttpMethod.Get, request.Method);
             var isList = request.RequestUri!.AbsoluteUri == QraService.ListUrl;
-            if (!isList) PilotReads++;
+            if (isList) ListReads++;
+            else PilotReads++;
             return Task.FromResult((isList ? List : Pilots) is { } text
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(text) }
                 : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
