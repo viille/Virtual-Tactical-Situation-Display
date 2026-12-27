@@ -37,6 +37,22 @@ Replace the example hostname in the health URL if using a different one. The Tac
 
 To upgrade an existing installation, check out the intended revision and run the same Compose command. Rebuilding the service disconnects active clients and clears in-memory peer state.
 
+## Update with GitHub Actions
+
+The workflow `Update TacticalLink Server` installs a released version. It is started by hand, because the restart disconnects active clients.
+
+1. `ci-deploy.sh` on the server accepts only tags such as `v0.17.0` or `v0.17.0-rc.1` that are on `main`.
+2. It builds the new image while the old server still runs, and then restarts.
+3. If the build fails or the new server is not healthy within about a minute, it goes back to the previous version, and the workflow fails.
+
+Set it up once, as root on the server:
+
+```sh
+cd /opt/tacticallink/app && git fetch origin main && git show origin/main:deploy/tactical-link/ci-setup.sh | bash
+```
+
+It makes a new key that can run only `ci-deploy.sh`, and prints the two secrets for the GitHub environment `tacticallink-server`: `TACTICAL_LINK_DEPLOY_KEY` and `TACTICAL_LINK_KNOWN_HOSTS`. In the settings of that environment, allow only the branch `main`. Run the same command again to replace the key, or after a change to `ci-deploy.sh`. To stop the access, remove the line `vtsd-github-deploy` from `/root/.ssh/authorized_keys`.
+
 ## Temporary production relay test
 
 The relay test uses `/v1/test-relay` on a separate peer hub. It accepts only the
