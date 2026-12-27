@@ -76,7 +76,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
                 FailOperations(peer.ParticipantId, "PROCESS_RESTART");
                 state.TankerJoined = false;
                 state.Track = null;
-                state.Availability = peer.Capabilities.Contains("aar.tanker") ? "Unavailable" : "Off";
+                // The app takes every other value as joined.
+                state.Availability = "Off";
                 foreach (var request in _requests.Values.Where(item => item.Status == "Pending" && (item.TankerId == peer.ParticipantId || item.ReceiverId == peer.ParticipantId)).ToArray())
                 {
                     request.Status = "Cancelled";
@@ -1137,7 +1138,9 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         for (var index = 0; index < pending.Count; index++) pending[index].QueueOrder = index;
         _nextQueueOrder = Math.Max(_nextQueueOrder, pending.Count);
         Notify(context, operation.TankerId, "OPERATION_CANCELLED", operation.Id, operation.Revision, OperationView(operation));
-        Notify(context, operation.ReceiverId, "REQUEST_PENDING", operation.Id, operation.Revision, new { requestId = request.Id, status = "Pending" });
+        // The receiver must drop the old instruction and know that its request waits again.
+        Notify(context, operation.ReceiverId, "OPERATION_CANCELLED", operation.Id, operation.Revision, ReceiverOperationView(operation));
+        Notify(context, operation.ReceiverId, "REQUEST_PENDING", null, null, RequestView(request));
         if (wasActive) PromoteCommittedNext(context, operation.TankerId);
         else Notify(context, operation.TankerId, "QUEUE_UPDATED", null, null, QueueView(operation.TankerId));
         return Result("REQUEST_RETURNED_TO_PENDING", operation.Id, operation.Revision, OperationView(operation), operation.RequestId);
@@ -1405,8 +1408,9 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         if (state.LastIdentity is { } last && (last.UserId != peer.UserId || last.VatsimCid != peer.VatsimCid || last.Callsign != peer.Callsign || last.AircraftType != peer.AircraftType))
         {
             FailOperations(peer.ParticipantId, "IDENTITY_CHANGED");
-            state.Availability = "Unavailable";
+            state.Availability = "Off";
             state.TankerJoined = false;
+            state.Track = null;
         }
         state.LastIdentity = peer;
         if (!peer.Capabilities.Contains("aar.tanker") && state.Availability != "Off")
