@@ -520,7 +520,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             operation.Revision++;
             Publish(operation.TankerId, "TRANSFER_CONFIRMED", operation.Id, operation.Revision, OperationView(operation));
             Publish(operation.ReceiverId, "TRANSFER_CONFIRMED", operation.Id, operation.Revision, ReceiverOperationView(operation));
-            if (operation.TransferredKg >= operation.PlannedKg - 0.01)
+            if (operation.TransferredKg >= operation.PlannedKg - 0.01 && !operation.FillsToTheEnd)
             {
                 operation.FuelOnAuthorized = false;
                 operation.State = "Contact";
@@ -628,8 +628,19 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         }
         var tankerHeadroom = UncommittedFuelKg(operation.TankerId, operation);
         var receiverHeadroom = receiver.FuelCapacityKg.Value - receiver.CurrentFuelKg.Value - receiver.UnreportedKg;
+        if (operation.FillsToTheEnd)
+        {
+            // The receiver has used fuel since the tanker accepted, and uses more during the transfer.
+            operation.PlannedKg = Math.Max(operation.PlannedKg, operation.TransferredKg + Math.Min(receiverHeadroom, tankerHeadroom - FuelLimitMarginKg));
+            // The last kilograms are never reached, because the engines keep running.
+            if (receiverHeadroom <= FuelLimitMarginKg)
+            {
+                StopAtFuelLimit(operation, "RECEIVER_FULL");
+                return;
+            }
+        }
         var remaining = operation.PlannedKg - operation.TransferredKg;
-        if (remaining <= 0.01)
+        if (remaining <= 0.01 && !(operation.FillsToTheEnd && tankerHeadroom <= FuelLimitMarginKg + 0.01))
         {
             StopAtPlannedAmount(operation);
             return;
@@ -790,6 +801,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             peer.ClientInstanceId, receiver.ClientInstanceId, peer.ConnectionGeneration, receiver.ConnectionGeneration,
             slot, "Accepted", 1, request.RequestedKg, planned, 0, flow, registrySnapshot.Version, tankerProfile, receiverProfile, peer, receiver, _clock.GetUtcNow());
         operation.TransferMode = transferMode;
+        operation.FillsToTheEnd = request.RequestedKg is null && request.Source != "TankerAdded" && !TryNumber(context.Payload, "plannedKg", out _);
         operation.Station = station;
         _operations.Add(operation.Id, operation);
         request.Status = "Accepted";
@@ -909,6 +921,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         var maxAllowed = Math.Min(receiverMaximum, tankerMaximum);
         if (planned > maxAllowed + 0.01) throw new AarLimitExceededException(maxAllowed);
         operation.PlannedKg = planned;
+        operation.FillsToTheEnd = false;
         operation.Revision++;
         Notify(context, operation.TankerId, "PLANNED_ONLOAD_UPDATED", operation.Id, operation.Revision, OperationView(operation));
         Notify(context, operation.ReceiverId, "OPERATION_STATE", operation.Id, operation.Revision, ReceiverOperationView(operation));
@@ -2112,6 +2125,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         public long Revision { get; set; } = revision;
         public double? RequestedKg { get; } = requestedKg;
         public double PlannedKg { get; set; } = plannedKg;
+        /// <summary>The receiver asked for full tanks and the tanker did not choose an amount, so the plan follows the free space.</summary>
+        public bool FillsToTheEnd { get; set; }
         public double TransferredKg { get; set; } = transferredKg;
         public double EffectiveFlowKgPerSecond { get; set; } = effectiveFlowKgPerSecond;
         public int RegistryVersion { get; } = registryVersion;

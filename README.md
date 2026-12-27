@@ -232,7 +232,7 @@ In planned order:
 - [x] open a briefing PDF in the kneepad, on the desktop and the tablet
 - [x] smooth fuel flow in MSFS that continues by itself after a short interruption, for more aircraft, with MSFS AAR Bridge 1.2.0
 - [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway; until then it is marked as experimental
-- [ ] `FULL` fills the tanks to the end
+- [x] `FULL` fills the tanks to the end, also when the receiver has used fuel on the way to contact
 - [x] receivers can join the queue of a tanker that is already refueling
 - [x] refueling panel beside the radar for the tanker: the receiver's distance and closure rate, the queue, fuel left to give, and one large button for the next step, with `BREAK AWAY` always in the same place
 - [x] refueling panel for the receiver: signal lights, received fuel, rate, and space left, and a request form with fuel or dry-hookup; both panels show the radio call for each phase
