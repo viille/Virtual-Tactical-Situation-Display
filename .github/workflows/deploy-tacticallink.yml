@@ -1,0 +1,47 @@
+name: Update TacticalLink Server
+
+# Started by hand, because the restart disconnects everyone and ends a refueling in progress.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Released version to install, for example v0.17.0-rc.1
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: deploy-tacticallink
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: tacticallink-server
+      url: https://link.vtsd.app/healthz
+
+    steps:
+      - name: Install The Version
+        env:
+          VERSION: ${{ inputs.version }}
+          DEPLOY_KEY: ${{ secrets.TACTICAL_LINK_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.TACTICAL_LINK_KNOWN_HOSTS }}
+        run: |
+          if [[ -z $DEPLOY_KEY || -z $KNOWN_HOSTS ]]; then
+            echo "::error::The secrets are missing. See deploy/tactical-link/README.md."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" | tr -d '\r' > "$RUNNER_TEMP/key"
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > "$RUNNER_TEMP/known_hosts"
+          trap 'rm -f "$RUNNER_TEMP/key"' EXIT
+          # The server accepts only "deploy" and a released version.
+          ssh -i "$RUNNER_TEMP/key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ServerAliveInterval=15 \
+            root@link.vtsd.app "deploy $VERSION"
+
+      - name: Check The Public Address
+        run: curl --fail --show-error --silent --retry 5 --retry-delay 5 --retry-all-errors https://link.vtsd.app/healthz
