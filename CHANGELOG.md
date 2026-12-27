@@ -2,7 +2,7 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
-## Unreleased
+## 0.17.0-rc.2 - 2026-12-27
 - Server: report tanker mode as off after the app of a tanker restarts or its callsign or aircraft type changes. The app showed it as on while the server refused every tanker command. A changed callsign or type now also removes the shared track.
 - Server: tell a receiver at once that it is back in the queue. It saw the old instruction until the next refresh.
 
@@ -239,7 +239,7 @@ Cloud only. The display, traffic, and refueling are the same as in 0.16.4-rc.5.
 
 - Fix duplicate ownship targets in MSFS by filtering traffic mirrors using horizontal distance.
 
-## Unreleased (v0.16.0 draft)
+## 0.17.0-rc.2 - 2026-12-27 (v0.16.0 draft)
 
 ## 0.16.0-alpha.4 - 2026-10-10
 
