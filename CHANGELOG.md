@@ -69,6 +69,10 @@
 - Write warnings and errors to the log also while debug logging is off. A repeated one is written every ten minutes, and each source at most ten times a minute (`WarningLimiter`).
 - TacticalLink server: the contact areas match the hoses and the boom in the A330 MRTT add-on, and a receiver behind a wing hose may be level with the tanker (`AarContactAreas`).
 - TacticalLink server: a `FULL` request follows the free space of the receiver during the transfer (`FillsToTheEnd`). The amount was fixed when the tanker accepted, so the fuel used after that was missing at the end.
+- TacticalLink server: a receiver that never comes back after a lost connection no longer holds the next receiver or the returned tanker.
+- TacticalLink server: one member can add at most 256 stations to the push numbers.
+- Fuel amounts may be typed with a thousands separator, such as `1,500` (`FuelAmount`).
+- `FlightLogStore` does not write over saved flights that it could not read.
 
 ## 0.16.4 - 2026-12-25
 All changes since 0.16.2, the previous final version. The release candidate sections below have the details.

@@ -83,6 +83,30 @@ public sealed class PushNumberTests
     }
 
     [Fact]
+    public async Task OneMemberCannotUseUpTheNumbersOfEveryone()
+    {
+        var given = 0;
+        for (var round = 0; round < 120; round++)
+            given += (await Send("flood", 60, new { stations = Enumerable.Range(0, 64).Select(index => new { callsign = $"FAKE{round}_{index}", frequency = "118.600" }) }))!.Count;
+        Assert.Equal(256, given);
+        Assert.Single(await Ask("lead", 60, "EFHK_TWR"));
+        // The numbers that the member already has stay.
+        Assert.Single(await Ask("flood", 60, "FAKE0_0"));
+    }
+
+    [Fact]
+    public async Task StationCountsForTheMemberWhoStillUsesIt()
+    {
+        for (var round = 0; round < 4; round++) await Ask("first", 60, [.. Enumerable.Range(0, 64).Select(index => $"S{round}_{index}")]);
+        for (var minute = 0; minute < 16; minute++)
+        {
+            _clock.Now += TimeSpan.FromMinutes(1);
+            for (var round = 0; round < 4; round++) await Ask($"other{round}", 60, [.. Enumerable.Range(0, 64).Select(index => $"S{round}_{index}")]);
+        }
+        Assert.Single(await Ask("first", 60, "EFHK_TWR"));
+    }
+
+    [Fact]
     public void ReadsOnlyValidNumbers()
     {
         var payload = JsonSerializer.SerializeToElement(new { stations = new object[] { new { callsign = "A_TWR", frequency = "118.600", number = 3 }, new { callsign = "B_TWR", number = 4 }, 5 } });

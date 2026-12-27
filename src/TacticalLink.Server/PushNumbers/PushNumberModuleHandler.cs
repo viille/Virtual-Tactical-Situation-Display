@@ -13,6 +13,8 @@ public sealed class PushNumberModuleHandler(TimeProvider? timeProvider = null) :
 {
     private const int MaxRequestedStations = 64;
     private const int MaxStations = 5000;
+    /// <summary>Several full lists. It keeps one member from using up the numbers of everyone.</summary>
+    private const int MaxStationsOfMember = 256;
     /// <summary>Far more than two lists of 100 NM reach, so that the same number is not used twice in one area.</summary>
     private const double ReuseDistanceNm = 1000;
     private static readonly TimeSpan MinimumInterval = TimeSpan.FromSeconds(1);
@@ -35,7 +37,7 @@ public sealed class PushNumberModuleHandler(TimeProvider? timeProvider = null) :
             context.Reply("MODULE_ERROR", null, null, new { messageId = context.MessageId, code = "UNKNOWN_KIND", message = "Unknown push number message." });
             return Task.CompletedTask;
         }
-        if (context.CurrentPeer?.Telemetry is not { } own) return Task.CompletedTask;
+        if (context.CurrentPeer is not { Telemetry: { } own } peer) return Task.CompletedTask;
 
         var requested = ReadStations(context.Payload);
         object[] stations;
@@ -45,7 +47,7 @@ public sealed class PushNumberModuleHandler(TimeProvider? timeProvider = null) :
             if (_requests.TryGetValue(context.ParticipantId, out var previous) && now - previous < MinimumInterval) return Task.CompletedTask;
             Forget(now);
             _requests[context.ParticipantId] = now;
-            stations = Number(requested, own.LatitudeDeg, own.LongitudeDeg, now)
+            stations = Number(requested, peer.UserId, own.LatitudeDeg, own.LongitudeDeg, now)
                 .Select(object (item) => new { callsign = item.Key.Callsign, frequency = item.Key.Frequency, number = item.Number }).ToArray();
         }
         context.Reply("PUSH_NUMBERS", null, null, new { stations });
@@ -53,8 +55,9 @@ public sealed class PushNumberModuleHandler(TimeProvider? timeProvider = null) :
     }
 
     private List<((string Callsign, string Frequency) Key, int Number)> Number(
-        List<(string Callsign, string Frequency, int? Hint)> requested, double latitudeDeg, double longitudeDeg, DateTimeOffset now)
+        List<(string Callsign, string Frequency, int? Hint)> requested, string userId, double latitudeDeg, double longitudeDeg, DateTimeOffset now)
     {
+        var added = _stations.Values.Count(station => station.UserId == userId);
         var keys = requested.Select(item => (item.Callsign, item.Frequency)).ToHashSet();
         // The numbers of the other stations in the area. Those of the request are added one by one, oldest first,
         // so that of two with the same number the older one keeps it.
@@ -69,8 +72,9 @@ public sealed class PushNumberModuleHandler(TimeProvider? timeProvider = null) :
             var key = (callsign, frequency);
             if (!_stations.TryGetValue(key, out var station))
             {
-                if (_stations.Count >= MaxStations) continue;
-                station = new Station { Order = _order++, Number = hint is { } known ? known : FindFree(used) };
+                if (_stations.Count >= MaxStations || added >= MaxStationsOfMember) continue;
+                added++;
+                station = new Station { UserId = userId, UserSeenAt = now, Order = _order++, Number = hint is { } known ? known : FindFree(used) };
                 _stations[key] = station;
             }
             if (!used.Add(station.Number))
@@ -78,6 +82,8 @@ public sealed class PushNumberModuleHandler(TimeProvider? timeProvider = null) :
                 station.Number = FindFree(used);
                 used.Add(station.Number);
             }
+            // It counts for the member who added it, until that member has not asked for it for a while and another one does.
+            if (station.UserId == userId || now - station.UserSeenAt > StationRetention) (station.UserId, station.UserSeenAt) = (userId, now);
             (station.LatitudeDeg, station.LongitudeDeg, station.SeenAt) = (latitudeDeg, longitudeDeg, now);
             numbers.Add((key, station.Number));
         }
@@ -123,6 +129,8 @@ public sealed class PushNumberModuleHandler(TimeProvider? timeProvider = null) :
     {
         public required long Order { get; init; }
         public required int Number { get; set; }
+        public required string UserId { get; set; }
+        public DateTimeOffset UserSeenAt { get; set; }
         public double LatitudeDeg { get; set; }
         public double LongitudeDeg { get; set; }
         public DateTimeOffset SeenAt { get; set; }

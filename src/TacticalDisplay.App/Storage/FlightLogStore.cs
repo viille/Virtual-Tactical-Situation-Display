@@ -9,26 +9,50 @@ namespace TacticalDisplay.App.Storage;
 public sealed class FlightLogStore(string path)
 {
     private const int KeptFlights = 30;
+    private bool _hasUnreadFlights;
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, IgnoreReadOnlyProperties = true };
 
     public List<FlightRecord> Load()
     {
         try
         {
-            return File.Exists(path) ? JsonSerializer.Deserialize<List<FlightRecord>>(File.ReadAllText(path), Options) ?? [] : [];
+            return Read();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             DataSourceDebugLog.Warn("Flights", $"The saved flights cannot be read | {ex.Message}");
+            _hasUnreadFlights = true;
             return [];
         }
     }
 
-    public void Save(List<FlightRecord> flights)
+    private List<FlightRecord> Read() =>
+        File.Exists(path) ? JsonSerializer.Deserialize<List<FlightRecord>>(File.ReadAllText(path), Options) ?? [] : [];
+
+    /// <summary>
+    /// The file could not be read at the start. Another program may have held it for a moment, so its flights are added now.
+    /// A damaged file is kept under another name. When it still cannot be read, this throws, so that nothing is written over it.
+    /// </summary>
+    private void KeepUnreadFlights(List<FlightRecord> flights)
     {
-        if (flights.Count > KeptFlights) flights.RemoveRange(KeptFlights, flights.Count - KeptFlights);
+        if (!_hasUnreadFlights) return;
         try
         {
+            flights.AddRange(Read());
+        }
+        catch (JsonException)
+        {
+            File.Move(path, $"{path}.unread-{DateTime.Now:yyyyMMdd-HHmmss-fff}");
+        }
+        _hasUnreadFlights = false;
+    }
+
+    public void Save(List<FlightRecord> flights)
+    {
+        try
+        {
+            KeepUnreadFlights(flights);
+            if (flights.Count > KeptFlights) flights.RemoveRange(KeptFlights, flights.Count - KeptFlights);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temporary = path + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(flights, Options));

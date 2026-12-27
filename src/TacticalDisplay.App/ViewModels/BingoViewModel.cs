@@ -80,7 +80,7 @@ public sealed class BingoViewModel : ViewModelBase
     public string DestinationText => _destination is null ? "None chosen" : _destination.IsTanker ? _destination.Id : $"{_destination.Id}  {_destination.Name}".TrimEnd();
     public bool UsesPounds => Unit == "LB";
     public bool UsesKilograms => !UsesPounds;
-    public string ReserveHint => $"What you want to have left on arrival. Empty: 10% of the tanks{(_capacityKg is { } capacity ? $", {Amount(capacity * DefaultReserve)}" : string.Empty)}.";
+    public string ReserveHint => !string.IsNullOrWhiteSpace(_reserveText) && _settings.BingoReserveKg is null ? "Enter a number, such as 1500. Until then, 10% of the tanks is used." : $"What you want to have left on arrival. Empty: 10% of the tanks{(_capacityKg is { } capacity ? $", {Amount(capacity * DefaultReserve)}" : string.Empty)}.";
 
     public string ReserveText
     {
@@ -89,9 +89,10 @@ public sealed class BingoViewModel : ViewModelBase
         {
             SetField(ref _reserveText, value);
             // Remembered with the tanks, because another aircraft needs another reserve.
-            _settings.BingoReserveKg = double.TryParse(value.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) && amount is > 0 and < 1_000_000
+            _settings.BingoReserveKg = FuelAmount.TryParse(value, out var amount) && amount is > 0 and < 1_000_000
                 ? UsesPounds ? amount / PoundsPerKg : amount : null;
             _settings.BingoReserveCapacityKg = _capacityKg;
+            Raise(nameof(ReserveHint));
             _updatedAt = DateTimeOffset.MinValue;
             _save();
         }

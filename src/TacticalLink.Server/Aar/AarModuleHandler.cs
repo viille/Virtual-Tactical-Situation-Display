@@ -1589,7 +1589,11 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
                 ContinueWhenBothAreBack(operation);
             foreach (var operation in _operations.Values.Where(item => item.State == "Suspended" && item.ReconnectDeadline <= now).ToArray())
             {
-                var promote = operation.Slot == "Active" && !operation.TankerReconnectRequired;
+                // The tanker may be back although this receiver is not.
+                var tanker = GetParticipant(operation.TankerId);
+                var promote = operation.Slot == "Active" && tanker is { IsConnected: true, TankerJoined: true };
+                // The lost connection made the tanker unavailable.
+                if (promote && operation.TankerReconnectRequired && tanker.Availability == "Unavailable") SetAvailabilityState(null, tanker, "Busy");
                 // The crews had already ended this refueling, so losing the connection does not make it a failure.
                 if (operation.SuspendedFromState == "Disconnecting") CompleteDisconnect(null, operation, promote);
                 else FailOperation(operation, "RECONNECT_GRACE_EXPIRED", promoteCommittedNext: promote);

@@ -7,6 +7,7 @@ using TacticalDisplay.App.Data;
 using TacticalDisplay.App.Services;
 using TacticalDisplay.App.TacticalLink;
 using TacticalDisplay.Core.Models;
+using TacticalDisplay.Core.Services;
 
 namespace TacticalDisplay.App.ViewModels;
 
@@ -272,14 +273,14 @@ public sealed partial class AarViewModel : ViewModelBase
     private string FormatAmount(double kg) => (_unit == "LB" ? kg * 2.2046226218 : kg).ToString("0", CultureInfo.InvariantCulture);
     private static string ConvertUnit(string text, string from, string to)
     {
-        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || !double.IsFinite(value)) return text;
+        if (!FuelAmount.TryParse(text, out var value)) return text;
         var kg = from == "LB" ? value / 2.2046226218 : value;
         return (to == "LB" ? kg * 2.2046226218 : kg).ToString("0.##", CultureInfo.InvariantCulture);
     }
     private bool TryParseAmount(string text, out double kg)
     {
         kg = 0;
-        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || !double.IsFinite(value)) return false;
+        if (!FuelAmount.TryParse(text, out var value)) return false;
         kg = _unit == "LB" ? value / 2.2046226218 : value;
         return double.IsFinite(kg);
     }

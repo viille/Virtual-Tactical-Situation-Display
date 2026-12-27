@@ -892,6 +892,39 @@ public sealed class AarModuleHandlerTests
         Assert.Equal(4, reconciled.LastPayload.GetProperty("operationRevision").GetInt64());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReceiverThatNeverComesBackDoesNotHoldTheReturnedTanker(bool hasNext)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var rig = new Rig(clock);
+        await rig.PrepareTankerAndReceiver();
+        rig.AddReceiver("receiver-2");
+        await rig.Send("receiver-2", "FUEL_STATUS", new { currentFuelKg = 100, capacityKg = 500, adapterReady = true });
+        var first = await rig.Send("tanker", "ACCEPT_REQUEST", new { requestId = rig.RequestIdFrom(await rig.Request("receiver", "tanker", 100)) });
+        var firstId = first.LastPayload.GetProperty("operationId").GetString()!;
+        var nextId = hasNext
+            ? (await rig.Send("tanker", "ACCEPT_REQUEST", new { requestId = rig.RequestIdFrom(await rig.Request("receiver-2", "tanker", 100)) })).LastPayload.GetProperty("operationId").GetString()!
+            : null;
+
+        foreach (var id in new[] { "tanker", "receiver", "receiver-2" }) rig.Handler.OnParticipantDisconnected("user-" + id, id, explicitDisconnect: false);
+        for (var second = 0; second < 180; second++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            foreach (var (id, instance) in new[] { ("tanker", "instance-t"), ("receiver-2", "instance-receiver-2") })
+            {
+                rig.Reconnect(id, 2, instance);
+                await rig.Send(id, "FUEL_STATUS", new { currentFuelKg = id == "tanker" ? 1000 : 100, capacityKg = 2000, adapterReady = true }, generation: 2);
+            }
+            rig.Handler.ProcessLifecycleTick();
+        }
+
+        Assert.Equal("Failed", rig.OperationState(firstId));
+        if (nextId is not null) Assert.Equal("CLEARED_ASTERN", (await rig.Send("tanker", "CLEAR_ASTERN", new { }, generation: 2, operationId: nextId)).LastKind);
+        else Assert.DoesNotContain((await rig.Request("receiver-2", "tanker", 50)).Events, item => item.Kind == "MODULE_ERROR");
+    }
+
     [Fact]
     public async Task DesktopProcessRestartFailsActiveOperation()
     {

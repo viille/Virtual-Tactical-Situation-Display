@@ -62,6 +62,42 @@ public sealed class FlightLogTests : IDisposable
     }
 
     [Fact]
+    public void FlightsThatCouldNotBeReadAtTheStartAreNotLost()
+    {
+        FlyAWholeFlight(Create());
+        var path = Path.Combine(_directory, "flights.json");
+        var store = new FlightLogStore(path);
+        List<FlightRecord> flights;
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            flights = store.Load();
+            Assert.Empty(flights);
+            flights.Add(new FlightRecord());
+            // Still held by the other program: nothing is written over it.
+            store.Save(flights);
+        }
+        Assert.Single(new FlightLogStore(path).Load());
+        store.Save(flights);
+        Assert.Equal(2, new FlightLogStore(path).Load().Count);
+        store.Save(flights);
+        Assert.Equal(2, new FlightLogStore(path).Load().Count);
+    }
+
+    [Fact]
+    public void DamagedFlightsAreKeptUnderAnotherName()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "flights.json");
+        File.WriteAllText(path, "[{ damaged");
+        var store = new FlightLogStore(path);
+        var flights = store.Load();
+        flights.Add(new FlightRecord());
+        store.Save(flights);
+        Assert.Single(new FlightLogStore(path).Load());
+        Assert.Equal("[{ damaged", File.ReadAllText(Assert.Single(Directory.GetFiles(_directory, "flights.json.unread-*"))));
+    }
+
+    [Fact]
     public void TheReportIsReadyAfterParkingAndIsSaved()
     {
         var log = Create();
