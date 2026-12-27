@@ -33,6 +33,13 @@ What is new in 0.17 and how to use it. For everything else, press `?` in VTSD or
 
 It is a straight line without wind, detours, or an approach. Keep a reserve for them.
 
+## QRA (vFiAF)
+
+1. Accept the scramble in Discord as before. VTSD gives no alarm.
+2. Press `QRA`. You see the target, `ONLINE` or `OFFLINE`, and its bearing, distance, and altitude.
+3. When the target comes into your traffic, `INT` turns on and gives you a heading. If several scrambles are accepted, choose your target with `INT` yourself.
+4. Press `QRA` again when you are done. The list is read only when you turn `QRA` on, so turn it off and on to see a newer scramble.
+
 ## Push numbers
 
 The number is beside the frequency in the ATC list. Say "push 4", and everyone in the flight who is on TacticalLink selects the same frequency. ATIS has no number.

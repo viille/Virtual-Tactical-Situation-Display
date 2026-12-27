@@ -56,7 +56,7 @@ Press `?` in VTSD at any time to open the built-in guide. The [pilot guide](docs
 
 ## Main Controls
 
-The buttons are around the scope. The tablet has the same ones in the same places, without `TAC`, `WEB`, `FUEL`, settings, and pin, which belong to the computer.
+The buttons are around the scope. The tablet has the same ones in the same places, without `TAC`, `WEB`, `FUEL`, `QRA`, settings, and pin, which belong to the computer.
 
 **Left: range and traffic**
 - `RNG` + and −: see farther or closer
@@ -72,8 +72,11 @@ The buttons are around the scope. The tablet has the same ones in the same place
 - `ATC`: open VATSIM ATC and its frequencies
 - `BE`: bullseye
 - `FUEL`: bingo fuel for an airport or a tanker
+- `QRA`: the target of a scramble that vFiAF pilots have accepted
 
 **Bingo fuel:** press `FUEL` and choose an airport or an available tanker. The scope and the tablet then show the fuel at which you must leave, and how long you can stay. VTSD calls five minutes before that and at bingo fuel, and warns when the destination is out of reach. Bingo fuel is the way in a straight line, at the fuel use measured on this flight, plus your reserve. It does not know the wind on the way, a detour, or an approach, so keep a reserve for them. VTSD needs about 10 NM of flight to measure the fuel use. It works in MSFS and X-Plane 12.
+
+**QRA (vFiAF):** when a scramble has been accepted in Discord, press `QRA`. The scope and the tablet show the callsign and type of the target, whether it is still online on VATSIM, and its bearing, distance, and altitude. When the target comes into your traffic, `INT` turns on by itself, unless you already have another target or several scrambles are accepted. VTSD gives no alarm, does not show scrambles that nobody has accepted, and cannot tell who accepted one. VTSD reads the list of vFiAF once, when you turn `QRA` on, and keeps it until you turn it off. To see a scramble that was accepted later, turn `QRA` off and on. The position and online state keep updating from VATSIM.
 
 A warning appears at the bottom before you reach the ADIZ and inside it. If you have a clearance, press `CLEARANCE` in the warning. `ADIZ CLEARED` then stays on the display; press it to turn the warnings on again. The Russian border has no clearance: it warns until you turn away.
 

@@ -2,6 +2,9 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## 0.17.0-rc.3 - 2026-12-27
+- Add a `QRA` button (`QraViewModel`, `QraService`) that shows the accepted scrambles of vFiAF on the scope and tablet, with whether the target is still on VATSIM and its bearing, distance, and altitude. It selects the target for `INT` once when it is the only one and is in the traffic. It reads `https://backend.virtualfiaf.org/qra` once each time it is turned on and keeps the result in memory. The VATSIM data is read every 15 seconds, only when there is an accepted scramble. Scrambles older than two hours are left out.
+
 ## 0.17.0-rc.2 - 2026-12-27
 - Server: report tanker mode as off after the app of a tanker restarts or its callsign or aircraft type changes. The app showed it as on while the server refused every tanker command. A changed callsign or type now also removes the shared track.
 - Server: tell a receiver at once that it is back in the queue. It saw the old instruction until the next refresh.
