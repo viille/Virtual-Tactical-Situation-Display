@@ -66,8 +66,10 @@ public sealed class WebAarPanelTests : IDisposable
         Operation("Astern");
         var aar = CreateTanker();
         Assert.Equal("CLEAR CONTACT", WebAarPanel.Create(aar).StepText);
-        Assert.Equal(WebAarPanel.Changed, WebAarPanel.Execute(aar, "step:CLEAR ASTERN"));
-        Assert.Null(WebAarPanel.Execute(aar, "step:CLEAR CONTACT"));
+        Assert.Equal(WebAarPanel.Changed, WebAarPanel.Execute(aar, "step:op:CLEAR ASTERN"));
+        // The same clearance, but for the receiver before this one.
+        Assert.Equal(WebAarPanel.Changed, WebAarPanel.Execute(aar, "step:gone:CLEAR CONTACT"));
+        Assert.Null(WebAarPanel.Execute(aar, "step:op:CLEAR CONTACT"));
     }
 
     [Theory]
@@ -89,7 +91,7 @@ public sealed class WebAarPanelTests : IDisposable
         var aar = CreateTanker();
         var panel = WebAarPanel.Create(aar);
         Assert.True(panel is { IsTanker: true, HasOperation: true, CanBreakaway: true, CanDisconnect: true, CanHold: false, ShowJoin: false });
-        Assert.Equal(WebAarPanel.NotPossible, WebAarPanel.Execute(aar, "hold"));
+        Assert.Equal(WebAarPanel.NotPossible, WebAarPanel.Execute(aar, "hold:op:HOLD"));
         Assert.Null(WebAarPanel.Execute(aar, "breakaway"));
     }
 
@@ -112,6 +114,7 @@ public sealed class WebAarPanelTests : IDisposable
         var panel = WebAarPanel.Create(CreateTanker());
         Assert.Equal("r1", Assert.Single(panel.Queue).Id);
         Assert.StartsWith("ACCEPT ", panel.StepText);
+        Assert.Equal("r1", panel.StepId);
     }
 
     [Fact]
@@ -335,9 +338,14 @@ public sealed class WebAarPanelTests : IDisposable
     {
         var page = File.ReadAllText(Path.Combine(Path.GetDirectoryName(SourcePath())!, "..", "TacticalDisplay.App", "Services", "WebDisplayServer.cs"));
         var known = typeof(WebAarPanel).GetProperties().Select(property => JsonNamingPolicy.CamelCase.ConvertName(property.Name)).ToHashSet();
-        var names = Regex.Matches(page, @"data-(?:text|show|hide|enable|list|item|value)=""(\w+)""").Select(match => match.Groups[1].Value).Distinct().ToArray();
+        var names = Regex.Matches(page, @"data-(?:text|show|hide|enable|list|item|value|for)=""(\w+)""").Select(match => match.Groups[1].Value).Distinct().ToArray();
         Assert.True(names.Length > 25);
         Assert.All(names, name => Assert.Contains(name, known));
+
+        // Without the id, these would be refused each time.
+        Assert.All(["step", "hold", "disconnect", "breakaway-one", "move-station", "operation-mode", "set-plan", "reconcile"],
+            action => Assert.Contains($"data-aar=\"{action}\" data-for=\"{(action == "step" ? "stepId" : "operationId")}\"", page));
+        Assert.Contains("data-aar=\"return-next\" data-for=\"nextOperationId\"", page);
 
         var aar = CreateTanker();
         var actions = Regex.Matches(page, @"data-(?:aar|aar-select|amount)=""([\w:-]+)""").Select(match => match.Groups[1].Value).Distinct().ToArray();

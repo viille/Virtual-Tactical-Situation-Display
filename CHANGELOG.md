@@ -2,6 +2,13 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## Unreleased
+- Server: refuse a change of the planned fuel or to a dry hookup while the last portion after `HOLD` or a stop is still being counted, or after either aircraft has moved fuel. A change to a dry hookup at that moment counted the portion as zero.
+- Server: keep the amount that the tanker chose when a refueling is changed to a dry hookup and back (`ApprovedKg`), and check it again. The full request came back instead.
+- The tablet sends the id of the refueling with each command for one receiver (`WebAarPanel.RunFor`). A late tap could reach another receiver when the button said the same for both. `BREAK AWAY` is still never refused.
+- `QRA`: remove a scramble that gets older than two hours while it is shown, ignore an answer from before it was turned off, and stop a VATSIM download that takes more than 30 seconds. A stalled download ended the position updates.
+- Load a cloud collection again when its access returns with the same version, also one with an offline copy.
+
 ## 0.17.0-rc.3 - 2026-12-27
 - Add a `QRA` button (`QraViewModel`, `QraService`) that shows the accepted scrambles of vFiAF on the scope and tablet, with whether the target is still on VATSIM and its bearing, distance, and altitude. It selects the target for `INT` once when it is the only one and is in the traffic. It reads `https://backend.virtualfiaf.org/qra` once each time it is turned on and keeps the result in memory. The VATSIM data is read every 15 seconds, only when there is an accepted scramble. Scrambles older than two hours are left out.
 

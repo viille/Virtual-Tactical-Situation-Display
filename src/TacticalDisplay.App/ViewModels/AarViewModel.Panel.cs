@@ -67,6 +67,8 @@ public sealed partial class AarViewModel
     public string FuelThirdLabel => ShowTankerSide ? "PLANNED" : "SPACE LEFT";
     public double FuelProgress { get; private set; }
     public string PanelStepText { get; private set; } = string.Empty;
+    /// <summary>The refueling or the request that the large button is for.</summary>
+    internal string? PanelStepId => _shownOperation?.OperationId ?? (ShowReceiverSide ? _ownPendingRequestId : SelectedAarRequest?.RequestId);
     private string? _panelStep;
     private long _panelStepChangedAt;
     /// <summary>The large button takes the refueling further. Stopping the fuel, disconnecting, and cancelling need the button itself.</summary>

@@ -198,6 +198,9 @@ public sealed partial class AarViewModel : ViewModelBase
     public string AarStatusText { get => _statusText; private set => SetField(ref _statusText, value); }
     public string TankerButtonText => _client.IsTankerJoined ? "LEAVE TANKER MODE" : "JOIN AS TANKER";
     public string AarAvailabilityButtonText => _client.IsTankerAvailable ? "SET UNAVAILABLE" : "SET AVAILABLE";
+    /// <summary>The refueling that the commands of the panel are sent to.</summary>
+    internal string? ActiveOperationId => _activeOperationId;
+    internal string? CommittedNextOperationId => _committedNextOperationId;
     public bool HasAarOperation => _activeOperationId is not null;
     public bool HasActiveOperations => _activeOperations.Count > 0;
     public bool HasAarCommittedNext => _committedNextOperationId is not null;
