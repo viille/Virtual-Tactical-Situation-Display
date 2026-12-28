@@ -311,6 +311,40 @@ public sealed class AarModuleHandlerTests
         Assert.Equal(fixture.TargetKg, fixture.Rig.OperationForTests(fixture.OperationId)!.Value.TransferredKg, 3);
     }
 
+    [Theory]
+    [InlineData("SET_TRANSFER_MODE")]
+    [InlineData("SET_PLANNED_ONLOAD")]
+    public async Task FuelThatIsStillBeingWrittenAfterAHoldIsNotLost(string command)
+    {
+        var fixture = await CreatePendingTransferAsync();
+        object change = command == "SET_TRANSFER_MODE" ? new { transferMode = "DryHookup" } : new { plannedKg = 1 };
+        await fixture.Rig.Send("tanker", "HOLD", new { }, operationId: fixture.OperationId);
+        Assert.Equal("MODULE_ERROR", (await fixture.Rig.Send("tanker", command, change, operationId: fixture.OperationId)).LastKind);
+        await AcknowledgeCancelledTransferAsync(fixture, "tanker");
+        Assert.Equal("MODULE_ERROR", (await fixture.Rig.Send("tanker", command, change, operationId: fixture.OperationId)).LastKind);
+
+        var settled = await AcknowledgeCancelledTransferAsync(fixture, "receiver");
+        Assert.Equal(fixture.TargetKg, fixture.Rig.OperationForTests(fixture.OperationId)!.Value.TransferredKg, 3);
+        Assert.Equal("TRANSFER_SETTLEMENT_ACCEPTED", settled.LastKind);
+        // Less than what has been moved, and a dry hookup, stay impossible.
+        Assert.Equal("MODULE_ERROR", (await fixture.Rig.Send("tanker", command, change, operationId: fixture.OperationId)).LastKind);
+        Assert.Equal("PLANNED_ONLOAD_UPDATED", (await fixture.Rig.Send("tanker", "SET_PLANNED_ONLOAD", new { plannedKg = 80 }, operationId: fixture.OperationId)).LastKind);
+    }
+
+    [Theory]
+    [InlineData("SET_TRANSFER_MODE")]
+    [InlineData("SET_PLANNED_ONLOAD")]
+    public async Task FuelThatOnlyTheTankerMovedAlsoCounts(string command)
+    {
+        var fixture = await CreatePendingTransferAsync();
+        await fixture.Rig.Send("tanker", "HOLD", new { }, operationId: fixture.OperationId);
+        await AcknowledgeCancelledTransferAsync(fixture, "tanker");
+        Assert.Equal("TRANSFER_SETTLEMENT_ACCEPTED", (await AcknowledgeAsync(fixture, fixture.Proposal, "receiver", 0, 0)).LastKind);
+        Assert.Equal(0, fixture.Rig.OperationForTests(fixture.OperationId)!.Value.TransferredKg);
+        object change = command == "SET_TRANSFER_MODE" ? new { transferMode = "DryHookup" } : new { plannedKg = fixture.TargetKg / 2 };
+        Assert.Equal("MODULE_ERROR", (await fixture.Rig.Send("tanker", command, change, operationId: fixture.OperationId)).LastKind);
+    }
+
     private static readonly AarContactConfiguration SlowPoses = new(CaptureDebounce: TimeSpan.Zero, ReleaseDebounce: TimeSpan.Zero,
         MaximumPoseAge: TimeSpan.FromSeconds(2), MaximumAlignmentGap: TimeSpan.FromSeconds(2));
 
@@ -734,6 +768,50 @@ public sealed class AarModuleHandlerTests
         Assert.Equal("MODULE_ERROR", start.LastKind);
         Assert.DoesNotContain("plannedKg", serialized);
         Assert.DoesNotContain("transferredKg", serialized);
+    }
+
+    [Theory]
+    [InlineData("accept", 75, 75)]
+    [InlineData("later", 75, 75)]
+    [InlineData("dry", 75, 75)] // typed for an acceptance as a dry hookup
+    [InlineData("dry", 900, 150)] // never more than the receiver asked for
+    [InlineData(null, 0, 150)] // the tanker chose no amount
+    public async Task TheAmountOfTheTankerOutlivesADryHookup(string? chosen, double kg, double expectedKg)
+    {
+        var rig = new Rig();
+        await rig.PrepareTankerAndReceiver();
+        var requestId = rig.RequestIdFrom(await rig.Request("receiver", "tanker", 150));
+        var accepted = await rig.Send("tanker", "ACCEPT_REQUEST", chosen switch
+        {
+            "accept" => new { requestId, plannedKg = kg },
+            "dry" => new { requestId, plannedKg = kg, transferMode = "DryHookup" },
+            _ => new { requestId }
+        });
+        var operationId = accepted.LastPayload.GetProperty("operationId").GetString()!;
+        if (chosen == "later") await rig.Send("tanker", "SET_PLANNED_ONLOAD", new { plannedKg = kg }, operationId: operationId);
+
+        for (var time = 0; time < 2; time++)
+        {
+            var dry = await rig.Send("tanker", "SET_TRANSFER_MODE", new { transferMode = "DryHookup" }, operationId: operationId);
+            Assert.Equal(0, dry.LastPayload.GetProperty("plannedKg").GetDouble());
+            var fuel = await rig.Send("tanker", "SET_TRANSFER_MODE", new { transferMode = "Fuel" }, operationId: operationId);
+            Assert.Equal(expectedKg, fuel.LastPayload.GetProperty("plannedKg").GetDouble());
+        }
+    }
+
+    [Fact]
+    public async Task TheAmountOfTheTankerIsCheckedAgainAfterADryHookup()
+    {
+        var rig = new Rig();
+        await rig.PrepareTankerAndReceiver();
+        var requestId = rig.RequestIdFrom(await rig.Request("receiver", "tanker", 300));
+        var accepted = await rig.Send("tanker", "ACCEPT_REQUEST", new { requestId, plannedKg = 200 });
+        var operationId = accepted.LastPayload.GetProperty("operationId").GetString()!;
+        await rig.Send("tanker", "SET_TRANSFER_MODE", new { transferMode = "DryHookup" }, operationId: operationId);
+        // 120 kg above the reserve is all that is left.
+        await rig.Send("tanker", "FUEL_STATUS", new { currentFuelKg = 320, capacityKg = 2000, adapterReady = true });
+        var fuel = await rig.Send("tanker", "SET_TRANSFER_MODE", new { transferMode = "Fuel" }, operationId: operationId);
+        Assert.Equal(120, fuel.LastPayload.GetProperty("plannedKg").GetDouble());
     }
 
     [Fact]

@@ -1653,7 +1653,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
           </div>
         </div>
         <div data-show="call"><span class="muted">SAY</span> <span class="aar-call" data-text="call"></span></div>
-        <button type="button" class="aar-main" data-aar="step" data-show="showStep" data-enable="canStep" data-text="stepText"></button>
+        <button type="button" class="aar-main" data-aar="step" data-for="stepId" data-show="showStep" data-enable="canStep" data-text="stepText"></button>
         <div class="aar-scroll">
           <div class="aar-row aar-tacan" data-show="showTacan">
             <svg id="tacanInstrument" class="aar-tacan-dial" viewBox="0 0 220 196" aria-hidden="true">
@@ -1679,18 +1679,18 @@ public sealed class WebDisplayServer : IAsyncDisposable
           <div class="aar-bar" data-show="showPlan"><div id="aarProgress"></div></div>
           <div data-show="isTanker">
             <div class="aar-row" data-show="hasOperation">
-              <button type="button" data-aar="hold" data-enable="canHold" data-text="holdText"></button>
-              <button type="button" data-aar="disconnect" data-enable="canDisconnect" data-text="disconnectText"></button>
-              <button type="button" data-aar="breakaway-one" data-show="showBreakawayOne" data-text="breakawayOneText"></button>
-              <button type="button" data-aar="move-station" data-show="moveStationText" data-text="moveStationText"></button>
-              <button type="button" data-aar="operation-mode" data-show="canChangeMode" data-text="modeText"></button>
+              <button type="button" data-aar="hold" data-for="operationId" data-enable="canHold" data-text="holdText"></button>
+              <button type="button" data-aar="disconnect" data-for="operationId" data-enable="canDisconnect" data-text="disconnectText"></button>
+              <button type="button" data-aar="breakaway-one" data-for="operationId" data-show="showBreakawayOne" data-text="breakawayOneText"></button>
+              <button type="button" data-aar="move-station" data-for="operationId" data-show="moveStationText" data-text="moveStationText"></button>
+              <button type="button" data-aar="operation-mode" data-for="operationId" data-show="canChangeMode" data-text="modeText"></button>
             </div>
             <span class="muted" data-text="queueTitle"></span>
             <div class="aar-list" data-list="queue" data-aar-select="select-request"></div>
             <div class="aar-row">
               <button type="button" data-aar="accept" data-item="queue" data-text="acceptText"></button>
               <button type="button" data-aar="reject" data-item="queue">REJECT</button>
-              <button type="button" data-aar="return-next" data-show="hasNext" data-text="backToQueueText"></button>
+              <button type="button" data-aar="return-next" data-for="nextOperationId" data-show="hasNext" data-text="backToQueueText"></button>
             </div>
             <details>
               <summary>MORE</summary>
@@ -1703,7 +1703,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
                 <button type="button" data-aar="add-receiver" data-item="receivers">ADD TO QUEUE</button>
                 <span class="muted">Planned fuel; leave blank for the safe maximum</span>
                 <div class="aar-amount"><input data-amount="planned" data-value="plannedAmount" inputmode="decimal" autocomplete="off" aria-label="Planned fuel"><button type="button" data-aar="unit:KG">KG</button><button type="button" data-aar="unit:LB">LB</button></div>
-                <button type="button" data-aar="set-plan" data-show="showPlan">SET PLAN</button>
+                <button type="button" data-aar="set-plan" data-for="operationId" data-show="showPlan">SET PLAN</button>
                 <span class="muted">Protected reserve</span>
                 <div class="aar-amount"><input data-amount="reserve" data-value="reserve" inputmode="decimal" autocomplete="off" aria-label="Protected reserve"><button type="button" data-aar="set-reserve">SET</button></div>
                 <b class="aar-call">TRACK</b>
@@ -1731,7 +1731,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
               </div>
             </details>
           </div>
-          <button type="button" data-aar="reconcile" data-show="canReconcile">CONTINUE REFUELING</button>
+          <button type="button" data-aar="reconcile" data-for="operationId" data-show="canReconcile">CONTINUE REFUELING</button>
           <div data-show="showRequestForm">
             <div class="aar-group" data-show="isReceiver">
               <span class="muted">AVAILABLE TANKERS</span>
@@ -2782,12 +2782,21 @@ public sealed class WebDisplayServer : IAsyncDisposable
         return;
       }
       if (button.dataset.item) return sendAar(`${action}:${selectedAarItem(button.dataset.item) || ''}`);
-      if (action !== 'step') return sendAar(button.dataset.text ? `${action}:${button.textContent}` : action);
+      if (button.dataset.for) {
+        // The id that is on the screen now. The panel may show another receiver before the command is sent.
+        const command = `${action}:${snapshot?.aar?.[button.dataset.for] || ''}:${button.dataset.text ? button.textContent : ''}`;
+        if (action !== 'step') return sendAar(command);
+        return stepAar(command);
+      }
+      return sendAar(button.dataset.text ? `${action}:${button.textContent}` : action);
+    }
+
+    async function stepAar(command) {
       // A double tap must not give the next clearance too.
       if (aarStepBusy) return;
       aarStepBusy = true;
       try {
-        await sendAar(`step:${button.textContent}`);
+        await sendAar(command);
       } finally {
         aarStepBusy = false;
       }

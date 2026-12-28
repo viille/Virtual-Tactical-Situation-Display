@@ -54,6 +54,7 @@ public sealed class CloudContentStore
         {
             _onlineReconciled = true;
             Collections = authorizedCollections.ToList();
+            foreach (var slug in _versions.Keys.Where(x => !allowed.Contains(x)).ToList()) _versions.Remove(slug);
             Pages = Pages.Where(x => allowed.Contains(x.Key)).ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
             MapFeatures = MapFeatures.Where(x => allowed.Contains(x.Key)).ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
         }
@@ -62,13 +63,13 @@ public sealed class CloudContentStore
     public IReadOnlyList<MapFeature> GetMapFeatures(string collectionSlug) => MapFeatures.TryGetValue(collectionSlug, out var features) ? features : [];
     /// <summary>
     /// A collection kept offline is compared with its copy on the disk. The others are compared with what this session
-    /// has loaded, and only when they are shown somewhere.
+    /// has loaded, and only when they are shown somewhere. Content that was removed when the access ended is loaded again.
     /// </summary>
     public bool NeedsSync(Collection collection)
     {
-        if (collection.KeepsOfflineCopy) return collection.UpdateAvailable;
+        if (collection.KeepsOfflineCopy) return collection.UpdateAvailable || !HasContent(collection.Slug);
         if (!collection.ShowKneepadPages && !collection.ShowMapFeaturesOnRadar) return false;
-        lock (_gate) return !_versions.TryGetValue(collection.Slug, out var version) || !string.Equals(version, collection.CurrentVersion, StringComparison.Ordinal);
+        lock (_gate) return !HasContent(collection.Slug) || !_versions.TryGetValue(collection.Slug, out var version) || !string.Equals(version, collection.CurrentVersion, StringComparison.Ordinal);
     }
     public bool HasContent(string collectionSlug) => Pages.ContainsKey(collectionSlug) || MapFeatures.ContainsKey(collectionSlug);
 }

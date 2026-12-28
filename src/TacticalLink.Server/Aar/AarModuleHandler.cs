@@ -802,7 +802,9 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             peer.ClientInstanceId, receiver.ClientInstanceId, peer.ConnectionGeneration, receiver.ConnectionGeneration,
             slot, "Accepted", 1, request.RequestedKg, planned, 0, flow, registrySnapshot.Version, tankerProfile, receiverProfile, peer, receiver, _clock.GetUtcNow());
         operation.TransferMode = transferMode;
-        operation.FillsToTheEnd = request.RequestedKg is null && request.Source != "TankerAdded" && !TryNumber(context.Payload, "plannedKg", out _);
+        // With a dry hookup the amount is kept for a later change to fuel. It is limited there as here.
+        if (TryNumber(context.Payload, "plannedKg", out var approved)) operation.ApprovedKg = Math.Min(approved, request.RequestedKg ?? approved);
+        operation.FillsToTheEnd = request.RequestedKg is null && request.Source != "TankerAdded" && operation.ApprovedKg is null;
         operation.Station = station;
         _operations.Add(operation.Id, operation);
         request.Status = "Accepted";
@@ -911,8 +913,10 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             throw new InvalidOperationException("No live tanker operation matches this plan update.");
         if (operation.State is "Suspended" or "Disconnecting" || operation.PendingTransfer is not null)
             throw new InvalidOperationException("PlannedKg cannot change while the operation is suspended, disconnecting, or awaiting a fuel acknowledgement.");
+        if (operation.CancelledTransfer is not null) throw new InvalidOperationException(LastFuelIsBeingCounted);
         if (operation.TransferMode == "DryHookup") throw new InvalidOperationException("DryHookup operations do not have a fuel plan.");
-        var planned = Number(context.Payload, "plannedKg", Math.Max(0.001, operation.TransferredKg), 1_000_000);
+        // One aircraft may have moved more than the other has confirmed.
+        var planned = Number(context.Payload, "plannedKg", Math.Max(0.001, MovedKg(operation)), 1_000_000);
         var receiver = GetParticipant(operation.ReceiverId);
         var tanker = GetParticipant(operation.TankerId);
         EnsureFreshFuelState(receiver);
@@ -922,12 +926,18 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         var maxAllowed = Math.Min(receiverMaximum, tankerMaximum);
         if (planned > maxAllowed + 0.01) throw new AarLimitExceededException(maxAllowed);
         operation.PlannedKg = planned;
+        operation.ApprovedKg = planned;
         operation.FillsToTheEnd = false;
         operation.Revision++;
         Notify(context, operation.TankerId, "PLANNED_ONLOAD_UPDATED", operation.Id, operation.Revision, OperationView(operation));
         Notify(context, operation.ReceiverId, "OPERATION_STATE", operation.Id, operation.Revision, ReceiverOperationView(operation));
         return Result("PLANNED_ONLOAD_UPDATED", operation.Id, operation.Revision, OperationView(operation));
     }
+
+    private const string LastFuelIsBeingCounted = "The last fuel is still being counted. Try again when both aircraft have confirmed it.";
+
+    /// <summary>The most that either aircraft has counted, also when the other one has not taken or given it.</summary>
+    private static double MovedKg(AarOperation operation) => Math.Max(operation.TransferredKg, Math.Max(operation.TankerAppliedKg, operation.ReceiverAppliedKg));
 
     private CommandResponse SetTransferMode(ModuleCommandContext context, AarPeerSnapshot peer)
     {
@@ -937,7 +947,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             throw new InvalidOperationException("Transfer mode can only be selected before contact.");
         var mode = String(context.Payload, "transferMode");
         if (mode is not ("Fuel" or "DryHookup")) throw new ArgumentException("transferMode must be Fuel or DryHookup.");
-        if (operation.PendingTransfer is not null || operation.TransferredKg > 0)
+        if (operation.CancelledTransfer is not null) throw new InvalidOperationException(LastFuelIsBeingCounted);
+        if (operation.PendingTransfer is not null || MovedKg(operation) > 0)
             throw new InvalidOperationException("Transfer mode cannot change after fuel has been proposed or applied.");
         if (mode == "DryHookup")
         {
@@ -953,7 +964,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             if (!tanker.AdapterReady || !receiver.AdapterReady) throw new InvalidOperationException("Both writable fuel adapters must be ready for live fuel transfer.");
             var available = Math.Max(0, UncommittedFuelKg(operation.TankerId, operation));
             var receiverFree = Math.Max(0, receiver.FuelCapacityKg!.Value - receiver.CurrentFuelKg!.Value);
-            var desired = operation.RequestedKg ?? receiverFree;
+            var desired = operation.ApprovedKg ?? operation.RequestedKg ?? receiverFree;
             operation.PlannedKg = Math.Min(desired, Math.Min(available, receiverFree));
             if (operation.PlannedKg <= 0) throw new InvalidOperationException("No safe positive fuel commitment is available.");
         }
@@ -2133,6 +2144,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         public long Revision { get; set; } = revision;
         public double? RequestedKg { get; } = requestedKg;
         public double PlannedKg { get; set; } = plannedKg;
+        /// <summary>The amount that the tanker chose itself. It outlives a dry hookup, which has no plan.</summary>
+        public double? ApprovedKg { get; set; }
         /// <summary>The receiver asked for full tanks and the tanker did not choose an amount, so the plan follows the free space.</summary>
         public bool FillsToTheEnd { get; set; }
         public double TransferredKg { get; set; } = transferredKg;

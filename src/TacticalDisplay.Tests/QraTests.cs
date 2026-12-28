@@ -22,8 +22,8 @@ public sealed class QraTests
         {"id":{{id}},"status":"{{status}}","atc_cid":null,"created_at":"{{DateTime.UtcNow.AddMinutes(-ageMinutes):yyyy-MM-dd'T'HH:mm:ss.fff'Z'}}","target_aircraft_type":"{{type}}","target_callsign":"{{callsign}}"}
         """;
 
-    private QraViewModel Create(bool hasOwnship = true) => new(new TacticalDisplaySettings { VatsimDataFeedUrl = "https://unit.test/pilots" },
-        new QraService(new HttpClient(_server)), () => hasOwnship ? new("own", 60, 25, 0, 0, 0, DateTimeOffset.UtcNow) : null,
+    private QraViewModel Create(bool hasOwnship = true, TimeSpan? positionsTimeout = null) => new(new TacticalDisplaySettings { VatsimDataFeedUrl = "https://unit.test/pilots" },
+        new QraService(new HttpClient(_server), positionsTimeout), () => hasOwnship ? new("own", 60, 25, 0, 0, 0, DateTimeOffset.UtcNow) : null,
         callsign => callsign == "FIN535" ? _contact : null, () => _chosen, id => _chosen = id, default);
 
     private static async Task<string> TurnOnAsync(QraViewModel qra)
@@ -98,6 +98,58 @@ public sealed class QraTests
     }
 
     [Fact]
+    public async Task AScrambleThatGetsTooOldDisappears()
+    {
+        _server.List = $"[{Scramble(1, "Accepted", "FIN535", ageMinutes: 5)}, {Scramble(2, "Accepted", "GONE1", "", 119)}]";
+        var qra = Create();
+        Assert.Contains("GONE1", await TurnOnAsync(qra));
+        qra.Update(true, DateTimeOffset.UtcNow.AddMinutes(2));
+        Assert.StartsWith("QRA FIN535", qra.Text);
+        Assert.DoesNotContain("GONE1", qra.Text);
+        qra.Update(true, DateTimeOffset.UtcNow.AddMinutes(116));
+        Assert.Equal(("QRA: NO ACCEPTED SCRAMBLE", false), (qra.Text, qra.IsCaution));
+        Assert.Equal(1, _server.ListReads);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnAnswerFromBeforeItWasTurnedOffIsNotUsed(bool isAnswered)
+    {
+        var late = _server.HeldList = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var qra = Create();
+        qra.ToggleCommand.Execute(null);
+        for (var attempt = 0; attempt < 250 && _server.ListReads == 0; attempt++) await Task.Delay(20);
+        qra.ToggleCommand.Execute(null);
+        _server.HeldList = null;
+        _server.List = $"[{Scramble(2, "Accepted", "FIN535")}]";
+        if (isAnswered) late.SetResult($"[{Scramble(1, "Accepted", "OLD1")}]");
+        else late.SetException(new HttpRequestException("late"));
+        Assert.StartsWith("QRA FIN535", await TurnOnAsync(qra));
+        await Task.Delay(50);
+        qra.Update(true, DateTimeOffset.UtcNow);
+        Assert.StartsWith("QRA FIN535", qra.Text);
+        Assert.Equal(2, _server.ListReads);
+    }
+
+    [Fact]
+    public async Task ADownloadThatStopsHalfwayIsTriedAgain()
+    {
+        _server.List = $"[{Scramble(1, "Accepted", "FIN535")}]";
+        _server.StopsHalfway = true;
+        var qra = Create(positionsTimeout: TimeSpan.FromMilliseconds(100));
+        Assert.Equal("QRA FIN535 A320  NO VATSIM DATA", await TurnOnAsync(qra));
+        _server.StopsHalfway = false;
+        for (var attempt = 0; attempt < 250 && !qra.Text.Contains("ONLINE"); attempt++)
+        {
+            await Task.Delay(20);
+            qra.Update(true, DateTimeOffset.UtcNow.AddSeconds(16));
+        }
+        Assert.Contains("ONLINE", qra.Text);
+        Assert.Equal(1, _server.ListReads);
+    }
+
+    [Fact]
     public async Task AFailedListIsNotReadAgainByItself()
     {
         var qra = Create();
@@ -159,19 +211,34 @@ public sealed class QraTests
     {
         public string? List { get; set; }
         public string? Pilots { get; set; }
+        /// <summary>The answer of the list comes when the test gives it, whether or not anyone still waits.</summary>
+        public TaskCompletionSource<string>? HeldList { get; set; }
+        /// <summary>The headers of the VATSIM data arrive, but the body never ends.</summary>
+        public bool StopsHalfway { get; set; }
         public int PilotReads { get; set; }
         public int ListReads { get; private set; }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             // Reading must never start a scramble.
             Assert.Equal(HttpMethod.Get, request.Method);
             var isList = request.RequestUri!.AbsoluteUri == QraService.ListUrl;
             if (isList) ListReads++;
             else PilotReads++;
-            return Task.FromResult((isList ? List : Pilots) is { } text
+            if (isList && HeldList is { } held) return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(await held.Task) };
+            if (!isList && StopsHalfway) return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new StoppedStream()) };
+            return (isList ? List : Pilots) is { } text
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(text) }
-                : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+                : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        }
+    }
+
+    private sealed class StoppedStream : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
         }
     }
 }

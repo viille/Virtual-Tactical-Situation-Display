@@ -12,6 +12,10 @@ public sealed record WebAarPanel
     public bool IsTanker { get; init; }
     public bool IsReceiver { get; init; }
     public bool HasOperation { get; init; }
+    /// <summary>What the buttons are for: the page sends it back with the command.</summary>
+    public string OperationId { get; init; } = "";
+    public string NextOperationId { get; init; } = "";
+    public string StepId { get; init; } = "";
     public string PartnerTitle { get; init; } = "";
     public string PartnerDetail { get; init; } = "";
     public string GiveLeft { get; init; } = "";
@@ -95,6 +99,9 @@ public sealed record WebAarPanel
         IsTanker = aar.ShowTankerSide,
         IsReceiver = aar.IsAarReceiverCapable,
         HasOperation = aar.HasShownOperation,
+        OperationId = aar.ActiveOperationId ?? "",
+        NextOperationId = aar.CommittedNextOperationId ?? "",
+        StepId = aar.PanelStepId ?? "",
         PartnerTitle = aar.PartnerTitle,
         PartnerDetail = aar.PartnerDetail,
         GiveLeft = aar.GiveLeftText,
@@ -178,6 +185,7 @@ public sealed record WebAarPanel
     /// <summary>
     /// Runs "action:value" and returns an error text, or null. The tablet is up to half a second behind, so the value is what the
     /// button said or the request it was for: a tap on something that has changed since then must not do something else.
+    /// A command for one refueling is "action:id:text", because the button can say the same for the next receiver.
     /// </summary>
     public static string? Execute(AarViewModel aar, string command)
     {
@@ -186,25 +194,25 @@ public sealed record WebAarPanel
         var value = separator < 0 ? string.Empty : command[(separator + 1)..].Trim();
         switch (action)
         {
+            // The emergency button is for whoever is behind the tanker now, so it is never refused.
             case "breakaway": return Run(aar.BreakawayAarOperationCommand);
-            // With several receivers, the text names the receiver.
-            case "hold": return RunIfSame(aar.HoldText, value.Length == 0 ? aar.HoldText : value, aar.HoldAarOperationCommand);
-            case "disconnect": return RunIfSame(aar.DisconnectText, value.Length == 0 ? aar.DisconnectText : value, aar.DisconnectAarOperationCommand);
-            case "breakaway-one": return aar.ShowBreakawayOne ? RunIfSame(aar.BreakawayOneText, value, aar.BreakawayOneCommand) : Changed;
-            case "move-station": return RunIfSame(aar.MoveStationText, value, aar.MoveStationCommand);
+            case "hold": return RunFor(aar.ActiveOperationId, aar.HoldText, value, aar.HoldAarOperationCommand);
+            case "disconnect": return RunFor(aar.ActiveOperationId, aar.DisconnectText, value, aar.DisconnectAarOperationCommand);
+            case "breakaway-one": return aar.ShowBreakawayOne ? RunFor(aar.ActiveOperationId, aar.BreakawayOneText, value, aar.BreakawayOneCommand) : Changed;
+            case "move-station": return RunFor(aar.ActiveOperationId, aar.MoveStationText, value, aar.MoveStationCommand);
             case "select-station":
                 if (aar.Stations.FirstOrDefault(tile => tile.ActionId == value) is not { } pressed) return Changed;
                 _ = aar.PressStationAsync(pressed);
                 return null;
-            case "reconcile": return Run(aar.ReconcileAarOperationCommand);
-            case "step": return RunIfSame(aar.PanelStepText, value, aar.PanelStepCommand);
-            case "operation-mode": return aar.CanChangeOperationMode ? RunIfSame(aar.OperationModeButtonText, value, aar.ToggleAarTransferModeCommand) : NotPossible;
+            case "reconcile": return RunFor(aar.ActiveOperationId, "", value, aar.ReconcileAarOperationCommand);
+            case "step": return RunFor(aar.PanelStepId, aar.PanelStepText, value, aar.PanelStepCommand);
+            case "operation-mode": return aar.CanChangeOperationMode ? RunFor(aar.ActiveOperationId, aar.OperationModeButtonText, value, aar.ToggleAarTransferModeCommand) : NotPossible;
             case "join": return RunIfSame(aar.TankerButtonText, value, aar.ToggleTankerAvailabilityCommand);
             case "availability": return RunIfSame(aar.AarAvailabilityButtonText, value, aar.ToggleAarAvailabilityCommand);
             case "request": return RunIfSame(aar.RequestButtonText, value, aar.RequestAarCommand);
             case "request-full": return aar.UseDryHookup ? Changed : Run(aar.RequestFullAarCommand);
-            case "return-next": return Run(aar.ReturnAarCommittedToPendingCommand);
-            case "set-plan": return Run(aar.SetAarPlannedOnloadCommand);
+            case "return-next": return RunFor(aar.CommittedNextOperationId, aar.BackToQueueText, value, aar.ReturnAarCommittedToPendingCommand);
+            case "set-plan": return RunFor(aar.ActiveOperationId, "", value, aar.SetAarPlannedOnloadCommand);
             case "set-reserve": return Run(aar.SetAarProtectedReserveCommand);
             case "mode": aar.UseDryHookup = value == "dry"; return null;
             case "unit": aar.AarFuelUnit = value; return null;
@@ -243,6 +251,8 @@ public sealed record WebAarPanel
     private static string Amount(string value) => (value.Length > 12 ? value[..12] : value).Replace(',', '.');
 
     internal static string? RunIfSame(string shown, string tapped, RelayCommand command) => shown == tapped ? Run(command) : Changed;
+
+    private static string? RunFor(string? id, string shown, string tapped, RelayCommand command) => tapped == $"{id}:{shown}" ? Run(command) : Changed;
 
     private static string? Run(RelayCommand command)
     {
