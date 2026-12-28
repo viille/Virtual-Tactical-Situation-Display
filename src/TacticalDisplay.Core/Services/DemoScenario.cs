@@ -11,6 +11,8 @@ public static class DemoScenario
     private const double AirportLatitudeDeg = 60.3172;
     private const double AirportLongitudeDeg = 24.9633;
     private const string AirportId = "EFHK";
+    /// <summary>About the real one at Helsinki, east positive. Without it, magnetic headings would be shown as true.</summary>
+    private const double MagneticVariationDeg = 10;
     private const int DefaultLowerFlightLevel = 95;
     private const int DefaultUpperFlightLevel = 245;
 
@@ -38,7 +40,7 @@ public static class DemoScenario
     {
         var own = Own.At(elapsed);
         return new TrafficSnapshot(
-            new OwnshipState("OWN", own.LatitudeDeg, own.LongitudeDeg, own.AltitudeFt, own.HeadingDeg, Own.SpeedKt, timestamp),
+            new OwnshipState("OWN", own.LatitudeDeg, own.LongitudeDeg, own.AltitudeFt, own.HeadingDeg, Own.SpeedKt, timestamp, MagneticVariationDeg),
             Contacts.Select(contact =>
             {
                 var at = contact.Orbit.At(elapsed);

@@ -8,6 +8,9 @@ namespace TacticalDisplay.App.Data;
 public sealed class XPlaneTrafficFeed : ITrafficDataFeed
 {
     private const string LogSource = "XPlane";
+    private const string VariationGroup = "VTSD magnetic variation";
+    // Static, because every new offset stays registered in its group.
+    private static readonly Offset<short> VariationOffset = new(VariationGroup, 0x02A0);
     private readonly TacticalDisplaySettings _settings;
     private readonly TimeSpan _reconnectDelay = TimeSpan.FromSeconds(3);
     private readonly GroundTrackEstimator _groundTrack = new();
@@ -147,9 +150,19 @@ public sealed class XPlaneTrafficFeed : ITrafficDataFeed
             NormalizeDegrees(snapshot.HeadingDegreesTrue),
             groundSpeedKt,
             now,
-            GroundTrackDeg: trackDeg,
+            ReadMagneticVariation(),
+            trackDeg,
             IndicatedAirspeedKt: snapshot.IndicatedAirspeedKnots);
     }
+
+    private static double? ReadMagneticVariation()
+    {
+        FSUIPCConnection.Process(VariationGroup);
+        return ToMagneticVariationDeg(VariationOffset.Value);
+    }
+
+    /// <summary>East is positive, and a full circle is 65536. An offset that is not filled in reads zero, so zero means unknown.</summary>
+    internal static double? ToMagneticVariationDeg(short raw) => raw == 0 ? null : raw * 360.0 / 65536.0;
 
     private void RefreshTrafficIfDue(DateTimeOffset now)
     {

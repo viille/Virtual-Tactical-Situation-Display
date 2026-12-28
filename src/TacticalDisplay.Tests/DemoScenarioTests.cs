@@ -27,6 +27,21 @@ public sealed class DemoScenarioTests
     }
 
     [Fact]
+    public void TheOwnAircraftHasAMagneticVariation() =>
+        Assert.Equal(10, DemoScenario.GetTraffic(TimeSpan.Zero, DateTimeOffset.UnixEpoch).Ownship!.MagneticVariationDeg);
+
+    [Theory]
+    [InlineData(1820, 10.0)]
+    [InlineData(-1820, -10.0)]
+    [InlineData(0, null)]
+    public void TheVariationOfXpuipcIsReadInDegreesEast(short raw, double? expected)
+    {
+        var actual = TacticalDisplay.App.Data.XPlaneTrafficFeed.ToMagneticVariationDeg(raw);
+        Assert.Equal(expected.HasValue, actual.HasValue);
+        if (expected is { } degrees) Assert.Equal(degrees, actual!.Value, 1);
+    }
+
+    [Fact]
     public void TheNearestTsaIsActiveAndStaysActive()
     {
         AirspaceArea Area(string name, string type, double latitude) => new(name, type, 95, 285, false, null, null, [new([new(latitude, 25), new(latitude + 0.1, 25), new(latitude, 25.2)])]);
