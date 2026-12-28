@@ -56,6 +56,39 @@ public sealed class UpdateReleaseSelectorTests
         Assert.Equal(expected, UpdateReleaseSelector.SelectFinal(document.RootElement)?.Version.ToString());
     }
 
+    [Theory]
+    [InlineData("0.16.4", true, "v0.17.0-rc.10,v0.17.0-rc.9,v0.17.0-rc.2")]
+    [InlineData("0.17.0-rc.2", true, "v0.17.0-rc.10,v0.17.0-rc.9")]
+    [InlineData("0.17.0-rc.9", true, "v0.17.0-rc.10")]
+    [InlineData("0.16.2", false, "v0.17.0-rc.10,v0.16.4,v0.16.3")]
+    public void NotesCoverEveryVersionSinceTheCurrentOneNewestFirst(string current, bool includePrereleases, string expected)
+    {
+        // The draft, the release without notes, and the one newer than the offer are left out.
+        var list = List(Release("v0.17.0"), Release("v0.17.0-rc.2"), Release("v0.17.0-rc.10"), Release("v0.17.0-rc.9"),
+            Release("v0.17.0-rc.8", draft: true), Release("v0.17.0-rc.7", body: " "), Release("v0.16.4"), Release("v0.16.4-rc.1"),
+            Release("v0.16.3"), Release("v0.16.2"), Release("nightly"), "null");
+
+        var notes = Notes(current, "v0.17.0-rc.10", list, includePrereleases);
+
+        Assert.Equal(expected, string.Join(',', notes.Select(item => item.Tag)));
+        Assert.All(notes, item => Assert.Equal($"Notes of {item.Tag}", item.Markdown));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    public void OfferedNotesAreShownWhenTheListCannotBeUsed(string? list) =>
+        Assert.Equal("v0.17.0", Assert.Single(Notes("0.16.4", "v0.17.0", list, includePrereleases: false)).Tag);
+
+    private static IReadOnlyList<VersionNotes> Notes(string current, string offered, string? list, bool includePrereleases)
+    {
+        using var release = JsonDocument.Parse(Release(offered));
+        using var releases = list is null ? null : JsonDocument.Parse(list);
+        return UpdateReleaseSelector.SelectNotes(
+            releases?.RootElement, (release.RootElement, SemanticVersion.Parse(offered)!), SemanticVersion.Parse(current)!, includePrereleases);
+    }
+
     private static string? Select(string current, string json)
     {
         using var document = JsonDocument.Parse(json);
@@ -64,7 +97,7 @@ public sealed class UpdateReleaseSelectorTests
 
     private static string List(params string[] releases) => $"[{string.Join(',', releases)}]";
 
-    private static string Release(string tag, bool draft = false,
+    private static string Release(string tag, bool draft = false, string? body = null,
         string assets = """[{"name":"TacticalDisplay.App.exe"},{"name":"TacticalDisplay.App.exe.sha256"}]""") =>
-        $$"""{"tag_name":"{{tag}}","draft":{{(draft ? "true" : "false")}},"assets":{{assets}}}""";
+        $$"""{"tag_name":"{{tag}}","draft":{{(draft ? "true" : "false")}},"body":"{{body ?? $"Notes of {tag}"}}","assets":{{assets}}}""";
 }
