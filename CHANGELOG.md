@@ -2,8 +2,11 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
-## Unreleased
+## 0.17.0-rc.5 - 2026-12-28
 - Show the notes of every version between the installed and the offered one in the update window (`UpdateReleaseSelector.SelectNotes`), newest first. Beta versions are left out when they are turned off. The release list is read once more when an update is found; without it, the notes of the offered version are shown.
+- Add a `VATSIM account` box to the settings (`SettingsWindow`) to sign in with VATSIM and to sign out on this computer. Opening VTSD Cloud or the first-start guide cancels a sign-in that still waits for the browser.
+- Give the magnetic variation in Demo (10 degrees east) and X-Plane Legacy (offset `0x02A0`, zero means unknown), so that `Magnetic north` works there. Without a variation, headings stay true and are marked `T`.
+- Display: with north up, turn the ownship symbol at the turn rate. Move the map after a quarter of a pixel instead of a whole one, also in straight flight with heading up.
 
 ## 0.17.0-rc.4 - 2026-12-28
 - Server: refuse a change of the planned fuel or to a dry hookup while the last portion after `HOLD` or a stop is still being counted, or after either aircraft has moved fuel. A change to a dry hookup at that moment counted the portion as zero.
