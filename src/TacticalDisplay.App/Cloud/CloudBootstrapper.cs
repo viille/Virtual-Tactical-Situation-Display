@@ -18,6 +18,7 @@ public static class CloudBootstrapper
         services.AddSingleton<ILocalCollectionCache>(_ => new LocalCollectionCache(Path.Combine(AppDataPaths.CacheDirectory, "collections")));
         services.AddSingleton<CloudOverlaySettingsStore>(_ => new(Path.Combine(AppDataPaths.ApplicationDataDirectory, "cloud-overlays.json")));
         services.AddSingleton<CloudPreferencesStore>(_ => new(Path.Combine(AppDataPaths.ApplicationDataDirectory, "cloud-settings.json")));
+        services.AddSingleton<CloudSessionMonitor>();
         services.AddHttpClient<VtsdCloudClient>();
         services.AddSingleton<CloudTelemetryConsent>();
         services.AddSingleton<ICloudTelemetryService, CloudTelemetryService>();

@@ -2,6 +2,10 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## Unreleased
+- Show `VATSIM SIGN-IN EXPIRED` in the status bar when VTSD Cloud no longer accepts the session, at the start or while VTSD runs (`CloudSessionMonitor`). A click opens the `VATSIM account` box. The refused token is kept, so the warning returns at each start until the user signs in or disconnects. Not shown when offline or after a sign-out.
+- A cancelled or failed sign-in returns to the state from before it, instead of always to signed out.
+
 ## 0.17.0-rc.5 - 2026-12-28
 - Show the notes of every version between the installed and the offered one in the update window (`UpdateReleaseSelector.SelectNotes`), newest first. Beta versions are left out when they are turned off. The release list is read once more when an update is found; without it, the notes of the offered version are shown.
 - Add a `VATSIM account` box to the settings (`SettingsWindow`) to sign in with VATSIM and to sign out on this computer. Opening VTSD Cloud or the first-start guide cancels a sign-in that still waits for the browser.

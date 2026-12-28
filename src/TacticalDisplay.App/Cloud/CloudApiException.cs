@@ -8,6 +8,8 @@ public sealed class CloudApiException : Exception
         : base(message, inner) { StatusCode = statusCode; ErrorCode = errorCode; IsNetworkError = isNetworkError; }
     public HttpStatusCode? StatusCode { get; }
     public string? ErrorCode { get; }
+    /// <summary>The answer of VTSD Cloud itself. A 401 without its code can come from a network in between.</summary>
+    public bool IsSessionRejected => IsUnauthorized && ErrorCode == "UNAUTHORIZED";
     public bool IsUnauthorized => StatusCode == HttpStatusCode.Unauthorized;
     public bool IsRateLimited => StatusCode == HttpStatusCode.TooManyRequests;
     public bool IsNetworkError { get; }

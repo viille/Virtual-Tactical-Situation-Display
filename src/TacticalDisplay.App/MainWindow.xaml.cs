@@ -340,6 +340,12 @@ public partial class MainWindow : Window
         _settingsWindow?.ShowHotkeys();
     }
 
+    private void OnVatsimSessionExpiredClick(object sender, RoutedEventArgs e)
+    {
+        if (_settingsWindow is not { IsActive: true }) OnSettingsRequested(sender, e);
+        _settingsWindow?.ShowVatsimAccount();
+    }
+
     private void OnSettingsRequested(object? sender, EventArgs e)
     {
         if (_settingsWindow is { } open)

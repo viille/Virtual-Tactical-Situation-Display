@@ -149,6 +149,8 @@ TacticalLink shares your simulator position directly with nearby VTSD users. It 
 
 Open the settings > `Online` > `VATSIM account` to sign in with VATSIM. `DISCONNECT VATSIM` in the same place signs you out on this computer. It does not delete your VTSD Cloud account.
 
+A sign-in lasts 30 days. When it has expired, the status bar shows `VATSIM SIGN-IN EXPIRED`. Click it to sign in again.
+
 Press `OPEN VTSD CLOUD` on the same tab to:
 
 - sync the collections you have access to, and redeem share codes for more

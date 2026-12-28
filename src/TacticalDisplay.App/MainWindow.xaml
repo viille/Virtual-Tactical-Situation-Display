@@ -1305,6 +1305,17 @@
                         </ControlTemplate>
                     </Button.Template>
                 </Button>
+                <Button Click="OnVatsimSessionExpiredClick" Focusable="False" Cursor="Hand"
+                        ToolTip="TacticalLink, shared maps, and shared kneepads need it. Click to sign in again, or to disconnect VATSIM."
+                        Visibility="{Binding IsVatsimSessionExpired, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="Transparent">
+                                <TextBlock Text="VATSIM SIGN-IN EXPIRED" TextDecorations="Underline" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#F0C060" Margin="8,0" />
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
                 <Button Click="OnAckHotkeyNoticeClick" Focusable="False" Cursor="Hand"
                         ToolTip="A warning sounds until you acknowledge it. Click to choose a key or button for ACK, or to turn this reminder off."
                         Visibility="{Binding HasAckHotkeyNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
