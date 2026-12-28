@@ -2,6 +2,9 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## Unreleased
+- Show the notes of every version between the installed and the offered one in the update window (`UpdateReleaseSelector.SelectNotes`), newest first. Beta versions are left out when they are turned off. The release list is read once more when an update is found; without it, the notes of the offered version are shown.
+
 ## 0.17.0-rc.4 - 2026-12-28
 - Server: refuse a change of the planned fuel or to a dry hookup while the last portion after `HOLD` or a stop is still being counted, or after either aircraft has moved fuel. A change to a dry hookup at that moment counted the portion as zero.
 - Server: keep the amount that the tanker chose when a refueling is changed to a dry hookup and back (`ApprovedKg`), and check it again. The full request came back instead.
