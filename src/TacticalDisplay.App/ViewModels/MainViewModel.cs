@@ -507,6 +507,11 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         UpdateAarPanel();
     }
 
+    public void OpenTacticalLinkMenu()
+    {
+        if (!ShowTacticalLinkMenu) ToggleTacticalLinkMenu();
+    }
+
     public void CloseUtilityPanel()
     {
         ShowTacticalLinkMenu = false;

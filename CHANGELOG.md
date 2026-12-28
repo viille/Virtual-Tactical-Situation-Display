@@ -2,9 +2,6 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
-## Unreleased
-- Show the AAR Bridge box in the settings also in Demo and with X-Plane when the installed bridge needs an update (`ShowAarBridgeSettings`). It was hidden unless MSFS was selected, although the update needs no connection. The box stays after the update to show the result.
-
 ## 0.17.0-rc.5 - 2026-12-28
 - Show the notes of every version between the installed and the offered one in the update window (`UpdateReleaseSelector.SelectNotes`), newest first. Beta versions are left out when they are turned off. The release list is read once more when an update is found; without it, the notes of the offered version are shown.
 - Add a `VATSIM account` box to the settings (`SettingsWindow`) to sign in with VATSIM and to sign out on this computer. Opening VTSD Cloud or the first-start guide cancels a sign-in that still waits for the browser.

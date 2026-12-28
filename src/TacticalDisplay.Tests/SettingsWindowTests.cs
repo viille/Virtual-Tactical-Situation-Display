@@ -125,6 +125,10 @@ public sealed class SettingsWindowTests
             Assert.True(viewModel.HasMsfsAarBridgeNotice);
             Assert.True(viewModel.ShowAarBridgeSettings);
             layOut();
+            viewModel.OpenTacticalLinkMenu();
+            viewModel.OpenTacticalLinkMenu();
+            Assert.True(viewModel.ShowTacticalLinkMenu);
+            viewModel.CloseUtilityPanel();
 
             viewModel.InstallMsfsAarBridgeCommand.Execute(null);
             Wait(Task.Run(async () => { while (viewModel.HasMsfsAarBridgeNotice) await Task.Delay(20); }));

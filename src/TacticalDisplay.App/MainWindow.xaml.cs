@@ -334,6 +334,13 @@ public partial class MainWindow : Window
         Activate();
     }
 
+    private void OnAarBridgeNoticeClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.OpenTacticalLinkMenu();
+        // The panel has no size until it has been laid out.
+        Dispatcher.BeginInvoke(() => AarBridgeNotice.BringIntoView(), DispatcherPriority.Loaded);
+    }
+
     private void OnAckHotkeyNoticeClick(object sender, RoutedEventArgs e)
     {
         if (_settingsWindow is not { IsActive: true }) OnSettingsRequested(sender, e);
