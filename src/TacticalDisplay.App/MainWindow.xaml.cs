@@ -358,6 +358,7 @@ public partial class MainWindow : Window
 
         var window = new SettingsWindow(_viewModel, _hotkeyService) { Owner = this };
         window.OpenCloudRequested += (_, _) => OpenCloud();
+        window.VatsimAccountChanged += async (_, _) => await LoadCloudOverlaysAsync();
         window.FirstStartGuideRequested += async (_, _) =>
         {
             ShowFirstStartGuide(isFirstStart: false);
@@ -475,6 +476,7 @@ public partial class MainWindow : Window
     {
         try
         {
+            _settingsWindow?.CancelVatsimSignIn();
             var cloud = TacticalDisplay.App.Cloud.CloudBootstrapper.Provider.GetRequiredService<TacticalDisplay.App.Cloud.CloudSettingsViewModel>();
             new FirstStartWindow(_viewModel, cloud, isFirstStart) { Owner = DialogOwner, Topmost = Topmost }.ShowDialog();
         }
@@ -489,6 +491,7 @@ public partial class MainWindow : Window
     {
         try
         {
+            _settingsWindow?.CancelVatsimSignIn();
             new CloudSettingsWindow { Owner = DialogOwner }.ShowDialog();
             await LoadCloudOverlaysAsync();
         }
