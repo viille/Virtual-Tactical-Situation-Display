@@ -54,7 +54,7 @@ public partial class OpenFreeMapControl : UserControl
         nameof(Picture),
         typeof(TacticalPicture),
         typeof(OpenFreeMapControl),
-        new PropertyMetadata(null, OnMapStateChanged));
+        new PropertyMetadata(null, OnPictureChanged));
 
     public static readonly DependencyProperty SettingsProperty = DependencyProperty.Register(
         nameof(Settings),
@@ -95,6 +95,16 @@ public partial class OpenFreeMapControl : UserControl
     {
         _paused = paused;
         UpdateMapState();
+    }
+
+    /// <summary>With north up, a picture with only a new heading does not change the map.</summary>
+    private static void OnPictureChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var map = (OpenFreeMapControl)d;
+        if (map.Settings?.OrientationMode == ScopeOrientationMode.NorthUp &&
+            e.OldValue is TacticalPicture previous && e.NewValue is TacticalPicture picture &&
+            ReferenceEquals(previous.Targets, picture.Targets)) return;
+        map.UpdateMapState();
     }
 
     private static void OnMapStateChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -520,6 +530,8 @@ public partial class OpenFreeMapControl : UserControl
             const steadyMapUpdateIntervalMs = 500;
             const bearingUpdateThresholdDeg = 0.04;
             const zoomUpdateThreshold = 0.003;
+            // Whole pixels are seen as jumps when the map does not turn: with north up and in straight flight.
+            const shiftUpdateThresholdPixels = 0.25;
             let lastAppliedBearingDeg = null;
             let lastMapUpdateAt = -Infinity;
             let pendingState = null;
@@ -623,7 +635,7 @@ public partial class OpenFreeMapControl : UserControl
               if (lastAppliedBearingDeg !== null &&
                   bearingDelta(state.bearingDeg, lastAppliedBearingDeg) < bearingUpdateThresholdDeg &&
                   Math.abs(zoom - map.getZoom()) < zoomUpdateThreshold &&
-                  mapShiftPixels(state) < 1) {
+                  mapShiftPixels(state) < shiftUpdateThresholdPixels) {
                 return;
               }
 
@@ -668,11 +680,11 @@ public partial class OpenFreeMapControl : UserControl
 
             // Mapbox keeps native render resources alive while jumpTo calls are queued. The map is therefore moved
             // at most once per frame of the screen, and only when the change can be seen: in a turn, or when
-            // the aircraft has flown at least a pixel. On long ranges that is once or twice a second.
+            // the aircraft has flown at least a quarter of a pixel. New positions come about ten times a second.
             const isMoving = state => lastAppliedBearingDeg === null || !map ||
               bearingDelta(state.bearingDeg, lastAppliedBearingDeg) >= bearingUpdateThresholdDeg ||
               Math.abs(calculateZoom(state) - map.getZoom()) >= zoomUpdateThreshold ||
-              mapShiftPixels(state) >= 1;
+              mapShiftPixels(state) >= shiftUpdateThresholdPixels;
 
             const requestMapFrame = () => {
               if (frameRequest === null) frameRequest = requestAnimationFrame(onMapFrame);
