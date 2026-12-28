@@ -25,6 +25,8 @@ public sealed class QraViewModel : ViewModelBase
     private readonly Action<string> _intercept;
     private readonly CancellationToken _token;
     private readonly HashSet<long> _intercepted = [];
+    /// <summary>Ends when the pilot turns it off, so that a late answer is not used after it is turned on again.</summary>
+    private CancellationTokenSource? _session;
     private QraScramble? _interceptScramble;
     private string? _interceptId;
     private IReadOnlyList<QraScramble>? _scrambles;
@@ -56,6 +58,10 @@ public sealed class QraViewModel : ViewModelBase
         get => _isOn;
         private set
         {
+            _session?.Cancel();
+            _session?.Dispose();
+            _session = value ? CancellationTokenSource.CreateLinkedTokenSource(_token) : null;
+            _isLoadingScrambles = _isLoadingPositions = false;
             _scrambles = null;
             _positions = null;
             _hasFailed = _hasPositionsFailed = false;
@@ -76,25 +82,27 @@ public sealed class QraViewModel : ViewModelBase
     /// <param name="isLive">False during a replay.</param>
     public void Update(bool isLive, DateTimeOffset now)
     {
-        if (!IsOn || !isLive)
+        if (_session is not { } session || !isLive)
         {
             IsCaution = false;
             Text = IsOn ? "QRA: NOT SHOWN IN A REPLAY" : string.Empty;
             return;
         }
 
-        if (_scrambles is not { } scrambles)
+        if (_scrambles is not { } loaded)
         {
-            if (!_hasFailed && !_isLoadingScrambles) _ = LoadScramblesAsync();
+            if (!_hasFailed && !_isLoadingScrambles) _ = LoadScramblesAsync(session);
             IsCaution = _hasFailed;
             Text = _hasFailed ? "QRA: LIST NOT AVAILABLE - TURN QRA OFF AND ON" : "QRA: LOADING";
             return;
         }
 
-        if (scrambles.Count > 0 && !_isLoadingPositions && (now - _positionsRequestedAt).Duration() >= RefreshInterval) _ = LoadPositionsAsync(scrambles, now);
+        // The list is read only once, so a scramble also gets too old while it is shown.
+        var scrambles = loaded.Where(scramble => now - scramble.CreatedAt < MaxAge).ToArray();
+        if (scrambles.Length > 0 && !_isLoadingPositions && (now - _positionsRequestedAt).Duration() >= RefreshInterval) _ = LoadPositionsAsync(session, scrambles, now);
         var positions = now - _positionsAt <= PositionMaxAge ? _positions : null;
         // With several, only the pilot knows which one is theirs.
-        if (scrambles is [var only]) Intercept(only);
+        if (loaded.Count == 1 && scrambles is [var only]) Intercept(only);
         var lines = scrambles.Take(MaxShown).Select(scramble => Describe(scramble, positions)).ToArray();
         IsCaution = lines.Any(line => line.IsCaution);
         Text = lines.Length == 0 ? "QRA: NO ACCEPTED SCRAMBLE" : string.Join("\n", lines.Select(line => line.Text));
@@ -132,48 +140,48 @@ public sealed class QraViewModel : ViewModelBase
     }
 
     /// <summary>One query to vFiAF each time the pilot turns it on.</summary>
-    private async Task LoadScramblesAsync()
+    private async Task LoadScramblesAsync(CancellationTokenSource session)
     {
         _isLoadingScrambles = true;
+        var token = session.Token;
         try
         {
-            var scrambles = await Task.Run(() => _service.LoadAcceptedAsync(_token), _token);
-            if (!IsOn) return;
-            _scrambles = scrambles.Where(scramble => DateTimeOffset.UtcNow - scramble.CreatedAt < MaxAge).ToArray();
+            var scrambles = await Task.Run(() => _service.LoadAcceptedAsync(token), token);
+            if (session == _session) _scrambles = scrambles.Where(scramble => DateTimeOffset.UtcNow - scramble.CreatedAt < MaxAge).ToArray();
         }
-        catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            _hasFailed = true;
+            if (session == _session) _hasFailed = true;
             DataSourceDebugLog.Info("QRA", $"Scrambles unavailable | {ex.Message}");
         }
         finally
         {
-            _isLoadingScrambles = false;
+            if (session == _session) _isLoadingScrambles = false;
         }
     }
 
-    private async Task LoadPositionsAsync(IReadOnlyList<QraScramble> scrambles, DateTimeOffset now)
+    private async Task LoadPositionsAsync(CancellationTokenSource session, IReadOnlyList<QraScramble> scrambles, DateTimeOffset now)
     {
+        var token = session.Token;
         _isLoadingPositions = true;
         _positionsRequestedAt = now;
         try
         {
             var url = _settings.VatsimDataFeedUrl;
             var callsigns = scrambles.Select(scramble => scramble.Callsign).ToArray();
-            var positions = await Task.Run(() => _service.LoadPositionsAsync(url, callsigns, _token), _token);
-            // It may have been turned off and on again, with other targets.
-            if (ReferenceEquals(scrambles, _scrambles)) (_positions, _positionsAt) = (positions, now);
+            var positions = await Task.Run(() => _service.LoadPositionsAsync(url, callsigns, token), token);
+            if (session == _session) (_positions, _positionsAt) = (positions, now);
         }
-        catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            _hasPositionsFailed = true;
+            if (session == _session) _hasPositionsFailed = true;
             DataSourceDebugLog.Info("QRA", $"Target positions unavailable | {ex.Message}");
         }
         finally
         {
-            _isLoadingPositions = false;
+            if (session == _session) _isLoadingPositions = false;
         }
     }
 }

@@ -36,12 +36,34 @@ public sealed class AarSeveralReceiversTests
         Assert.Equal(("QUEUE 2 · 1200 KG", "HAS TO WAIT", 2), (panel.QueueTitle, panel.AcceptText, panel.Queue.Count));
         Assert.False(view.Aar.CanAcceptRequest);
 
+        var first = panel.OperationId;
         Assert.Null(WebAarPanel.Execute(view.Aar, "select-station:Right:" + second));
+        Assert.Equal(second, view.Panel.OperationId);
         Assert.Equal(("RIGHT HOSE", "HORNET2"), (view.Panel.StationText, view.Panel.PartnerTitle));
         Assert.EndsWith(" HORNET2", view.Panel.StepText);
         // A late tap on the tablet was for the other receiver.
-        Assert.Equal(WebAarPanel.Changed, WebAarPanel.Execute(view.Aar, "disconnect:DISCONNECT HORNET1"));
-        Assert.Equal(WebAarPanel.Changed, WebAarPanel.Execute(view.Aar, "step:STOP FUEL HORNET1"));
+        Assert.Equal(WebAarPanel.Changed, WebAarPanel.Execute(view.Aar, $"disconnect:{first}:DISCONNECT HORNET1"));
+        Assert.Equal(WebAarPanel.Changed, WebAarPanel.Execute(view.Aar, $"step:{first}:STOP FUEL HORNET1"));
+        Assert.Equal(WebAarPanel.Changed, WebAarPanel.Execute(view.Aar, $"set-plan:{first}:"));
+        Assert.Null(WebAarPanel.Execute(view.Aar, $"set-plan:{second}:"));
+    }
+
+    /// <summary>These buttons say the same for each receiver, so only the id tells whom a late tap was for.</summary>
+    [Fact]
+    public async Task ALateTapIsNotForTheReceiverThatIsShownNow()
+    {
+        var fleet = await Fleet.CreateAsync();
+        var first = await fleet.AcceptAsync("hornet1", 600);
+        var second = await fleet.AcceptAsync("hornet2", 600);
+        using var view = new PanelView(fleet, "tanker");
+        var tapped = view.Panel;
+        Assert.Equal((first, first, first), (tapped.OperationId, tapped.NextOperationId, tapped.StepId));
+        string[] Commands(string id) => [$"operation-mode:{id}:{tapped.ModeText}", $"set-plan:{id}:", $"return-next:{id}:{tapped.BackToQueueText}"];
+
+        Assert.Null(WebAarPanel.Execute(view.Aar, "select-station:Right:" + second));
+        Assert.Equal((tapped.ModeText, tapped.BackToQueueText), (view.Panel.ModeText, view.Panel.BackToQueueText));
+        Assert.All(Commands(first), command => Assert.Equal(WebAarPanel.Changed, WebAarPanel.Execute(view.Aar, command)));
+        Assert.All(Commands(second), command => Assert.Null(WebAarPanel.Execute(view.Aar, command)));
     }
 
     [Theory]

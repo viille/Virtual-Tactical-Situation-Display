@@ -262,6 +262,30 @@ public sealed class CloudIntegrationTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CollectionIsLoadedAgainWhenTheAccessReturns(bool keepsOfflineCopy)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "vtsd-return-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var content = new CloudContentStore(new LocalCollectionCache(root));
+            var collection = new Collection { Slug = "shared", CurrentVersion = "1", CachedVersion = "1", CacheOffline = keepsOfflineCopy };
+            await content.StoreAuthorizedContentAsync(collection, [], [], keepsOfflineCopy);
+            content.ReconcileOnlineAuthorization([collection]);
+            Assert.False(content.NeedsSync(collection));
+
+            content.ReconcileOnlineAuthorization([]);
+            content.ReconcileOnlineAuthorization([collection]);
+            Assert.True(content.NeedsSync(collection));
+            await content.StoreAuthorizedContentAsync(collection, [], [], keepsOfflineCopy);
+            Assert.True(content.HasContent("shared"));
+            Assert.False(content.NeedsSync(collection));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task OwnerCanForbidOfflineCopies()
     {

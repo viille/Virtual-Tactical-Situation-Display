@@ -17,13 +17,18 @@ public sealed class QraService : IDisposable
     internal const string ListUrl = "https://backend.virtualfiaf.org/qra";
     private const int MaxListBytes = 4 * 1024 * 1024;
 
+    /// <summary>The time limit of HttpClient ends when the headers arrive, so a body that stops would never end.</summary>
+    private static readonly TimeSpan PositionsTimeout = TimeSpan.FromSeconds(30);
+
     private readonly HttpClient _client;
+    private readonly TimeSpan _positionsTimeout;
 
     public QraService() : this(new HttpClient { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = MaxListBytes }) { }
 
-    internal QraService(HttpClient client)
+    internal QraService(HttpClient client, TimeSpan? positionsTimeout = null)
     {
         _client = client;
+        _positionsTimeout = positionsTimeout ?? PositionsTimeout;
         _client.DefaultRequestHeaders.UserAgent.ParseAdd("Tactical-Situation-Display");
     }
 
@@ -50,10 +55,12 @@ public sealed class QraService : IDisposable
     /// <returns>The targets that are online.</returns>
     public async Task<IReadOnlyList<QraTargetPosition>> LoadPositionsAsync(string url, IReadOnlyCollection<string> callsigns, CancellationToken token)
     {
-        using var response = await _client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(_positionsTimeout);
+        using var response = await _client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token).ConfigureAwait(false);
+        await using var stream = await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: limit.Token).ConfigureAwait(false);
         if (!document.RootElement.TryGetProperty("pilots", out var pilots) || pilots.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("The VATSIM data has no pilots.");
         var found = new List<QraTargetPosition>();
