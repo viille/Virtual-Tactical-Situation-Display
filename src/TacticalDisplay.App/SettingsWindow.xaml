@@ -515,6 +515,36 @@
                 <TabItem Header="Online">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="8,8,8,0">
+                            <GroupBox x:Name="VatsimAccount" Header="VATSIM account" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
+                                <GroupBox.Resources>
+                                    <Style x:Key="AccountButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Setter Property="HorizontalAlignment" Value="Left" />
+                                        <Setter Property="Margin" Value="0,8,8,0" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsBusy}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </GroupBox.Resources>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding AccountText, Mode=OneWay}" Foreground="#D9F2EC" TextWrapping="Wrap" />
+                                    <TextBlock Text="Needed for TacticalLink, shared maps, and shared kneepads."
+                                               Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               Visibility="{Binding CanSignIn, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <WrapPanel>
+                                        <Button Content="SIGN IN WITH VATSIM" Click="OnVatsimSignInClick" Style="{StaticResource AccountButtonStyle}"
+                                                Visibility="{Binding CanSignIn, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                        <Button Content="CANCEL" Click="OnVatsimCancelClick" Margin="0,8,8,0"
+                                                Visibility="{Binding IsSigningIn, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                        <Button Content="DISCONNECT VATSIM" Click="OnVatsimDisconnectClick" Style="{StaticResource AccountButtonStyle}"
+                                                Visibility="{Binding CanSignOut, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    </WrapPanel>
+                                    <TextBlock Text="Disconnecting signs you out on this computer and ends TacticalLink. It does not delete your VTSD Cloud account, and you can sign in again at any time."
+                                               Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,8,0,0"
+                                               Visibility="{Binding CanSignOut, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <TextBlock x:Name="VatsimAccountProblem" Foreground="#F0C060" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
+                                </StackPanel>
+                            </GroupBox>
+
                             <GroupBox Header="Callsigns from VATSIM" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
                                 <StackPanel>
                                     <CheckBox Content="Show the VATSIM callsigns of the traffic"
@@ -551,7 +581,7 @@
 
                             <GroupBox Header="VTSD Cloud" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">
                                 <StackPanel>
-                                    <TextBlock Text="Sign in with VATSIM to get shared maps and kneepads and to use TacticalLink."
+                                    <TextBlock Text="Sync shared maps and kneepads, and redeem share codes."
                                                Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,0,0,6" />
                                     <Button Content="OPEN VTSD CLOUD" Click="OnOpenCloudClick" HorizontalAlignment="Left" Margin="0,4,0,0" />
                                 </StackPanel>
