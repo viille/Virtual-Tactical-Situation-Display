@@ -3154,15 +3154,15 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _headingSmoother.GetHeading(ownship.HeadingDeg, ownship.Timestamp, ownship.SessionGeneration, DateTimeOffset.UtcNow);
 
     /// <summary>
-    /// Without the map, the timer draws the frames of a turn. The map fills in the frames of a turn itself and the scope follows it,
-    /// so then, and in straight flight, a slower pace is enough. CompositionTarget.Rendering is no use for this:
-    /// on some computers it comes only 25 times a second.
+    /// The timer draws the frames of a turn: of the whole scope, or with north up of the ownship symbol. With heading up the map
+    /// fills in the frames of a turn itself and the scope follows it, so then, and in straight flight, a slower pace is enough.
+    /// CompositionTarget.Rendering is no use for this: on some computers it comes only 25 times a second.
     /// </summary>
     private void FollowTurn(double heading)
     {
         if (_picture is { } shown && Math.Abs(GeoMath.SignedRelativeBearingDeg(shown.Ownship.HeadingDeg, heading)) >= VisibleHeadingChangeDeg)
             _headingMovedAt = Stopwatch.GetTimestamp();
-        var drawsTurn = Settings is { OrientationMode: ScopeOrientationMode.HeadingUp, ShowMapLayer: false } && _headingMovedAt != 0 &&
+        var drawsTurn = Settings is not { OrientationMode: ScopeOrientationMode.HeadingUp, ShowMapLayer: true } && _headingMovedAt != 0 &&
             Stopwatch.GetElapsedTime(_headingMovedAt) < TurnEndDelay;
         // The timer comes at most once in 15.6 ms and always a little late.
         var interval = drawsTurn ? TimeSpan.FromMilliseconds(900 / Settings.EffectiveTurnRateHz) : SteadyFrameInterval;
