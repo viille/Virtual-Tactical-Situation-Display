@@ -59,9 +59,10 @@ public sealed class UpdateCheckService
             : null;
         var assetDownloadUrl = ResolveAppAssetDownloadUrl(root);
         var assetSha256DownloadUrl = ResolveAssetDownloadUrl(root, AppAssetSha256Name);
-        var releaseNotes = root.TryGetProperty("body", out var bodyProperty)
-            ? bodyProperty.GetString()
+        using var allReleases = latestVersion.CompareTo(currentVersion) > 0
+            ? await ReadReleasesForNotesAsync(client, cancellationToken)
             : null;
+        var releaseNotes = UpdateReleaseSelector.SelectNotes(allReleases?.RootElement, selected, currentVersion, includePrereleases);
 
         return new UpdateCheckResult(
             currentVersion,
@@ -71,6 +72,23 @@ public sealed class UpdateCheckService
             assetDownloadUrl,
             assetSha256DownloadUrl,
             releaseNotes);
+    }
+
+    /// <summary>Returns null when the list cannot be read; the update is then offered with its own notes only.</summary>
+    private static async Task<JsonDocument?> ReadReleasesForNotesAsync(HttpClient client, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await client.GetAsync(UpdateReleaseSelector.NotesApiUri, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            DataSourceDebugLog.Warn("Update", $"Notes of earlier versions could not be read | {ex.Message}");
+            return null;
+        }
     }
 
     public async Task<bool> DownloadAndStartUpdateAsync(
@@ -291,7 +309,7 @@ public sealed record UpdateCheckResult(
     Uri ReleaseUri,
     Uri? AssetDownloadUri,
     Uri? AssetSha256DownloadUri,
-    string? ReleaseNotes)
+    IReadOnlyList<VersionNotes> ReleaseNotes)
 {
     public bool IsDowngrade => LatestVersion.CompareTo(CurrentVersion) < 0;
 }

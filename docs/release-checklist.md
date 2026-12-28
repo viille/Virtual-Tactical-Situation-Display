@@ -8,7 +8,7 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - The TacticalLink server is updated separately if `src/TacticalLink.Server` or `src/TacticalLink.Contracts` has changed.
 
 ## App
-- The update window shows the release notes to the end, and Later leaves VTSD running.
+- The update window shows the release notes to the end, with those of every skipped version under its own heading, and Later leaves VTSD running.
 - `Check for Updates` in the settings offers a newer version, says when there is none, and reports a missing network connection.
 - An update succeeds, and a damaged file leaves the installed version in place without a Windows error window.
 - The beta setting is remembered after a restart. Turning it off in a candidate build offers the final version, and going back works.
