@@ -2,7 +2,7 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
-## Unreleased
+## 0.17.0-rc.4 - 2026-12-28
 - Server: refuse a change of the planned fuel or to a dry hookup while the last portion after `HOLD` or a stop is still being counted, or after either aircraft has moved fuel. A change to a dry hookup at that moment counted the portion as zero.
 - Server: keep the amount that the tanker chose when a refueling is changed to a dry hookup and back (`ApprovedKg`), and check it again. The full request came back instead.
 - The tablet sends the id of the refueling with each command for one receiver (`WebAarPanel.RunFor`). A late tap could reach another receiver when the button said the same for both. `BREAK AWAY` is still never refused.
