@@ -147,7 +147,9 @@ TacticalLink shares your simulator position directly with nearby VTSD users. It 
 
 ## VTSD Cloud
 
-Open the settings > `Online` > `VTSD Cloud` to sign in with VATSIM. You can then:
+Open the settings > `Online` > `VATSIM account` to sign in with VATSIM. `DISCONNECT VATSIM` in the same place signs you out on this computer. It does not delete your VTSD Cloud account.
+
+Press `OPEN VTSD CLOUD` on the same tab to:
 
 - sync the collections you have access to, and redeem share codes for more
 - see synced kneepad pages and map features in VTSD

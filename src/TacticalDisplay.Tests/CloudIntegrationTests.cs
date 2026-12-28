@@ -573,6 +573,50 @@ public sealed class CloudIntegrationTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DisconnectingSignsOutOnThisComputerAlsoWhenOffline(bool offline)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "vtsd-disconnect-test-" + Guid.NewGuid().ToString("N"));
+        var requests = new List<string>();
+        try
+        {
+            var client = CreateClient(request =>
+            {
+                requests.Add($"{request.Method} {request.RequestUri!.AbsolutePath}");
+                if (request.RequestUri.AbsolutePath.EndsWith("/me", StringComparison.Ordinal))
+                    return Json(HttpStatusCode.OK, "{\"user\":{\"id\":\"1\",\"displayName\":\"Pilot\",\"vatsimCid\":\"123\"}}");
+                if (offline) throw new HttpRequestException("offline");
+                return Json(HttpStatusCode.OK, "{\"collections\":[]}");
+            }, "session");
+            var telemetry = new RecordingTelemetry(); var cache = new LocalCollectionCache(Path.Combine(root, "cache")); var content = new CloudContentStore(cache);
+            var overlays = new CloudOverlaySettingsStore(Path.Combine(root, "overlays.json")); var preferences = new CloudPreferencesStore(Path.Combine(root, "preferences.json"));
+            var collections = new CollectionService(client, new KneepadSyncService(client), new MapFeatureSyncService(client), cache, content, telemetry);
+            var tokens = new MemoryTokenStore("session");
+            var auth = new AuthService(client, new DeviceLoginService(client, TimeSpan.Zero), tokens, telemetry);
+            await auth.InitializeAsync(CancellationToken.None);
+            using var account = new CloudSettingsViewModel(auth, collections, overlays, preferences, telemetry, new CloudStartupService(auth, collections, overlays, preferences, telemetry, content));
+            Assert.True(account.CanSignOut);
+            Assert.False(account.CanSignIn);
+            Assert.Contains("CID 123", account.AccountText);
+            preferences.Save(new CloudPreferences { AutoSyncEnabled = true });
+            account.ReloadAutoSync();
+            Assert.True(account.AutoSyncEnabled);
+
+            await account.SignOutAsync(CancellationToken.None);
+
+            Assert.False(account.CanSignOut);
+            Assert.True(account.CanSignIn);
+            Assert.False(account.IsBusy);
+            Assert.Null(await tokens.GetSessionTokenAsync());
+            Assert.Contains("POST /api/v1/auth/logout", requests);
+            // The account itself stays.
+            Assert.DoesNotContain(requests, request => request.StartsWith("DELETE", StringComparison.Ordinal));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task OnlineAuthorizationRemovesStalePrivateContentFromSessionButKeepsOfflineCache()
     {

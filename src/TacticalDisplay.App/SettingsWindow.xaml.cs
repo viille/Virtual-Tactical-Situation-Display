@@ -1,9 +1,12 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using Microsoft.Extensions.DependencyInjection;
+using TacticalDisplay.App.Cloud;
 using TacticalDisplay.App.Services;
 using TacticalDisplay.App.ViewModels;
 
@@ -15,12 +18,20 @@ public partial class SettingsWindow : Window
     private static int _lastTab;
     private readonly MainViewModel _viewModel;
     private readonly GlobalHotkeyService _hotkeyService;
+    private readonly CloudSettingsViewModel _account;
+    private CancellationTokenSource? _signIn;
 
     public SettingsWindow(MainViewModel viewModel, GlobalHotkeyService hotkeyService)
     {
         InitializeComponent();
         _hotkeyService = hotkeyService;
         DataContext = _viewModel = viewModel;
+        VatsimAccount.DataContext = _account = CloudBootstrapper.Provider.GetRequiredService<CloudSettingsViewModel>();
+        Closed += (_, _) =>
+        {
+            CancelVatsimSignIn();
+            _account.Dispose();
+        };
         Tabs.SelectedIndex = Math.Clamp(_lastTab, 0, Tabs.Items.Count - 1);
         StartHotkeys();
         var settings = viewModel.Settings;
@@ -34,6 +45,8 @@ public partial class SettingsWindow : Window
     }
 
     public event EventHandler? OpenCloudRequested;
+    /// <summary>The user signed in or out here, so other shared maps and kneepads may be available.</summary>
+    public event EventHandler? VatsimAccountChanged;
     public event EventHandler? FlightReportsRequested;
     public event EventHandler? ReplayFileRequested;
     public event EventHandler? FirstStartGuideRequested;
@@ -44,6 +57,44 @@ public partial class SettingsWindow : Window
 
     private void OnFirstStartGuideClick(object sender, RoutedEventArgs e) => FirstStartGuideRequested?.Invoke(this, EventArgs.Empty);
     private void OnOpenCloudClick(object sender, RoutedEventArgs e) => OpenCloudRequested?.Invoke(this, EventArgs.Empty);
+
+    private async void OnVatsimSignInClick(object sender, RoutedEventArgs e)
+    {
+        if (_account.IsBusy) return;
+        ShowVatsimProblem(null);
+        // VTSD Cloud may have changed it while this window was open.
+        _account.ReloadAutoSync();
+        using var signIn = _signIn = new CancellationTokenSource();
+        await _account.SignInAsync(uri => Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true }), signIn.Token);
+        _signIn = null;
+        if (!_account.IsSignedIn && !signIn.IsCancellationRequested) ShowVatsimProblem(_account.StatusText);
+        VatsimAccountChanged?.Invoke(this, EventArgs.Empty);
+        // The browser is in front after the sign-in.
+        if (IsVisible && !signIn.IsCancellationRequested) Activate();
+    }
+
+    private void OnVatsimCancelClick(object sender, RoutedEventArgs e) => CancelVatsimSignIn();
+
+    private async void OnVatsimDisconnectClick(object sender, RoutedEventArgs e)
+    {
+        if (_account.IsBusy) return;
+        ShowVatsimProblem(null);
+        _account.ReloadAutoSync();
+        // Not cancelled when the window closes: the user would stay signed in.
+        await _account.SignOutAsync(CancellationToken.None);
+        if (_account.CanSignOut) ShowVatsimProblem(_account.StatusText);
+        VatsimAccountChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Another window with its own sign-in must not open while this one waits for the browser.</summary>
+    public void CancelVatsimSignIn() => _signIn?.Cancel();
+
+    private void ShowVatsimProblem(string? text)
+    {
+        VatsimAccountProblem.Text = text ?? string.Empty;
+        VatsimAccountProblem.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void OnReplayClicked(object sender, RoutedEventArgs e) => ReplayFileRequested?.Invoke(this, EventArgs.Empty);
     private void OnFlightReportsClicked(object sender, RoutedEventArgs e) => FlightReportsRequested?.Invoke(this, EventArgs.Empty);
 
