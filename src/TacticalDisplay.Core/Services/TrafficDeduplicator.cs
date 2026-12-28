@@ -11,7 +11,8 @@ public sealed class TrafficDeduplicator
 
     public IReadOnlyList<TrafficContactState> SuppressDuplicates(
         IReadOnlyList<TrafficContactState> simulatorContacts,
-        IReadOnlyList<TrafficContactState> tacticalContacts)
+        IReadOnlyList<TrafficContactState> tacticalContacts,
+        List<string>? suppressedIds = null)
     {
         var claimedPeers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var result = new List<TrafficContactState>(simulatorContacts.Count);
@@ -39,6 +40,7 @@ public sealed class TrafficDeduplicator
             else { _associations[contact.Id] = match.Peer.Id; _confirmationCounts[contact.Id] = 1; }
             claimedPeers[match.Peer.Id] = contact.Id;
             if (_confirmationCounts[contact.Id] < 3) result.Add(contact);
+            else suppressedIds?.Add(contact.Id);
         }
 
         var active = simulatorContacts.Select(contact => contact.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);

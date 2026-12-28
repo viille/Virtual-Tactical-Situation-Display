@@ -96,6 +96,7 @@ public sealed record TrafficSnapshot(
     IReadOnlyList<TrafficContactState> Contacts,
     DateTimeOffset Timestamp)
 {
+    public IReadOnlyList<string> SuppressedDuplicateContactIds { get; init; } = [];
     public IReadOnlyList<string> SuppressedOwnshipContactIds { get; init; } = [];
 }
 

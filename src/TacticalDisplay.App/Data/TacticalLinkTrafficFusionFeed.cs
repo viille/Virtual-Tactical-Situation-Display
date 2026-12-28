@@ -55,7 +55,7 @@ public sealed class TacticalLinkTrafficFusionFeed : ITrafficDataFeed, IAarPoseSo
     private void OnSnapshotReceived(object? sender, TrafficSnapshot snapshot)
     {
         var fused = _fusion.Fuse(snapshot, _peerSource());
-        SnapshotReceived?.Invoke(this, snapshot with { Contacts = fused.Contacts });
+        SnapshotReceived?.Invoke(this, fused.ApplyTo(snapshot));
     }
 
     public async ValueTask DisposeAsync()
