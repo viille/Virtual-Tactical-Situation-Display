@@ -492,7 +492,7 @@
                             </GroupBox>
 
                             <GroupBox Header="AAR Bridge: Refueling in MSFS 2024" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8"
-                                      Visibility="{Binding ShowMsfsSettings, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                      Visibility="{Binding ShowAarBridgeSettings, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <StackPanel>
                                     <TextBlock Text="The bridge moves fuel between the tanks in air refueling. Without it you can still practise with DRY-HOOKUP."
                                                Foreground="#7CB9A9" TextWrapping="Wrap" Margin="0,0,0,6" />
