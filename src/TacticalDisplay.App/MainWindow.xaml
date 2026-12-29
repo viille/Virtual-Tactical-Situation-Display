@@ -552,19 +552,24 @@
                                                                 <DataTemplate>
                                                                     <DockPanel>
                                                                         <TextBlock DockPanel.Dock="Right" Text="{Binding Frequency}" FontWeight="SemiBold" Foreground="#D9F2EC" />
-                                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding PushNumber}" FontWeight="Bold" MinWidth="20" TextAlignment="Right" Margin="0,0,8,0"
-                                                                                   Foreground="{Binding DataContext.AtcBrush, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
-                                                                                   ToolTip="Push number: the same for everyone on TacticalLink">
-                                                                            <TextBlock.Style>
-                                                                                <Style TargetType="TextBlock">
+                                                                        <!-- The same badge as .atc-push on the tablet. -->
+                                                                        <Border DockPanel.Dock="Right" MinWidth="22" Margin="0,0,6,0" CornerRadius="3"
+                                                                                ToolTip="Push number: the same for everyone on TacticalLink">
+                                                                            <TextBlock Text="{Binding PushNumber}" FontWeight="Bold" TextAlignment="Center" Foreground="#071015" />
+                                                                            <Border.Style>
+                                                                                <Style TargetType="Border">
+                                                                                    <Setter Property="Background" Value="#A7DBFF" />
                                                                                     <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding PushNumber}" Value="{x:Null}">
+                                                                                            <Setter Property="Background" Value="Transparent" />
+                                                                                        </DataTrigger>
                                                                                         <DataTrigger Binding="{Binding DataContext.HasPushNumbers, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" Value="False">
                                                                                             <Setter Property="Visibility" Value="Collapsed" />
                                                                                         </DataTrigger>
                                                                                     </Style.Triggers>
                                                                                 </Style>
-                                                                            </TextBlock.Style>
-                                                                        </TextBlock>
+                                                                            </Border.Style>
+                                                                        </Border>
                                                                         <TextBlock Text="{Binding Callsign}" TextTrimming="CharacterEllipsis" Foreground="#B5CBD3" Margin="0,0,6,0" />
                                                                     </DockPanel>
                                                                 </DataTemplate>
@@ -743,17 +748,17 @@
                                             <TextBlock Text="INT arms intercept selection. Then click a target to show or clear intercept guidance. BE sets a bullseye by coordinates or clears the active bullseye." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="TACTICAL LINK AND AAR" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
-                                            <TextBlock Text="Open TAC for TacticalLink. Sign in to VTSD Cloud, then choose CONNECT TO TACTICAL LINK to share simulator position with nearby connected VTSD users. Cloud sign-in alone does not share position; DISCONNECT stops sharing." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
+                                            <TextBlock Text="Open TAC for TacticalLink. Press SIGN IN WITH VATSIM there the first time, then choose CONNECT TO TACTICAL LINK to share simulator position with nearby connected VTSD users. The sign-in alone does not share position; DISCONNECT stops sharing." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="Air refueling (AAR) is experimental. It is being rebuilt for 0.17 and has not been tested with two aircraft in a live simulator." TextWrapping="Wrap" Foreground="#F0C060" Margin="0,0,0,4" />
                                             <TextBlock Text="JOIN AS TANKER opens the refueling panel to the right of the radar. The large button is always the next step, and BREAK AWAY is always at the bottom. A receiver opens the panel with AAR, selects an available tanker, and sends a request. Choose DRY-HOOKUP to practice contact without fuel. SAY shows the radio call for each phase. Which roles you can use depends on the aircraft profile and the connection." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="Live fuel transfer in MSFS 2024 also requires the AAR Bridge installed in the Community2024 folder and an aircraft fuel system the bridge can read and write. Use INSTALL / UPDATE, then restart MSFS to load an updated WASM module. Dry Hookup remains available without live fuel support. The tanker hears a new request, contact, disconnect, and refueling complete. Both crews hear a breakaway. Turn the calls off under Settings, Sound." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="KNEEPAD, WEB AND CLOUD" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="KNEE / Ctrl+K opens the kneepad. Add pages with New; pages can contain mission text, an image, a briefing PDF, a URL or synced Cloud content. Use the arrows to change pages. Ctrl+PageUp / Ctrl+PageDown turn the pages of a PDF first. Enlarge a PDF with the mouse wheel or +, drag to move it, and press FIT to see the whole page. The PDF stays on this computer and is shown only here and on your paired tablet." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="WEB starts or stops the tablet display. When enabled, open the Web address in the footer on a device on the same local network and enter the tablet code shown under Settings, Online. Sign in through VTSD Cloud to sync authorized collections, share codes, kneepad pages and map features." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
+                                            <TextBlock Text="WEB starts or stops the tablet display. When enabled, open the Web address in the footer on a device on the same local network and enter the tablet code shown under Settings, Online. Sign in with VATSIM under Settings, Online, and use the VTSD Cloud tab to sync authorized collections, share codes, kneepad pages and map features." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="SETTINGS AND HELP" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
-                                            <TextBlock Text="In the settings, Display is for the map, ATC, and V-LARA, Colors for the map colors, and Traffic for the target symbols. Simulator has the connection and the AAR Bridge, Online has VATSIM, TacticalLink, Cloud, and the tablet, Sound has the alerts, and Hotkeys has the keys and buttons. Updates, privacy, and problem reports are under Support." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
+                                            <TextBlock Text="In the settings, Display is for the map, ATC, and V-LARA, Colors for the map colors, and Traffic for the target symbols. Simulator has the connection and the AAR Bridge, Online has VATSIM, TacticalLink, and the tablet, VTSD Cloud has the shared maps and kneepads, Sound has the alerts, and Hotkeys has the keys and buttons. Updates, privacy, and problem reports are under Support." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="Ctrl+H opens settings. Ctrl+D toggles declutter. Ctrl+T pins the window. Ctrl+K opens the kneepad. ? opens this guide. Click anywhere here to close it." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
                                             <TextBlock Text="VTSD is for simulator use only. It is not for real-world aviation, air traffic control or operational decision-making." TextWrapping="Wrap" Foreground="#9AFAD7" FontWeight="SemiBold" Margin="0,4,0,4" />
                                         </StackPanel>
@@ -1288,9 +1293,17 @@
                 <TextBlock Text="{Binding SimulatorFooterText}" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#9AFAD7" Margin="8,0" />
                 <TextBlock Text="{Binding WebDisplayText}" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#9AFAD7" Margin="8,0" />
                 <TextBlock Text="{Binding TacticalLinkStatusText}" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#9AFAD7" Margin="8,0" />
-                <TextBlock Text="AAR BRIDGE: ACTION NEEDED" ToolTip="{Binding MsfsAarBridgeNoticeText}"
-                           Visibility="{Binding HasMsfsAarBridgeNotice, Converter={StaticResource BooleanToVisibilityConverter}}"
-                           FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#F0C060" Margin="8,0" />
+                <Button Click="OnAarBridgeNoticeClick" Focusable="False" Cursor="Hand"
+                        ToolTip="{Binding MsfsAarBridgeNoticeText}"
+                        Visibility="{Binding HasMsfsAarBridgeNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="Transparent">
+                                <TextBlock Text="AAR BRIDGE: ACTION NEEDED" TextDecorations="Underline" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#F0C060" Margin="8,0" />
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
                 <TextBlock Text="RECORDING" ToolTip="VTSD records this flight for Tacview. The file stays on this computer."
                            Visibility="{Binding Flights.IsRecording, Converter={StaticResource BooleanToVisibilityConverter}}"
                            FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#F0C060" Margin="8,0" />
@@ -1301,6 +1314,17 @@
                         <ControlTemplate TargetType="Button">
                             <Border Background="Transparent">
                                 <TextBlock Text="FLIGHT REPORT READY" TextDecorations="Underline" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#F0C060" Margin="8,0" />
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+                <Button Click="OnVatsimSignInClick" Focusable="False" Cursor="Hand"
+                        ToolTip="TacticalLink, shared maps, and shared kneepads need it. Click to sign in again, or to disconnect VATSIM."
+                        Visibility="{Binding IsVatsimSessionExpired, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="Transparent">
+                                <TextBlock Text="VATSIM SIGN-IN EXPIRED" TextDecorations="Underline" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="#F0C060" Margin="8,0" />
                             </Border>
                         </ControlTemplate>
                     </Button.Template>
@@ -1371,6 +1395,22 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                        <Button Content="SIGN IN WITH VATSIM" Click="OnVatsimSignInClick" ToolTip="Opens the VATSIM account in the settings. Signing in does not share your position.">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Setter Property="Margin" Value="0,4" />
+                                    <Setter Property="Padding" Value="6,4" />
+                                    <Setter Property="Foreground" Value="#D9F2EC" />
+                                    <Setter Property="Background" Value="#283843" />
+                                    <Setter Property="BorderBrush" Value="#617480" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCloudSignedIn}" Value="False"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                        <DataTrigger Binding="{Binding IsTacticalLinkConnected}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
                         <Button Content="CONNECT TO TACTICAL LINK" Command="{Binding ConnectTacticalLinkCommand}" Margin="0,4,0,4">
                             <Button.Style>
                                 <Style TargetType="Button">
@@ -1421,7 +1461,7 @@
                         </Button>
                         <TextBlock Text="{Binding Path=Aar.TankerJoinStatusText}" TextWrapping="Wrap" Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}"
                                    Foreground="#D9F2EC" FontSize="11" Margin="0,0,0,10" />
-                        <StackPanel Visibility="{Binding HasMsfsAarBridgeNotice, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,0,0,8">
+                        <StackPanel x:Name="AarBridgeNotice" Visibility="{Binding HasMsfsAarBridgeNotice, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,0,0,8">
                             <TextBlock Text="{Binding MsfsAarBridgeNoticeText}" Foreground="#F0C060" TextWrapping="Wrap" Margin="0,0,0,4" />
                             <Button Content="UPDATE BRIDGE" Command="{Binding InstallMsfsAarBridgeCommand}" HorizontalAlignment="Left" Padding="6,4" />
                         </StackPanel>
@@ -1438,21 +1478,6 @@
                                             </MultiDataTrigger.Conditions>
                                             <Setter Property="Visibility" Value="Visible" />
                                         </MultiDataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-                        <Button Content="OPEN VTSD CLOUD" Click="OnOpenCloudClick" Margin="0,0,0,12">
-                            <Button.Style>
-                                <Style TargetType="Button">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Setter Property="Margin" Value="0,4" />
-                                    <Setter Property="Padding" Value="6,4" />
-                                    <Setter Property="Foreground" Value="#D9F2EC" />
-                                    <Setter Property="Background" Value="#283843" />
-                                    <Setter Property="BorderBrush" Value="#617480" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsCloudSignedIn}" Value="False"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </Button.Style>

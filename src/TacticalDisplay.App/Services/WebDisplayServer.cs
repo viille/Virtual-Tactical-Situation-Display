@@ -202,6 +202,13 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
             if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && path == "/api/snapshot")
             {
+                if (!IsCurrentPage(request))
+                {
+                    // A page from before an update runs its old script until it is loaded again. Pages without a version know this answer too.
+                    await WriteResponseAsync(stream, 401, "Unauthorized", "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"Page is out of date\"}", cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
                 var snapshot = await CaptureSnapshotAsync(request.Query("airspaces"), request.Query("mission"), request.Query("atc"), cancellationToken).ConfigureAwait(false);
                 var json = JsonSerializer.Serialize(snapshot, JsonOptions);
                 await WriteResponseAsync(stream, 200, "OK", "application/json; charset=utf-8", json, cancellationToken, compress: request.AcceptsGzip).ConfigureAwait(false);
@@ -337,8 +344,14 @@ public sealed class WebDisplayServer : IAsyncDisposable
         return 0;
     }
 
-    private string BuildIndexHtml() =>
-        IndexHtml.Replace("{{COMMAND_TOKEN}}", _access.CommandToken, StringComparison.Ordinal);
+    private string BuildIndexHtml() => BuildIndexHtml(_access.CommandToken);
+
+    internal static string BuildIndexHtml(string commandToken) => IndexHtml
+        .Replace("{{COMMAND_TOKEN}}", commandToken, StringComparison.Ordinal)
+        .Replace("{{PAGE_VERSION}}", PageVersion, StringComparison.Ordinal);
+
+    /// <summary>The pairing outlives an update, so an open page must be told to load the new one.</summary>
+    internal static bool IsCurrentPage(WebDisplayRequest request) => request.Query("page") == PageVersion;
 
     private static CommandRequest? ParseCommand(string body)
     {
@@ -622,6 +635,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
             Unicom = _viewModel.UnicomText
         }, airspaceRequest, imagePath);
     }
+
+    private static readonly string PageVersion = HashText(IndexHtml);
 
     private static string HashText(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)), 0, 8);
 
@@ -1338,10 +1353,11 @@ public sealed class WebDisplayServer : IAsyncDisposable
     .atc-unicom, .atc-row span:last-child { color: #d9f2ec; font-weight: 600; }
     .atc-note { color: #8ea5ad; }
     .atc-title { margin-top: 6px; color: var(--atc, #78beff); font-weight: 700; }
-    .atc-row { display: flex; gap: 6px; }
-    .atc-row span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .atc-row span:nth-child(2) { min-width: 20px; margin-right: 2px; text-align: right; color: var(--atc, #78beff); font-weight: 700; }
-    .atc-row.plain span:nth-child(2) { display: none; }
+    .atc-row { display: grid; grid-template-columns: minmax(0, 1fr) max-content max-content; gap: 6px; align-items: center; }
+    .atc-row.plain { grid-template-columns: minmax(0, 1fr) max-content; }
+    .atc-row span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .atc-push { min-width: 3ch; text-align: center; color: #071015; background: #a7dbff; font-weight: 700; border-radius: 3px; }
+    .atc-push:empty { background: transparent; }
     .readouts { position: absolute; top: 34px; left: 8px; right: 8px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none; }
     .bingo { padding: 3px 8px; border: 1px solid #355a56; background: rgba(7,16,21,0.7); color: #9afad7; font: 600 13px Consolas, monospace; white-space: pre-wrap; max-width: 100%; box-sizing: border-box; }
     .bingo[hidden] { display: none; }
@@ -1865,10 +1881,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 5000);
       try {
-        const query = `airspaces=${knownAirspaces.version}&mission=${knownMission.version}&atc=${knownAtc.version}`;
+        const query = `page={{PAGE_VERSION}}&airspaces=${knownAirspaces.version}&mission=${knownMission.version}&atc=${knownAtc.version}`;
         const response = await fetch(`/api/snapshot?${query}`, { cache: 'no-store', signal: controller.signal });
         if (response.status === 401) {
-          // The pairing code has changed; the page asks for the new one.
+          // The pairing code has changed, and the page asks for the new one, or VTSD has been updated since this page was loaded.
           location.reload();
           return;
         }
@@ -2613,22 +2629,32 @@ public sealed class WebDisplayServer : IAsyncDisposable
       panel.hidden = !snapshot.showAtcSectors;
       const key = JSON.stringify([snapshot.unicom, snapshot.atcListNote, snapshot.atcList]);
       if (key === atcListKey) return;
-      atcListKey = key;
       const list = document.getElementById('atcList');
+      const rows = document.createDocumentFragment();
       const row = (className, ...texts) => {
         const element = document.createElement('div');
         element.className = className;
         for (const text of texts) element.appendChild(document.createElement('span')).textContent = text;
-        list.appendChild(element);
+        rows.appendChild(element);
+        return element;
       };
-      list.replaceChildren();
       row('atc-unicom', snapshot.unicom || '');
       if (snapshot.atcListNote) row('atc-note', snapshot.atcListNote);
-      const numbered = (snapshot.atcList || []).some(group => group.positions.some(position => position.pushNumber));
+      const numbered = (snapshot.atcList || []).some(group => group.positions.some(position => position.pushNumber != null));
       for (const group of snapshot.atcList || []) {
         row('atc-title', group.title);
-        for (const position of group.positions) row(numbered ? 'atc-row' : 'atc-row plain', position.callsign, position.pushNumber ? String(position.pushNumber) : '', position.frequency);
+        for (const { callsign, pushNumber, frequency } of group.positions) {
+          if (!numbered) {
+            row('atc-row plain', callsign, frequency);
+            continue;
+          }
+          const badge = row('atc-row', callsign, pushNumber ?? '', frequency).children[1];
+          badge.className = 'atc-push';
+          if (pushNumber != null) badge.title = 'Push ' + pushNumber;
+        }
       }
+      list.replaceChildren(rows);
+      atcListKey = key;
     }
 
     // The refueling panel. The tablet opens and closes its own, so that it can be a second screen for the computer.

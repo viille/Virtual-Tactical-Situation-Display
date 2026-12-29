@@ -182,7 +182,7 @@ public sealed class MsfsAarBridgeInstallerTests
         Assert.False(Directory.Exists(Path.Combine(community, MsfsAarBridgeInstaller.PackageName)));
     }
 
-    private static string CreatePackage(string root, string name, string version)
+    internal static string CreatePackage(string root, string name, string version)
     {
         var package = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
         Directory.CreateDirectory(Path.Combine(package, "modules"));

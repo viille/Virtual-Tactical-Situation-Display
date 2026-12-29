@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using TacticalDisplay.App;
 using TacticalDisplay.App.Cloud;
+using TacticalDisplay.App.Data;
 using TacticalDisplay.App.Services;
 using TacticalDisplay.App.ViewModels;
 using TacticalDisplay.Core.Models;
@@ -75,6 +76,8 @@ public sealed class SettingsWindowTests
             Assert.True((bool)saved.GetValue(viewModel.Settings)!, name);
         }
 
+        UpdateBridgeInDemo(viewModel, () => LayOut(content));
+
         var guide = new FirstStartWindow(viewModel, CloudBootstrapper.Provider.GetRequiredService<CloudSettingsViewModel>(), isFirstStart: true);
         var steps = (FirstStartViewModel)guide.DataContext;
         var pages = Detach(guide);
@@ -104,6 +107,40 @@ public sealed class SettingsWindowTests
         Stop(viewModel);
         // The whole text, because an equality check shows only its start.
         Assert.True(errors.Text.Length == 0, errors.Text);
+    }
+
+    private static void UpdateBridgeInDemo(MainViewModel viewModel, Action layOut)
+    {
+        var root = System.IO.Directory.CreateTempSubdirectory("vtsd-bridge-").FullName;
+        try
+        {
+            var community = System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root, "Community2024")).FullName;
+            MsfsAarBridgeInstallerTests.CreatePackage(community, MsfsAarBridgeInstaller.PackageName, "1.0.0");
+            var source = viewModel.SelectedDataSource;
+            viewModel.SelectedDataSource = "Demo";
+            Assert.False(viewModel.ShowAarBridgeSettings);
+
+            viewModel.Settings.Msfs2024CommunityFolder = community;
+            viewModel.RefreshMsfsAarBridgeStatus();
+            Assert.True(viewModel.HasMsfsAarBridgeNotice);
+            Assert.True(viewModel.ShowAarBridgeSettings);
+            layOut();
+            viewModel.OpenTacticalLinkMenu();
+            viewModel.OpenTacticalLinkMenu();
+            Assert.True(viewModel.ShowTacticalLinkMenu);
+            viewModel.CloseUtilityPanel();
+
+            viewModel.InstallMsfsAarBridgeCommand.Execute(null);
+            Wait(Task.Run(async () => { while (viewModel.HasMsfsAarBridgeNotice) await Task.Delay(20); }));
+            Assert.Equal(MsfsAarBridgeInstaller.ReadBundledVersion(typeof(MainViewModel).Assembly), new MsfsAarBridgeInstaller().InspectInstalled(community)?.Version);
+            Assert.True(viewModel.ShowAarBridgeSettings);
+            viewModel.SelectedDataSource = source;
+        }
+        finally
+        {
+            viewModel.Settings.Msfs2024CommunityFolder = string.Empty;
+            System.IO.Directory.Delete(root, recursive: true);
+        }
     }
 
     private static void ShowReplay(MainViewModel viewModel)

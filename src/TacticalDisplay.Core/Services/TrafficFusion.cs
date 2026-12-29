@@ -16,8 +16,12 @@ public sealed class TrafficFusion
         _previousDirectTrackIds.Clear();
         _previousDirectTrackIds.UnionWith(directIds);
 
-        var unmatchedSimulator = _deduplicator.SuppressDuplicates(simulator.Contacts, direct);
-        return new TrafficFusionResult(unmatchedSimulator.Concat(direct).ToArray(), removed);
+        var suppressed = new List<string>();
+        var unmatchedSimulator = _deduplicator.SuppressDuplicates(simulator.Contacts, direct, suppressed);
+        return new TrafficFusionResult(unmatchedSimulator.Concat(direct).ToArray(), removed)
+        {
+            SuppressedDuplicateContactIds = suppressed
+        };
     }
 
     internal static TrafficContactState[] GetDirectContacts(IReadOnlyList<TacticalPeer> peers) => peers
@@ -47,4 +51,13 @@ public sealed class TrafficFusion
 
 public sealed record TrafficFusionResult(
     IReadOnlyList<TrafficContactState> Contacts,
-    IReadOnlyList<string> RemovedDirectTrackIds);
+    IReadOnlyList<string> RemovedDirectTrackIds)
+{
+    public IReadOnlyList<string> SuppressedDuplicateContactIds { get; init; } = [];
+
+    public TrafficSnapshot ApplyTo(TrafficSnapshot snapshot) => snapshot with
+    {
+        Contacts = Contacts,
+        SuppressedDuplicateContactIds = SuppressedDuplicateContactIds
+    };
+}

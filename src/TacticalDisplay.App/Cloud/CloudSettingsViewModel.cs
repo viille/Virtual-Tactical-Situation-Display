@@ -30,7 +30,7 @@ public sealed class CloudSettingsViewModel : ViewModelBase, IDisposable
         AuthStatus.SignedIn => $"Signed in with VATSIM\n{AuthState.User?.DisplayName} · CID {AuthState.User?.VatsimCid}",
         AuthStatus.SigningIn when AuthState.SignInCode is { } code => $"Waiting for browser login...\nApprove it only if the browser shows the code {code}.",
         AuthStatus.SigningIn => "Waiting for browser login...",
-        AuthStatus.SessionExpired => "Session expired. Sign in again.",
+        AuthStatus.SessionExpired => "Your VATSIM sign-in has expired. Sign in again.",
         AuthStatus.OfflineUnknown => "Account could not be verified while offline.",
         _ => "Not signed in"
     };
@@ -40,7 +40,7 @@ public sealed class CloudSettingsViewModel : ViewModelBase, IDisposable
     public bool IsSignedIn => AuthState.Status == AuthStatus.SignedIn;
     public bool CanSignIn => AuthState.Status is AuthStatus.SignedOut or AuthStatus.SessionExpired or AuthStatus.OfflineUnknown;
     public bool IsSigningIn => AuthState.Status == AuthStatus.SigningIn;
-    public bool CanSignOut => AuthState.Status is AuthStatus.SignedIn or AuthStatus.OfflineUnknown;
+    public bool CanSignOut => AuthState.Status is AuthStatus.SignedIn or AuthStatus.SessionExpired or AuthStatus.OfflineUnknown;
     public bool AutoSyncEnabled { get => _autoSyncEnabled; set => SetField(ref _autoSyncEnabled, value); }
     public Collection? SelectedCollection
     {
@@ -67,8 +67,6 @@ public sealed class CloudSettingsViewModel : ViewModelBase, IDisposable
         }
         catch (Exception ex) { CloudStatus = "Error"; StatusText = ex.Message; }
     }
-    /// <summary>For a view that stays open while another one can save the preferences.</summary>
-    public void ReloadAutoSync() => AutoSyncEnabled = _preferencesStore.Load().AutoSyncEnabled;
     public async Task SignInAsync(Action<Uri> openBrowser, CancellationToken ct) => await RunAsync(async () => { await _auth.SignInAsync(openBrowser, ct); await RefreshCoreAsync(ct); }, "Signed in.");
     public async Task SignOutAsync(CancellationToken ct) => await RunAsync(async () => { await _auth.SignOutAsync(ct); await RefreshCoreAsync(ct); }, "Signed out. Authorized cached content remains available offline.");
     public Task RefreshAsync(CancellationToken ct) => RunAsync(() => RefreshCoreAsync(ct), "Collections refreshed.");

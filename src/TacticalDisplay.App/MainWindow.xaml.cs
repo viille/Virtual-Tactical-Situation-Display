@@ -334,10 +334,23 @@ public partial class MainWindow : Window
         Activate();
     }
 
+    private void OnAarBridgeNoticeClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.OpenTacticalLinkMenu();
+        // The panel has no size until it has been laid out.
+        Dispatcher.BeginInvoke(() => AarBridgeNotice.BringIntoView(), DispatcherPriority.Loaded);
+    }
+
     private void OnAckHotkeyNoticeClick(object sender, RoutedEventArgs e)
     {
         if (_settingsWindow is not { IsActive: true }) OnSettingsRequested(sender, e);
         _settingsWindow?.ShowHotkeys();
+    }
+
+    private void OnVatsimSignInClick(object sender, RoutedEventArgs e)
+    {
+        if (_settingsWindow is not { IsActive: true }) OnSettingsRequested(sender, e);
+        _settingsWindow?.ShowVatsimAccount();
     }
 
     private void OnSettingsRequested(object? sender, EventArgs e)
@@ -357,8 +370,7 @@ public partial class MainWindow : Window
         }
 
         var window = new SettingsWindow(_viewModel, _hotkeyService) { Owner = this };
-        window.OpenCloudRequested += (_, _) => OpenCloud();
-        window.VatsimAccountChanged += async (_, _) => await LoadCloudOverlaysAsync();
+        window.CloudContentChanged += async (_, _) => await LoadCloudOverlaysAsync();
         window.FirstStartGuideRequested += async (_, _) =>
         {
             ShowFirstStartGuide(isFirstStart: false);
@@ -470,7 +482,6 @@ public partial class MainWindow : Window
         _hotkeyService.UpdateBindings(_viewModel.Settings.Hotkeys);
     }
 
-    private void OnOpenCloudClick(object sender, RoutedEventArgs e) => OpenCloud();
 
     private void ShowFirstStartGuide(bool isFirstStart)
     {
@@ -484,21 +495,6 @@ public partial class MainWindow : Window
         {
             // Without the guide everything can still be set in the settings.
             DataSourceDebugLog.Warn("App", $"The first-start guide could not be shown | {ex}");
-        }
-    }
-
-    private async void OpenCloud()
-    {
-        try
-        {
-            _settingsWindow?.CancelVatsimSignIn();
-            new CloudSettingsWindow { Owner = DialogOwner }.ShowDialog();
-            await LoadCloudOverlaysAsync();
-        }
-        catch (Exception ex)
-        {
-            DataSourceDebugLog.Warn("Cloud", $"Cloud settings could not be opened | {ex}");
-            MessageBox.Show(DialogOwner, ex.Message, "VTSD Cloud", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 

@@ -1,5 +1,8 @@
 using System.Net;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using TacticalDisplay.App.Services;
+using TacticalDisplay.Core.Models;
 using Xunit;
 
 namespace TacticalDisplay.Tests;
@@ -54,6 +57,34 @@ public sealed class WebDisplayAccessTests
             Assert.NotEqual(first.DisplayCode, WebDisplayAccess.LoadOrCreate(path).DisplayCode);
         }
         finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
+    }
+
+    /// <summary>The pairing survives an update, so nothing else would make an open tablet load the new page.</summary>
+    [Fact]
+    public void PageFromBeforeAnUpdateIsLoadedAgainAndTheNewOneIsNot()
+    {
+        var page = WebDisplayServer.BuildIndexHtml("token");
+        Assert.DoesNotContain("{{", page, StringComparison.Ordinal);
+        var version = Regex.Match(page, @"`page=([0-9A-F]+)&").Groups[1].Value;
+        Assert.NotEmpty(version);
+
+        Assert.True(WebDisplayServer.IsCurrentPage(Request($"/api/snapshot?page={version}&atc=")));
+        Assert.False(WebDisplayServer.IsCurrentPage(Request("/api/snapshot?page=0123456789ABCDEF&atc=")));
+        Assert.False(WebDisplayServer.IsCurrentPage(Request("/api/snapshot?airspaces=&mission=&atc=")));
+    }
+
+    /// <summary>A wrong name leaves a column of the ATC list empty without an error.</summary>
+    [Fact]
+    public void AtcListOnThePageUsesTheNamesOfTheSnapshot()
+    {
+        var page = WebDisplayServer.BuildIndexHtml("token");
+        var json = JsonSerializer.Serialize(new AtcListGroup("EFHK", [new AtcPosition("EFHK_TWR", "118.600") { PushNumber = 4 }]), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        using var group = JsonDocument.Parse(json);
+        Assert.Equal("EFHK", group.RootElement.GetProperty("title").GetString());
+        var position = group.RootElement.GetProperty("positions")[0];
+        var names = Regex.Match(page, @"for \(const \{ ([\w, ]+) \} of group\.positions\)").Groups[1].Value.Split(", ");
+        Assert.Equal(["callsign", "pushNumber", "frequency"], names);
+        Assert.All(names, name => Assert.True(position.TryGetProperty(name, out _)));
     }
 
     [Theory]

@@ -50,7 +50,8 @@ public sealed class TrafficRepository
         _lastSnapshotReceivedAt = _clock.GetTimestamp();
         _ownshipHistory.Add(snapshot.Ownship);
         _ownshipHistory.RemoveAll(sample => snapshot.Timestamp - sample.Timestamp > TimeSpan.FromSeconds(6));
-        foreach (var id in snapshot.SuppressedOwnshipContactIds)
+        // Explicitly suppressed tracks must also disappear from the Tacview sample immediately.
+        foreach (var id in snapshot.SuppressedOwnshipContactIds.Concat(snapshot.SuppressedDuplicateContactIds))
         {
             _contacts.Remove(id);
             _suppressedContacts.Remove(id);

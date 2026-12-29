@@ -72,7 +72,7 @@ While the tanker turns, the bar moves all the time. Wait until it is straight ag
 
 ### Tanker
 
-1. Press `TAC`, connect, and press `JOIN AS TANKER`. The panel opens.
+1. Press `TAC`, sign in with VATSIM if you have not yet, connect, and press `JOIN AS TANKER`. The panel opens.
 2. Set the reserve that you keep for yourself under `MORE`, and press `SET AVAILABLE`.
 3. Share your track under `MORE`, if you fly one: `USE MY POSITION` fills it in, and `SHARE TRACK` shows it to the receivers.
 4. Accept the request, and then press the large button for each step: clear astern, clear contact, pass fuel.

@@ -26,6 +26,45 @@ public sealed class TacviewRecordingTests : IDisposable
     private static string[] Lines(StringWriter output) => output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
     [Fact]
+    public void ConfirmedSimulatorCopyLeavesRecordingImmediatelyAndCanReturnAfterDisconnect()
+    {
+        var repository = new TrafficRepository();
+        var fusion = new TrafficFusion();
+        var output = new StringWriter();
+        var writer = new TacviewWriter(output, "0.17.0", Start);
+        var settings = new TacticalDisplaySettings();
+        var classification = new ClassificationConfig();
+
+        void Sample(int second, bool connected)
+        {
+            var own = Own(second);
+            var copy = Contact("sim", second, 60.1);
+            var wingman = Contact("wing", second, 60.101);
+            var peer = new TacticalPeer("peer", "HN422", "F18", new HashSet<string>(),
+                new Dictionary<string, string>(), new TacticalTelemetry(second, own.Timestamp, 60.1, 25, 20000, 90, 90, 250), TimeSpan.Zero);
+            var snapshot = new TrafficSnapshot(own, [copy, wingman], own.Timestamp);
+            var fused = fusion.Fuse(snapshot, connected ? [peer] : []);
+            repository.ApplySnapshot(fused.ApplyTo(snapshot), classification, settings);
+            writer.Write(own, "OWN", "F18", null, repository.Contacts.Select(t => t.Current).ToArray(),
+                _ => TargetCategory.Unknown, own.Timestamp);
+        }
+
+        Sample(1, true);
+        Sample(2, true);
+        Assert.Equal(3, repository.Contacts.Count);
+        Sample(3, true);
+        Assert.Equal(2, repository.Contacts.Count);
+        Assert.Contains(repository.Contacts, t => t.Current.Id == "wing");
+        Assert.Contains(repository.Contacts, t => t.Current.Id == "tactical:peer");
+        Assert.Contains("0,Event=LeftArea|2|", Lines(output));
+        Assert.Contains("-2", Lines(output));
+
+        Sample(4, false);
+        Assert.Equal(2, repository.Contacts.Count);
+        Assert.Contains(repository.Contacts, t => t.Current.Id == "sim");
+    }
+
+    [Fact]
     public void WritesTheHeaderAndTheOwnAircraft()
     {
         var output = new StringWriter();

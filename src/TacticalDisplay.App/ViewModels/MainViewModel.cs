@@ -44,6 +44,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private readonly MsfsAarBridgeInstaller _msfsAarBridgeInstaller = new();
     private readonly string? _bundledAarBridgeVersion = MsfsAarBridgeInstaller.ReadBundledVersion(typeof(MainViewModel).Assembly);
     private string _msfsAarBridgeNoticeText = string.Empty;
+    private bool _msfsAarBridgeNeededAction;
     private readonly DispatcherTimer _tacticalTelemetryTimer;
     private OwnshipState? _latestOwnship;
     private readonly DispatcherTimer _renderTimer;
@@ -506,6 +507,11 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         UpdateAarPanel();
     }
 
+    public void OpenTacticalLinkMenu()
+    {
+        if (!ShowTacticalLinkMenu) ToggleTacticalLinkMenu();
+    }
+
     public void CloseUtilityPanel()
     {
         ShowTacticalLinkMenu = false;
@@ -606,6 +612,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             if (!CanSwitchAirRefueling) return;
             Settings.AirRefueling = value;
             Raise(nameof(HasMsfsAarBridgeNotice));
+            Raise(nameof(ShowAarBridgeSettings));
             OnFunctionSwitched();
         }
     }
@@ -854,6 +861,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             SetField(ref _selectedDataSource, value);
             Raise(nameof(ShowMsfsSettings));
+            Raise(nameof(ShowAarBridgeSettings));
             Raise(nameof(ShowXPlane12Settings));
             Raise(nameof(ShowXPlaneLegacySettings));
         }
@@ -1053,10 +1061,12 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     };
     public string TacticalLinkIdentityText => _tacticalLink.LocalCallsign is { Length: > 0 } callsign
         ? $"VATSIM identity: {callsign}"
-        : _auth.State.User is { } user
+        : !IsVatsimSessionExpired && _auth.State.User is { } user
             ? $"VATSIM CID: {user.VatsimCid}"
             : "VATSIM sign-in required.";
     public string TacticalLinkAircraftTypeText => $"Aircraft: {_tacticalLink.LocalAircraftType ?? "UNKNOWN"}";
+    /// <summary>Not after a sign-out or while offline.</summary>
+    public bool IsVatsimSessionExpired => _auth.State.Status == AuthStatus.SessionExpired;
     public bool IsCloudSignedIn => _auth.State.Status == AuthStatus.SignedIn;
     public TacticalLinkState TacticalLinkState => _tacticalLink.Snapshot();
     public string TacticalLinkMessage { get => _tacticalLinkMessage; private set => SetField(ref _tacticalLinkMessage, value); }
@@ -1075,7 +1085,9 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         private set
         {
             SetField(ref _msfsAarBridgeNoticeText, value);
+            _msfsAarBridgeNeededAction |= value.Length > 0;
             Raise(nameof(HasMsfsAarBridgeNotice));
+            Raise(nameof(ShowAarBridgeSettings));
         }
     }
     public bool HasMsfsAarBridgeNotice => Settings.AirRefueling && MsfsAarBridgeNoticeText.Length > 0;
@@ -1146,6 +1158,8 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         ? "INT SEL"
         : string.IsNullOrWhiteSpace(InterceptTargetId) ? "INT" : "INT ON";
     public bool ShowMsfsSettings => DataSourceModes.IsMsfs(SelectedDataSource);
+    /// <summary>The bridge is updated on disk, without a connection. After the update the box stays, so that its result can be read.</summary>
+    public bool ShowAarBridgeSettings => ShowMsfsSettings || Settings.AirRefueling && _msfsAarBridgeNeededAction;
     public bool ShowXPlane12Settings => DataSourceModes.IsXPlane12(SelectedDataSource);
     public string XPlane12AarStatusText
     {
@@ -2888,6 +2902,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(TacticalLinkIdentityText));
         Raise(nameof(TacticalLinkAircraftTypeText));
         Raise(nameof(IsCloudSignedIn));
+        Raise(nameof(IsVatsimSessionExpired));
         if (state.Status is AuthStatus.SignedOut or AuthStatus.SessionExpired && _tacticalLink.ConnectionState != TacticalLinkConnectionState.Disconnected)
             _ = DisconnectTacticalLinkAsync();
     }
@@ -2899,6 +2914,8 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(TacticalLinkIdentityText));
         Raise(nameof(TacticalLinkAircraftTypeText));
     }
+
+    private const string VatsimSessionExpiredMessage = "Your VATSIM sign-in has expired. Sign in again to use TacticalLink.";
 
     private async Task ConnectTacticalLinkAsync()
     {
@@ -2913,7 +2930,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         catch (CloudApiException ex)
         {
             _tacticalLink.MarkConnectionFailed();
-            TacticalLinkMessage = ex.Message;
+            TacticalLinkMessage = IsVatsimSessionExpired ? VatsimSessionExpiredMessage : ex.Message;
             DataSourceDebugLog.Warn("TacticalLink", $"Connection could not be established | {ex.Message}");
         }
         catch (Exception ex)
@@ -2929,7 +2946,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private async Task DisconnectTacticalLinkAsync()
     {
         await _tacticalLink.DisconnectAsync();
-        TacticalLinkMessage = "Disconnected. Ownship sharing has stopped.";
+        TacticalLinkMessage = IsVatsimSessionExpired ? VatsimSessionExpiredMessage : "Disconnected. Ownship sharing has stopped.";
         _repository.RemoveTacticalLinkContacts();
     }
 
@@ -3013,7 +3030,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         MsfsAarBridgeNoticeText = AarBridgeUpdateNotice.Describe(_bundledAarBridgeVersion, installedVersion,
             (_feed as IAarBridgeRuntimeStatusSource)?.BridgeVersion) ?? string.Empty;
 
-    private void RefreshMsfsAarBridgeStatus()
+    internal void RefreshMsfsAarBridgeStatus()
     {
         var community = _msfsPackagePathResolver.ResolveCommunity2024(Settings.Msfs2024CommunityFolder);
         if (community is null)

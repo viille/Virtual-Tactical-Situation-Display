@@ -141,7 +141,7 @@ To change a key, or a gamepad or joystick button, open the settings > `Hotkeys`,
 TacticalLink shares your simulator position directly with nearby VTSD users. It is a simulator feature, not a public tracking service.
 
 - **Nothing is shared until you connect.** Signing in to VTSD Cloud does not connect you or share your location.
-- Press `TAC` and then Connect to start sharing. Disconnect stops it.
+- Press `TAC` and then Connect to start sharing. The first time, press `SIGN IN WITH VATSIM` there. Disconnect stops it.
 - Only nearby users who are connected to TacticalLink receive your data.
 - Your active VATSIM callsign identifies you to them.
 
@@ -149,7 +149,9 @@ TacticalLink shares your simulator position directly with nearby VTSD users. It 
 
 Open the settings > `Online` > `VATSIM account` to sign in with VATSIM. `DISCONNECT VATSIM` in the same place signs you out on this computer. It does not delete your VTSD Cloud account.
 
-Press `OPEN VTSD CLOUD` on the same tab to:
+A sign-in lasts 30 days. When it has expired, the status bar shows `VATSIM SIGN-IN EXPIRED`. Click it to sign in again.
+
+Use the `VTSD Cloud` tab in the settings to:
 
 - sync the collections you have access to, and redeem share codes for more
 - see synced kneepad pages and map features in VTSD

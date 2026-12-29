@@ -573,6 +573,101 @@ public sealed class CloudIntegrationTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    /// <summary>The settings can be closed before all collections have been loaded.</summary>
+    [Fact]
+    public void SavingAnIncompleteListKeepsTheChoicesForOtherCollections()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "vtsd-overlays-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var overlays = new CloudOverlaySettingsStore(Path.Combine(root, "overlays.json"));
+            overlays.Save([new Collection { Slug = "one", IsActive = true }, new Collection { Slug = "two", IsActive = true }]);
+            overlays.Save([]);
+            overlays.Save([new Collection { Slug = "two", IsActive = false }]);
+
+            Collection one = new() { Slug = "one" }, two = new() { Slug = "two", IsActive = true };
+            overlays.Apply([one, two]);
+            Assert.True(one.IsActive);
+            Assert.False(two.IsActive);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task ExpiredSessionIsReportedAtEachStartUntilTheUserSignsOut()
+    {
+        var tokens = new MemoryTokenStore("old");
+        for (var start = 0; start < 2; start++)
+        {
+            var auth = CreateAuth(_ => Json(HttpStatusCode.Unauthorized, "{\"error\":\"UNAUTHORIZED\"}"), tokens, out _);
+            await auth.InitializeAsync(CancellationToken.None);
+            Assert.Equal(AuthStatus.SessionExpired, auth.State.Status);
+            if (start == 0) continue;
+            await auth.SignOutAsync(CancellationToken.None);
+            Assert.Equal(AuthStatus.SignedOut, auth.State.Status);
+        }
+
+        var next = CreateAuth(_ => throw new InvalidOperationException("No request without a token."), tokens, out _);
+        await next.InitializeAsync(CancellationToken.None);
+        Assert.Equal(AuthStatus.SignedOut, next.State.Status);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "{}")]
+    [InlineData(HttpStatusCode.Unauthorized, "<html>Sign in to this network</html>")]
+    public async Task FailureOfTheNetworkIsNotAnExpiredSession(HttpStatusCode status, string body)
+    {
+        var auth = CreateAuth(_ => Json(status, body), new MemoryTokenStore("session"), out _);
+        await auth.InitializeAsync(CancellationToken.None);
+        Assert.Equal(AuthStatus.OfflineUnknown, auth.State.Status);
+    }
+
+    [Fact]
+    public async Task SessionThatEndsWhileRunningIsReportedAndACancelledSignInKeepsTheWarning()
+    {
+        var expired = false;
+        var tokens = new MemoryTokenStore("session");
+        var auth = CreateAuth(request => expired
+            ? Json(HttpStatusCode.Unauthorized, "{\"error\":\"UNAUTHORIZED\"}")
+            : Json(HttpStatusCode.OK, "{\"user\":{\"id\":\"1\",\"displayName\":\"Pilot\",\"vatsimCid\":\"123\"}}"), tokens, out var otherClient);
+        await auth.InitializeAsync(CancellationToken.None);
+        Assert.Equal(AuthStatus.SignedIn, auth.State.Status);
+
+        expired = true;
+        await Assert.ThrowsAsync<CloudApiException>(() => otherClient.CreateTacticalLinkTokenAsync(CancellationToken.None));
+        Assert.Equal(AuthStatus.SessionExpired, auth.State.Status);
+        Assert.Equal("123", auth.State.User?.VatsimCid);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => auth.SignInAsync(_ => { }, new CancellationToken(true)));
+        Assert.Equal(AuthStatus.SessionExpired, auth.State.Status);
+    }
+
+    [Fact]
+    public async Task LateRefusalOfAnOldTokenDoesNotEndTheNewSession()
+    {
+        var tokens = new MemoryTokenStore("old");
+        var auth = CreateAuth(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/me", StringComparison.Ordinal))
+                return Json(HttpStatusCode.OK, "{\"user\":{\"id\":\"1\",\"displayName\":\"Pilot\",\"vatsimCid\":\"123\"}}");
+            tokens.SetSessionTokenAsync("new");
+            return Json(HttpStatusCode.Unauthorized, "{\"error\":\"UNAUTHORIZED\"}");
+        }, tokens, out var client);
+        await auth.InitializeAsync(CancellationToken.None);
+        await Assert.ThrowsAsync<CloudApiException>(() => client.CreateTacticalLinkTokenAsync(CancellationToken.None));
+        Assert.Equal(AuthStatus.SignedIn, auth.State.Status);
+    }
+
+    /// <summary>The account and the other services have their own clients, as in the app.</summary>
+    private static AuthService CreateAuth(Func<HttpRequestMessage, HttpResponseMessage> response, MemoryTokenStore tokens, out VtsdCloudClient otherClient)
+    {
+        var session = new CloudSessionMonitor();
+        VtsdCloudClient Client() => new(new HttpClient(new Handler(response)), new CloudOptions { BaseUri = new Uri("https://cloud.test/"), DashboardUri = new Uri("https://dashboard.test/") }, tokens, session);
+        otherClient = Client();
+        var client = Client();
+        return new AuthService(client, new DeviceLoginService(client, TimeSpan.Zero), tokens, new RecordingTelemetry(), session);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -600,9 +695,6 @@ public sealed class CloudIntegrationTests
             Assert.True(account.CanSignOut);
             Assert.False(account.CanSignIn);
             Assert.Contains("CID 123", account.AccountText);
-            preferences.Save(new CloudPreferences { AutoSyncEnabled = true });
-            account.ReloadAutoSync();
-            Assert.True(account.AutoSyncEnabled);
 
             await account.SignOutAsync(CancellationToken.None);
 

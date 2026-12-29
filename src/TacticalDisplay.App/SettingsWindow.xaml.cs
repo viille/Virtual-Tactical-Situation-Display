@@ -26,10 +26,13 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         _hotkeyService = hotkeyService;
         DataContext = _viewModel = viewModel;
-        VatsimAccount.DataContext = _account = CloudBootstrapper.Provider.GetRequiredService<CloudSettingsViewModel>();
-        Closed += (_, _) =>
+        Cloud.DataContext = VatsimAccount.DataContext = _account = CloudBootstrapper.Provider.GetRequiredService<CloudSettingsViewModel>();
+        Cloud.SignInRequested += (_, _) => ShowVatsimAccount();
+        Cloud.ContentChanged += (_, _) => CloudContentChanged?.Invoke(this, EventArgs.Empty);
+        Closed += async (_, _) =>
         {
             CancelVatsimSignIn();
+            await Cloud.CloseAsync();
             _account.Dispose();
         };
         Tabs.SelectedIndex = Math.Clamp(_lastTab, 0, Tabs.Items.Count - 1);
@@ -44,9 +47,8 @@ public partial class SettingsWindow : Window
         }
     }
 
-    public event EventHandler? OpenCloudRequested;
-    /// <summary>The user signed in or out here, so other shared maps and kneepads may be available.</summary>
-    public event EventHandler? VatsimAccountChanged;
+    /// <summary>The user signed in or out, or changed the collections, so other shared maps and kneepads may be available.</summary>
+    public event EventHandler? CloudContentChanged;
     public event EventHandler? FlightReportsRequested;
     public event EventHandler? ReplayFileRequested;
     public event EventHandler? FirstStartGuideRequested;
@@ -56,19 +58,16 @@ public partial class SettingsWindow : Window
     public Func<Action<string>, Task>? CheckForUpdates { get; set; }
 
     private void OnFirstStartGuideClick(object sender, RoutedEventArgs e) => FirstStartGuideRequested?.Invoke(this, EventArgs.Empty);
-    private void OnOpenCloudClick(object sender, RoutedEventArgs e) => OpenCloudRequested?.Invoke(this, EventArgs.Empty);
 
     private async void OnVatsimSignInClick(object sender, RoutedEventArgs e)
     {
         if (_account.IsBusy) return;
         ShowVatsimProblem(null);
-        // VTSD Cloud may have changed it while this window was open.
-        _account.ReloadAutoSync();
         using var signIn = _signIn = new CancellationTokenSource();
         await _account.SignInAsync(uri => Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true }), signIn.Token);
         _signIn = null;
         if (!_account.IsSignedIn && !signIn.IsCancellationRequested) ShowVatsimProblem(_account.StatusText);
-        VatsimAccountChanged?.Invoke(this, EventArgs.Empty);
+        CloudContentChanged?.Invoke(this, EventArgs.Empty);
         // The browser is in front after the sign-in.
         if (IsVisible && !signIn.IsCancellationRequested) Activate();
     }
@@ -79,11 +78,16 @@ public partial class SettingsWindow : Window
     {
         if (_account.IsBusy) return;
         ShowVatsimProblem(null);
-        _account.ReloadAutoSync();
         // Not cancelled when the window closes: the user would stay signed in.
         await _account.SignOutAsync(CancellationToken.None);
         if (_account.CanSignOut) ShowVatsimProblem(_account.StatusText);
-        VatsimAccountChanged?.Invoke(this, EventArgs.Empty);
+        CloudContentChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ShowVatsimAccount()
+    {
+        Tabs.SelectedItem = OnlineTab;
+        VatsimAccount.BringIntoView();
     }
 
     /// <summary>Another window with its own sign-in must not open while this one waits for the browser.</summary>
