@@ -552,19 +552,24 @@
                                                                 <DataTemplate>
                                                                     <DockPanel>
                                                                         <TextBlock DockPanel.Dock="Right" Text="{Binding Frequency}" FontWeight="SemiBold" Foreground="#D9F2EC" />
-                                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding PushNumber}" FontWeight="Bold" MinWidth="20" TextAlignment="Right" Margin="0,0,8,0"
-                                                                                   Foreground="{Binding DataContext.AtcBrush, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
-                                                                                   ToolTip="Push number: the same for everyone on TacticalLink">
-                                                                            <TextBlock.Style>
-                                                                                <Style TargetType="TextBlock">
+                                                                        <!-- The same badge as .atc-push on the tablet. -->
+                                                                        <Border DockPanel.Dock="Right" MinWidth="22" Margin="0,0,6,0" CornerRadius="3"
+                                                                                ToolTip="Push number: the same for everyone on TacticalLink">
+                                                                            <TextBlock Text="{Binding PushNumber}" FontWeight="Bold" TextAlignment="Center" Foreground="#071015" />
+                                                                            <Border.Style>
+                                                                                <Style TargetType="Border">
+                                                                                    <Setter Property="Background" Value="#A7DBFF" />
                                                                                     <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding PushNumber}" Value="{x:Null}">
+                                                                                            <Setter Property="Background" Value="Transparent" />
+                                                                                        </DataTrigger>
                                                                                         <DataTrigger Binding="{Binding DataContext.HasPushNumbers, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" Value="False">
                                                                                             <Setter Property="Visibility" Value="Collapsed" />
                                                                                         </DataTrigger>
                                                                                     </Style.Triggers>
                                                                                 </Style>
-                                                                            </TextBlock.Style>
-                                                                        </TextBlock>
+                                                                            </Border.Style>
+                                                                        </Border>
                                                                         <TextBlock Text="{Binding Callsign}" TextTrimming="CharacterEllipsis" Foreground="#B5CBD3" Margin="0,0,6,0" />
                                                                     </DockPanel>
                                                                 </DataTemplate>

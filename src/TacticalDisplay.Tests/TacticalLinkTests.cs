@@ -79,6 +79,26 @@ public sealed class TacticalLinkTests
         }
     }
 
+    [Theory]
+    [InlineData(2.5, 90, true)]
+    [InlineData(3.5, 90, false)] // The peer is about to become stale, so the live copy is needed.
+    [InlineData(2.5, 0, false)] // The copy has turned away from the predicted path.
+    public void ConfirmedCopyStaysAwayOnlyDuringAShortGapInTheTelemetry(double gapSeconds, double trackAfterGap, bool isSuppressed)
+    {
+        var deduplicator = new TrafficDeduplicator();
+        var start = DateTimeOffset.UnixEpoch;
+        var direct = Contact("tl:1", 60, 25, 25000, 300) with { Timestamp = start, GroundTrackDeg = 90 };
+        var sim = direct with { Id = "sim:1" };
+        for (var sample = 0; sample < 3; sample++) deduplicator.SuppressDuplicates([sim], [direct]);
+
+        var moved = TacticalDisplay.Core.Math.GeoMath.DestinationPoint(60, 25, trackAfterGap, 300 * 0.514444 * gapSeconds / 1852.0);
+        var later = sim with { Timestamp = start.AddSeconds(gapSeconds), LatitudeDeg = moved.latitudeDeg, LongitudeDeg = moved.longitudeDeg, GroundTrackDeg = trackAfterGap };
+
+        Assert.Equal(isSuppressed ? 0 : 1, deduplicator.SuppressDuplicates([later], [direct]).Count);
+        // Without a confirmed pair, old telemetry proves nothing.
+        Assert.Single(new TrafficDeduplicator().SuppressDuplicates([later], [direct]));
+    }
+
     [Fact]
     public void DirectCallsSignAndTankerCapabilityDefaultsToOff()
     {

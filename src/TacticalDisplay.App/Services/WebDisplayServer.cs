@@ -202,6 +202,13 @@ public sealed class WebDisplayServer : IAsyncDisposable
 
             if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && path == "/api/snapshot")
             {
+                if (!IsCurrentPage(request))
+                {
+                    // A page from before an update runs its old script until it is loaded again. Pages without a version know this answer too.
+                    await WriteResponseAsync(stream, 401, "Unauthorized", "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"Page is out of date\"}", cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
                 var snapshot = await CaptureSnapshotAsync(request.Query("airspaces"), request.Query("mission"), request.Query("atc"), cancellationToken).ConfigureAwait(false);
                 var json = JsonSerializer.Serialize(snapshot, JsonOptions);
                 await WriteResponseAsync(stream, 200, "OK", "application/json; charset=utf-8", json, cancellationToken, compress: request.AcceptsGzip).ConfigureAwait(false);
@@ -337,8 +344,14 @@ public sealed class WebDisplayServer : IAsyncDisposable
         return 0;
     }
 
-    private string BuildIndexHtml() =>
-        IndexHtml.Replace("{{COMMAND_TOKEN}}", _access.CommandToken, StringComparison.Ordinal);
+    private string BuildIndexHtml() => BuildIndexHtml(_access.CommandToken);
+
+    internal static string BuildIndexHtml(string commandToken) => IndexHtml
+        .Replace("{{COMMAND_TOKEN}}", commandToken, StringComparison.Ordinal)
+        .Replace("{{PAGE_VERSION}}", PageVersion, StringComparison.Ordinal);
+
+    /// <summary>The pairing outlives an update, so an open page must be told to load the new one.</summary>
+    internal static bool IsCurrentPage(WebDisplayRequest request) => request.Query("page") == PageVersion;
 
     private static CommandRequest? ParseCommand(string body)
     {
@@ -622,6 +635,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
             Unicom = _viewModel.UnicomText
         }, airspaceRequest, imagePath);
     }
+
+    private static readonly string PageVersion = HashText(IndexHtml);
 
     private static string HashText(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)), 0, 8);
 
@@ -1866,10 +1881,10 @@ public sealed class WebDisplayServer : IAsyncDisposable
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 5000);
       try {
-        const query = `airspaces=${knownAirspaces.version}&mission=${knownMission.version}&atc=${knownAtc.version}`;
+        const query = `page={{PAGE_VERSION}}&airspaces=${knownAirspaces.version}&mission=${knownMission.version}&atc=${knownAtc.version}`;
         const response = await fetch(`/api/snapshot?${query}`, { cache: 'no-store', signal: controller.signal });
         if (response.status === 401) {
-          // The pairing code has changed; the page asks for the new one.
+          // The pairing code has changed, and the page asks for the new one, or VTSD has been updated since this page was loaded.
           location.reload();
           return;
         }

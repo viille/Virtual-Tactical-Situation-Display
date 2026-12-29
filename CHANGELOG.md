@@ -2,6 +2,12 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## Unreleased
+- Tablet: load the page again after VTSD has been updated (`WebDisplayServer.IsCurrentPage`). The pairing survives an update, so an open page kept running its old script. Each request now carries a hash of the page, and a page without one, from an earlier version, is loaded again too.
+- Show push numbers as a light badge in a column of their own, in the ATC list of the tablet and the scope, independent of the chosen ATC color.
+- Remove the simulator copy of a TacticalLink aircraft as soon as the match is confirmed (`SuppressedDuplicateContactIds`). It stayed on the scope and in the Tacview recording for up to 12 seconds.
+- Keep a confirmed match through a gap of up to three seconds in the telemetry while the copy stays on the predicted path (`TrafficDeduplicator`). After one second, the copy came back and became a new aircraft in Tacview.
+
 ## 0.17.0-rc.5 - 2026-12-28
 - Show the notes of every version between the installed and the offered one in the update window (`UpdateReleaseSelector.SelectNotes`), newest first. Beta versions are left out when they are turned off. The release list is read once more when an update is found; without it, the notes of the offered version are shown.
 - Add a `VATSIM account` box to the settings (`SettingsWindow`) to sign in with VATSIM and to sign out on this computer. Opening VTSD Cloud or the first-start guide cancels a sign-in that still waits for the browser.

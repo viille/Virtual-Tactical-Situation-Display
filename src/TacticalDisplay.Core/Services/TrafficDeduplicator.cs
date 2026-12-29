@@ -6,6 +6,10 @@ namespace TacticalDisplay.Core.Services;
 /// <summary>Conservatively associates simulator objects with already-known direct TacticalLink tracks.</summary>
 public sealed class TrafficDeduplicator
 {
+    private const int ConfirmationSamples = 3;
+    private const double MaximumAgeSeconds = 1;
+    /// <summary>A confirmed pair outlasts a short gap in the telemetry while the copy stays on the predicted path. Shorter than the time after which the peer is shown as stale.</summary>
+    private const double MaximumConfirmedAgeSeconds = 3;
     private readonly Dictionary<string, string> _associations = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _confirmationCounts = new(StringComparer.OrdinalIgnoreCase);
 
@@ -18,13 +22,15 @@ public sealed class TrafficDeduplicator
         var result = new List<TrafficContactState>(simulatorContacts.Count);
         foreach (var contact in simulatorContacts.OrderByDescending(contact => _associations.ContainsKey(contact.Id)))
         {
+            var previousPeerId = _associations.GetValueOrDefault(contact.Id);
+            var isConfirmed = _confirmationCounts.GetValueOrDefault(contact.Id) >= ConfirmationSamples;
             var candidates = tacticalContacts
                 .Where(peer => !claimedPeers.ContainsKey(peer.Id) || claimedPeers[peer.Id] == contact.Id)
-                .Select(peer => (Peer: peer, Score: MatchScore(contact, peer)))
+                .Select(peer => (Peer: peer, Score: MatchScore(contact, peer,
+                    isConfirmed && peer.Id == previousPeerId ? MaximumConfirmedAgeSeconds : MaximumAgeSeconds)))
                 .Where(candidate => candidate.Score <= 0.10)
                 .OrderBy(candidate => candidate.Score)
                 .ToArray();
-            var previousPeerId = _associations.GetValueOrDefault(contact.Id);
             var match = candidates.FirstOrDefault(candidate => candidate.Peer.Id == previousPeerId);
             if (match.Peer is null) match = candidates.FirstOrDefault();
             if (match.Peer is null)
@@ -35,11 +41,10 @@ public sealed class TrafficDeduplicator
                 continue;
             }
 
-            var previous = _associations.GetValueOrDefault(contact.Id);
-            if (previous == match.Peer.Id) _confirmationCounts[contact.Id] = _confirmationCounts.GetValueOrDefault(contact.Id) + 1;
+            if (previousPeerId == match.Peer.Id) _confirmationCounts[contact.Id] = _confirmationCounts.GetValueOrDefault(contact.Id) + 1;
             else { _associations[contact.Id] = match.Peer.Id; _confirmationCounts[contact.Id] = 1; }
             claimedPeers[match.Peer.Id] = contact.Id;
-            if (_confirmationCounts[contact.Id] < 3) result.Add(contact);
+            if (_confirmationCounts[contact.Id] < ConfirmationSamples) result.Add(contact);
             else suppressedIds?.Add(contact.Id);
         }
 
@@ -52,11 +57,11 @@ public sealed class TrafficDeduplicator
         return result;
     }
 
-    private static double MatchScore(TrafficContactState simulator, TrafficContactState direct)
+    private static double MatchScore(TrafficContactState simulator, TrafficContactState direct, double maximumAgeSeconds)
     {
         var deltaSeconds = (direct.Timestamp - simulator.Timestamp).TotalSeconds;
         var ageSeconds = System.Math.Abs(deltaSeconds);
-        if (ageSeconds > 1.0) return double.PositiveInfinity;
+        if (ageSeconds > maximumAgeSeconds) return double.PositiveInfinity;
         var simulatorPosition = PositionAt(simulator, System.Math.Max(0, deltaSeconds));
         var directPosition = PositionAt(direct, System.Math.Max(0, -deltaSeconds));
         var distanceNm = GeoMath.DistanceNm(simulatorPosition.Lat, simulatorPosition.Lon, directPosition.Lat, directPosition.Lon);
