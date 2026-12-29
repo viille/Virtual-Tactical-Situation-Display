@@ -573,6 +573,26 @@ public sealed class CloudIntegrationTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    /// <summary>The settings can be closed before all collections have been loaded.</summary>
+    [Fact]
+    public void SavingAnIncompleteListKeepsTheChoicesForOtherCollections()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "vtsd-overlays-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var overlays = new CloudOverlaySettingsStore(Path.Combine(root, "overlays.json"));
+            overlays.Save([new Collection { Slug = "one", IsActive = true }, new Collection { Slug = "two", IsActive = true }]);
+            overlays.Save([]);
+            overlays.Save([new Collection { Slug = "two", IsActive = false }]);
+
+            Collection one = new() { Slug = "one" }, two = new() { Slug = "two", IsActive = true };
+            overlays.Apply([one, two]);
+            Assert.True(one.IsActive);
+            Assert.False(two.IsActive);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task ExpiredSessionIsReportedAtEachStartUntilTheUserSignsOut()
     {
@@ -675,9 +695,6 @@ public sealed class CloudIntegrationTests
             Assert.True(account.CanSignOut);
             Assert.False(account.CanSignIn);
             Assert.Contains("CID 123", account.AccountText);
-            preferences.Save(new CloudPreferences { AutoSyncEnabled = true });
-            account.ReloadAutoSync();
-            Assert.True(account.AutoSyncEnabled);
 
             await account.SignOutAsync(CancellationToken.None);
 

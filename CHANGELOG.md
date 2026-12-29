@@ -10,6 +10,9 @@
 - Show `VATSIM SIGN-IN EXPIRED` in the status bar when VTSD Cloud no longer accepts the session, at the start or while VTSD runs (`CloudSessionMonitor`). A click opens the `VATSIM account` box. The refused token is kept, so the warning returns at each start until the user signs in or disconnects. Not shown when offline or after a sign-out.
 - A cancelled or failed sign-in returns to the state from before it, instead of always to signed out.
 - Show the `AAR Bridge` box in the settings with every data source while the installed bridge needs an update and air refueling is on (`ShowAarBridgeSettings`). `AAR BRIDGE: ACTION NEEDED` in the status bar is now a link to `UPDATE BRIDGE` in the TAC view.
+- Show `SIGN IN WITH VATSIM` in the TAC view in the place of `CONNECT TO TACTICAL LINK` until the user has signed in. It opens the `VATSIM account` box in the settings.
+- Move the VTSD Cloud window into a tab of the settings (`CloudSettingsView`), and remove its own sign-in and `OPEN VTSD CLOUD`. The choices are saved when the tab or the settings are left, and before a sync, which used to drop them.
+- Keep the choices for collections that are not in the list when it is saved (`CloudOverlaySettingsStore`).
 
 ## 0.17.0-rc.5 - 2026-12-28
 - Show the notes of every version between the installed and the offered one in the update window (`UpdateReleaseSelector.SelectNotes`), newest first. Beta versions are left out when they are turned off. The release list is read once more when an update is found; without it, the notes of the offered version are shown.

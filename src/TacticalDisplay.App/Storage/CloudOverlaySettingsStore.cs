@@ -10,9 +10,7 @@ public sealed class CloudOverlaySettingsStore
     public CloudOverlaySettingsStore(string path) => _path = path;
     public void Apply(IEnumerable<Collection> collections)
     {
-        Dictionary<string, Entry> entries;
-        try { entries = File.Exists(_path) ? JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(_path), JsonOptions.Options) ?? [] : []; }
-        catch (Exception ex) when (ex is IOException or JsonException) { entries = []; }
+        var entries = Load();
         foreach (var collection in collections)
         {
             if (!entries.TryGetValue(collection.Slug, out var entry)) continue;
@@ -21,15 +19,23 @@ public sealed class CloudOverlaySettingsStore
     }
     public void Save(IEnumerable<Collection> collections)
     {
-        var entries = collections.ToDictionary(x => x.Slug, x => new Entry
-        {
-            ShowKneepadPages = x.ShowKneepadPages,
-            ShowMapFeaturesOnRadar = x.ShowMapFeaturesOnRadar,
-            CacheOffline = x.CacheOffline,
-            IsActive = x.IsActive
-        }, StringComparer.OrdinalIgnoreCase);
+        // The list can be incomplete while it loads or offline, so the choices for the other collections stay.
+        var entries = Load();
+        foreach (var x in collections)
+            entries[x.Slug] = new Entry
+            {
+                ShowKneepadPages = x.ShowKneepadPages,
+                ShowMapFeaturesOnRadar = x.ShowMapFeaturesOnRadar,
+                CacheOffline = x.CacheOffline,
+                IsActive = x.IsActive
+            };
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!); var temp = _path + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(entries, JsonOptions.Options)); File.Move(temp, _path, true);
+    }
+    private Dictionary<string, Entry> Load()
+    {
+        try { return File.Exists(_path) ? JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(_path), JsonOptions.Options) ?? [] : []; }
+        catch (Exception ex) when (ex is IOException or JsonException) { return []; }
     }
     private sealed class Entry
     {

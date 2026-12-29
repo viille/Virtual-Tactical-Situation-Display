@@ -67,8 +67,6 @@ public sealed class CloudSettingsViewModel : ViewModelBase, IDisposable
         }
         catch (Exception ex) { CloudStatus = "Error"; StatusText = ex.Message; }
     }
-    /// <summary>For a view that stays open while another one can save the preferences.</summary>
-    public void ReloadAutoSync() => AutoSyncEnabled = _preferencesStore.Load().AutoSyncEnabled;
     public async Task SignInAsync(Action<Uri> openBrowser, CancellationToken ct) => await RunAsync(async () => { await _auth.SignInAsync(openBrowser, ct); await RefreshCoreAsync(ct); }, "Signed in.");
     public async Task SignOutAsync(CancellationToken ct) => await RunAsync(async () => { await _auth.SignOutAsync(ct); await RefreshCoreAsync(ct); }, "Signed out. Authorized cached content remains available offline.");
     public Task RefreshAsync(CancellationToken ct) => RunAsync(() => RefreshCoreAsync(ct), "Collections refreshed.");
