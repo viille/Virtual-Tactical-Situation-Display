@@ -512,7 +512,7 @@
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
-                <TabItem Header="Online">
+                <TabItem x:Name="OnlineTab" Header="Online">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="8,8,8,0">
                             <GroupBox x:Name="VatsimAccount" Header="VATSIM account" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">

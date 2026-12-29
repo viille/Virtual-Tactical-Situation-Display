@@ -1061,10 +1061,12 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     };
     public string TacticalLinkIdentityText => _tacticalLink.LocalCallsign is { Length: > 0 } callsign
         ? $"VATSIM identity: {callsign}"
-        : _auth.State.User is { } user
+        : !IsVatsimSessionExpired && _auth.State.User is { } user
             ? $"VATSIM CID: {user.VatsimCid}"
             : "VATSIM sign-in required.";
     public string TacticalLinkAircraftTypeText => $"Aircraft: {_tacticalLink.LocalAircraftType ?? "UNKNOWN"}";
+    /// <summary>Not after a sign-out or while offline.</summary>
+    public bool IsVatsimSessionExpired => _auth.State.Status == AuthStatus.SessionExpired;
     public bool IsCloudSignedIn => _auth.State.Status == AuthStatus.SignedIn;
     public TacticalLinkState TacticalLinkState => _tacticalLink.Snapshot();
     public string TacticalLinkMessage { get => _tacticalLinkMessage; private set => SetField(ref _tacticalLinkMessage, value); }
@@ -2900,6 +2902,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(TacticalLinkIdentityText));
         Raise(nameof(TacticalLinkAircraftTypeText));
         Raise(nameof(IsCloudSignedIn));
+        Raise(nameof(IsVatsimSessionExpired));
         if (state.Status is AuthStatus.SignedOut or AuthStatus.SessionExpired && _tacticalLink.ConnectionState != TacticalLinkConnectionState.Disconnected)
             _ = DisconnectTacticalLinkAsync();
     }
@@ -2911,6 +2914,8 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Raise(nameof(TacticalLinkIdentityText));
         Raise(nameof(TacticalLinkAircraftTypeText));
     }
+
+    private const string VatsimSessionExpiredMessage = "Your VATSIM sign-in has expired. Sign in again to use TacticalLink.";
 
     private async Task ConnectTacticalLinkAsync()
     {
@@ -2925,7 +2930,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         catch (CloudApiException ex)
         {
             _tacticalLink.MarkConnectionFailed();
-            TacticalLinkMessage = ex.Message;
+            TacticalLinkMessage = IsVatsimSessionExpired ? VatsimSessionExpiredMessage : ex.Message;
             DataSourceDebugLog.Warn("TacticalLink", $"Connection could not be established | {ex.Message}");
         }
         catch (Exception ex)
@@ -2941,7 +2946,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private async Task DisconnectTacticalLinkAsync()
     {
         await _tacticalLink.DisconnectAsync();
-        TacticalLinkMessage = "Disconnected. Ownship sharing has stopped.";
+        TacticalLinkMessage = IsVatsimSessionExpired ? VatsimSessionExpiredMessage : "Disconnected. Ownship sharing has stopped.";
         _repository.RemoveTacticalLinkContacts();
     }
 

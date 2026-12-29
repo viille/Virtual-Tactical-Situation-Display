@@ -86,6 +86,12 @@ public partial class SettingsWindow : Window
         VatsimAccountChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    public void ShowVatsimAccount()
+    {
+        Tabs.SelectedItem = OnlineTab;
+        VatsimAccount.BringIntoView();
+    }
+
     /// <summary>Another window with its own sign-in must not open while this one waits for the browser.</summary>
     public void CancelVatsimSignIn() => _signIn?.Cancel();
 

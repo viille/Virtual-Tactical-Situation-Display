@@ -13,10 +13,11 @@ public sealed class VtsdCloudClient
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(60);
     private readonly HttpClient _http;
     private readonly ISecureTokenStore _tokens;
+    private readonly CloudSessionMonitor? _session;
 
-    public VtsdCloudClient(HttpClient http, CloudOptions options, ISecureTokenStore tokens)
+    public VtsdCloudClient(HttpClient http, CloudOptions options, ISecureTokenStore tokens, CloudSessionMonitor? session = null)
     {
-        _http = http; _http.BaseAddress = options.BaseUri; _http.Timeout = TimeSpan.FromSeconds(20); _tokens = tokens;
+        _http = http; _http.BaseAddress = options.BaseUri; _http.Timeout = TimeSpan.FromSeconds(20); _tokens = tokens; _session = session;
     }
 
     public Task<DeviceLoginStartResponse> StartDeviceLoginAsync(CancellationToken ct) =>
@@ -42,8 +43,9 @@ public sealed class VtsdCloudClient
     private Task SendAsync(HttpMethod method, string path, object? body, bool requiresToken, CancellationToken ct, bool addTokenWhenAvailable = false) =>
         MapNetworkErrorsAsync(method, path, async token =>
         {
-            using var response = await SendCoreAsync(method, path, body, requiresToken, addTokenWhenAvailable, token).ConfigureAwait(false);
-            await EnsureSuccessAsync(response, token).ConfigureAwait(false);
+            var (response, sessionToken) = await SendCoreAsync(method, path, body, requiresToken, addTokenWhenAvailable, token).ConfigureAwait(false);
+            using var _ = response;
+            await EnsureAcceptedAsync(response, sessionToken, token).ConfigureAwait(false);
             return true;
         }, ct);
 
@@ -73,8 +75,9 @@ public sealed class VtsdCloudClient
 
     private async Task<T> SendAndReadAsync<T>(HttpMethod method, string path, object? body, bool requiresToken, bool addTokenWhenAvailable, CancellationToken ct)
     {
-        using var response = await SendCoreAsync(method, path, body, requiresToken, addTokenWhenAvailable, ct).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+        var (response, sessionToken) = await SendCoreAsync(method, path, body, requiresToken, addTokenWhenAvailable, ct).ConfigureAwait(false);
+        using var _ = response;
+        await EnsureAcceptedAsync(response, sessionToken, ct).ConfigureAwait(false);
         try
         {
             var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -89,14 +92,24 @@ public sealed class VtsdCloudClient
         }
     }
 
-    private async Task<HttpResponseMessage> SendCoreAsync(HttpMethod method, string path, object? body, bool requiresToken, bool addTokenWhenAvailable, CancellationToken ct)
+    private async Task<(HttpResponseMessage Response, string? SessionToken)> SendCoreAsync(HttpMethod method, string path, object? body, bool requiresToken, bool addTokenWhenAvailable, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(method, path);
         var token = requiresToken || addTokenWhenAvailable ? await _tokens.GetSessionTokenAsync().ConfigureAwait(false) : null;
         if (requiresToken && string.IsNullOrWhiteSpace(token)) throw new CloudApiException("Sign in with VATSIM first.", System.Net.HttpStatusCode.Unauthorized, "UNAUTHORIZED");
         if (!string.IsNullOrWhiteSpace(token)) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (body is not null) request.Content = JsonContent.Create(body, options: JsonOptions.Options);
-        return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        return (await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false), token);
+    }
+
+    private async Task EnsureAcceptedAsync(HttpResponseMessage response, string? sessionToken, CancellationToken ct)
+    {
+        try { await EnsureSuccessAsync(response, ct).ConfigureAwait(false); }
+        catch (CloudApiException ex) when (ex.IsSessionRejected && _session?.Rejected is not null && !string.IsNullOrWhiteSpace(sessionToken))
+        {
+            await _session.Rejected(sessionToken).ConfigureAwait(false);
+            throw;
+        }
     }
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken ct)
