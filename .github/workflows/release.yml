@@ -36,7 +36,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -47,10 +47,10 @@ jobs:
           ./.github/scripts/Test-ReleaseNotes.ps1 -Version "${{ needs.resolve-version.outputs.version }}"
           Copy-Item "docs/release-notes/${{ needs.resolve-version.outputs.version }}.md" "$env:RUNNER_TEMP/release-notes.md"
 
-      - name: Setup .NET 8
-        uses: actions/setup-dotnet@v5
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "8.0.x"
+          global-json-file: global.json
 
       - name: Restore
         run: dotnet restore tactical-situation-display.sln
@@ -111,7 +111,7 @@ jobs:
           "$($hash.Hash.ToLowerInvariant())  TacticalDisplay.App.exe" | Set-Content -NoNewline out/app/TacticalDisplay.App.exe.sha256
 
       - name: Upload Artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: TacticalDisplay.App-${{ github.ref_name }}-win-x64-exe
           path: |
