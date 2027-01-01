@@ -3,14 +3,14 @@
     {
       "path": "manifest.json",
       "size": 232,
-      "date": 1798244331,
-      "hash": "484f983c1d4d58bd1f62199d245cdb2e"
+      "date": 1798836523,
+      "hash": "d7445dc6f4538dd7f1490498e0e767f9"
     },
     {
       "path": "modules/vtsd_aar_bridge.wasm",
-      "size": 247774,
-      "date": 1798275625,
-      "hash": "83cb008a7dddc2eb6a232ea6753cb4ed"
+      "size": 246886,
+      "date": 1798836551,
+      "hash": "bdeae75b6e2a01a0f1943751ed3a9512"
     }
   ]
 }
