@@ -399,7 +399,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "PLANE ALTITUDE", "feet", (uint)SimConnectDataType.Float64, 0, 13);
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "PLANE HEADING DEGREES TRUE", "degrees", (uint)SimConnectDataType.Float64, 0, 14);
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "GROUND VELOCITY", "knots", (uint)SimConnectDataType.Float64, 0, 15);
-        api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "GPS GROUND TRUE TRACK", "degrees", (uint)SimConnectDataType.Float64, 0, 16);
+        // No GPS GROUND TRUE TRACK: MSFS answers 0 for every aircraft but the own one. Without it, the heading is used.
         // The ID that the program which drew the aircraft gave to it. It may be the callsign.
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "ATC ID", string.Empty, (uint)SimConnectDataType.String32, 0, 17);
         api.AddToDataDefinition(simHandle, (uint)DefinitionId.Traffic, "ATC MODEL", string.Empty, (uint)SimConnectDataType.String32, 0, 18);
@@ -618,7 +618,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                 var contact = new TrafficContactState(
                     recv.dwObjectID.ToString(), null, trafficRaw.Latitude, trafficRaw.Longitude,
                     trafficRaw.AltitudeFt, GeoMath.NormalizeDegrees(trafficRaw.HeadingDeg), trafficRaw.SpeedKt, now,
-                    GroundTrackDeg: GeoMath.NormalizeDegrees(trafficRaw.GroundTrackDeg), AircraftType: AircraftTypeMatcher.Normalize(trafficRaw.AtcModel), SimulatorId: simulatorId,
+                    AircraftType: AircraftTypeMatcher.Normalize(trafficRaw.AtcModel), SimulatorId: simulatorId,
                     PitchDeg: -trafficRaw.PitchDownDeg, BankDeg: -trafficRaw.BankLeftDeg);
                 _lastTrafficSampleAt = now;
                 _hasReceivedTrafficThisSession = true;
@@ -1231,7 +1231,6 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         public double AltitudeFt;
         public double HeadingDeg;
         public double SpeedKt;
-        public double GroundTrackDeg;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
         public string AtcId;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
