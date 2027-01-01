@@ -72,13 +72,13 @@ public sealed class RefuelingSoundTests : IDisposable
         Change("CONTACT_CAPTURED", "Contact");
         Change("REFUELING_STARTED", "Refueling");
         Change("PLANNED_AMOUNT_REACHED", "Contact");
-        Change("CONTACT_RELEASED", "Astern");
+        Change("CONTACT_RELEASED", "ClearedContact");
         Change("BREAKAWAY", "Breakaway");
         Assert.Equal([FuelFlow, Breakaway], _sounds);
     }
 
     [Theory]
-    [InlineData("CONTACT_RELEASED", "Astern", Disconnect)]
+    [InlineData("CONTACT_RELEASED", "ClearedContact", Disconnect)]
     [InlineData("HOLD", "Astern", Disconnect)]
     [InlineData("OPERATION_SUSPENDED", "Suspended", RefuelingStopped)]
     [InlineData("OPERATION_FAILED", "Failed", RefuelingStopped)]

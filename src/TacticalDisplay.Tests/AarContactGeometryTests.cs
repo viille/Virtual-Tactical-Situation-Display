@@ -37,6 +37,26 @@ public sealed class AarContactGeometryTests
             Assert.True(AarContactGeometry.IsInsideCapture(new AarRelativePosition(behind + length, lateral + side, below + height, 1), area), $"{length} {side} {height}");
     }
 
+    [Theory]
+    [InlineData(true, 11, 17)]
+    [InlineData(false, 22, 34)]
+    public void BoomAreaIsLargerThanTheGeneralOneAndLeavesOutTheWingHoses(bool tankerHasWingHoses, double captureSide, double releaseSide)
+    {
+        var boom = AarContactAreas.ForStation(new AarContactConfiguration(), AarStations.Boom, tankerHasWingHoses);
+        var center = AarContactAreas.ForStation(new AarContactConfiguration(), AarStations.Center, tankerHasWingHoses);
+        foreach (var capture in new AarRelativePosition[] { new(195, 0, 9, 1), new(38, captureSide, 9, 1), new(38, -captureSide, 9, 1), new(38, 0, 39, 1), new(38, 0, 1, 1) })
+        {
+            Assert.True(AarContactGeometry.IsInsideCapture(capture, boom), $"{capture}");
+            Assert.False(AarContactGeometry.IsInsideCapture(capture, center), $"{capture}");
+        }
+        foreach (var release in new AarRelativePosition[] { new(260, 0, 9, 1), new(38, releaseSide, 9, 1), new(38, 0, 59, 1), new(38, 0, -3, 1) })
+        {
+            Assert.True(AarContactGeometry.IsInsideRelease(release, boom), $"{release}");
+            Assert.False(AarContactGeometry.IsInsideRelease(release, center), $"{release}");
+        }
+        if (tankerHasWingHoses) Assert.False(AarContactGeometry.IsInsideRelease(new AarRelativePosition(34.8, 19.7, 4.3, 1), boom));
+    }
+
     [Fact]
     public void WingHoseAllowsAReceiverThatIsLevelWithTheTanker()
     {

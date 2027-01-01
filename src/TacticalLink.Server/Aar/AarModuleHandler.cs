@@ -416,7 +416,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             if (tankerPose is null || receiverPose is null ||
                 !AarContactGeometry.TryMeasure(tankerPose, receiverPose, contactArea, _clock.GetUtcNow(), out var relative))
             {
-                if (operation.State is "Contact" or "Refueling") ReturnToAstern(operation);
+                if (operation.State is "Contact" or "Refueling") LoseContact(operation);
                 continue;
             }
 
@@ -435,21 +435,12 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
                     Publish(operation.ReceiverId, "CONTACT_CAPTURED", operation.Id, operation.Revision, ReceiverOperationView(operation));
                 }
             }
-            else if (operation.State == "Contact")
-            {
-                if (capture) operation.ReleaseSince = null;
-                else operation.ReleaseSince ??= now;
-                if (operation.ReleaseSince is { } released && now - released >= _contactConfiguration.EffectiveReleaseDebounce)
-                {
-                    ReturnToAstern(operation);
-                }
-            }
-            else if (operation.State == "Refueling")
+            else if (operation.State is "Contact" or "Refueling")
             {
                 operation.ReleaseSince = release ? null : operation.ReleaseSince ?? now;
                 if (operation.ReleaseSince is { } released && now - released >= _contactConfiguration.EffectiveReleaseDebounce)
                 {
-                    ReturnToAstern(operation);
+                    LoseContact(operation);
                 }
             }
         }
@@ -617,7 +608,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         }
         if (!AarContactGeometry.IsInsideRelease(relative, GetContactArea(operation)))
         {
-            ReturnToAstern(operation);
+            LoseContact(operation);
             return;
         }
         var tanker = GetParticipant(operation.TankerId);
@@ -1015,7 +1006,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         if (!_operations.TryGetValue(operationId, out var operation) || operation.TankerId != peer.ParticipantId || operation.State != "Contact" || !operation.ClearanceValid || operation.CancelledTransfer is not null)
             throw new InvalidOperationException("START_TRANSFER requires a live tanker-cleared Contact state.");
         if (operation.TransferMode == "DryHookup") throw new InvalidOperationException("Fuel transfer cannot start during DryHookup.");
-        if (!IsInsideCurrentCapture(operation)) throw new InvalidOperationException("Fresh contact geometry is required before fuel transfer can start.");
+        if (!IsInsideCurrentContactArea(operation)) throw new InvalidOperationException("Fresh contact geometry is required before fuel transfer can start.");
         var tanker = GetParticipant(operation.TankerId);
         var receiver = GetParticipant(operation.ReceiverId);
         EnsureFreshFuelState(tanker);
@@ -1056,11 +1047,11 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         return Result("OPERATION_STATE", operation.Id, operation.Revision, OperationView(operation));
     }
 
-    private void ReturnToAstern(AarOperation operation)
+    /// <summary>The clearance stays, so the contact returns by itself when the receiver is back in the area. The tanker starts the fuel again.</summary>
+    private void LoseContact(AarOperation operation)
     {
         PreserveCancelledTransfer(operation, "Astern");
-        operation.State = "Astern";
-        operation.ClearanceValid = false;
+        operation.State = "ClearedContact";
         operation.FuelOnAuthorized = false;
         operation.CaptureSince = null;
         operation.ReleaseSince = null;
@@ -1085,7 +1076,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         return Result("CLEARED_CONTACT", operation.Id, operation.Revision, OperationView(operation));
     }
 
-    private bool IsInsideCurrentCapture(AarOperation operation)
+    private bool IsInsideCurrentContactArea(AarOperation operation)
     {
         var tankerPoses = GetParticipant(operation.TankerId).Poses;
         var receiverPoses = GetParticipant(operation.ReceiverId).Poses;
@@ -1097,7 +1088,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         var receiverPose = At(receiverPoses, timestamp);
         return tankerPose is not null && receiverPose is not null &&
             AarContactGeometry.TryMeasure(tankerPose, receiverPose, _contactConfiguration, _clock.GetUtcNow(), out var relative) &&
-            AarContactGeometry.IsInsideCapture(relative, GetContactArea(operation));
+            AarContactGeometry.IsInsideRelease(relative, GetContactArea(operation));
     }
 
     private CommandResponse CancelCommitment(ModuleCommandContext context, AarPeerSnapshot peer)
@@ -1526,8 +1517,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             var poseTime = tanker.Poses.Last().TimestampUtc < receiver.Poses.Last().TimestampUtc ? tanker.Poses.Last().TimestampUtc : receiver.Poses.Last().TimestampUtc;
             if (At(tanker.Poses, poseTime) is not { } tankerPose || At(receiver.Poses, poseTime) is not { } receiverPose ||
                 !AarContactGeometry.TryMeasure(tankerPose, receiverPose, _contactConfiguration, now, out var relative)) return;
-            // The contact was lost in the meantime, so the tanker has to clear the receiver again.
-            if (!AarContactGeometry.IsInsideRelease(relative, GetContactArea(operation))) recovery = recovery with { State = "Astern", ClearanceValid = false, FuelOnAuthorized = false };
+            // The contact was lost in the meantime.
+            if (!AarContactGeometry.IsInsideRelease(relative, GetContactArea(operation))) recovery = recovery with { State = "ClearedContact", FuelOnAuthorized = false };
         }
         operation.FuelRecovery = null;
         operation.State = recovery.State;
@@ -1742,8 +1733,10 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
     {
         var hasWingHoses = operation.TankerProfile.TankerSystems.Any(system => system.Method == "WingDrogue");
         if (operation.Station is { } station) return AarContactAreas.ForStation(_contactConfiguration, station, hasWingHoses);
-        return hasWingHoses && operation.ReceiverProfile.ReceiverSystems.Any(system => system.Method == "Probe")
-            ? AarContactAreas.ForWingHose(_contactConfiguration)
+        if (hasWingHoses && operation.ReceiverProfile.ReceiverSystems.Any(system => system.Method == "Probe"))
+            return AarContactAreas.ForWingHose(_contactConfiguration);
+        return AarStations.For(operation.TankerProfile, operation.ReceiverProfile).Contains(AarStations.Boom)
+            ? AarContactAreas.ForBoom(_contactConfiguration, hasWingHoses)
             : _contactConfiguration;
     }
 
