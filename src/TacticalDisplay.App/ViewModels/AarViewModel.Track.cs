@@ -13,7 +13,10 @@ public sealed record AarTrackLine(IReadOnlyList<AarMapPoint> Points, AarMapPoint
 /// <summary>The racetrack of the tanker: entered by its crew, seen by everyone nearby.</summary>
 public sealed partial class AarViewModel
 {
+    private readonly HoldingDetector _holding = new();
     private TankerTrack? _track;
+    private TankerTrack? _flownTrack;
+    private string? _sharedForm;
     private bool _trackTurnsRight;
     private string? _trackCourseReference;
     private string _trackAnchor = string.Empty;
@@ -42,6 +45,30 @@ public sealed partial class AarViewModel
     public string TrackText { get; private set; } = string.Empty;
     public IReadOnlyList<AarTrackLine> Tracks { get; private set; } = [];
 
+    private string TrackForm => string.Join('|', TrackAnchorText, TrackCourseText, TrackLegText, TrackWidthText, TrackLevelText, TrackSpeedText, TrackSideText);
+
+    /// <summary>Keeps the shared track the same as the holding that the tanker flies.</summary>
+    public void OnOwnship(OwnshipState? own)
+    {
+        if (own is null) { _holding.Reset(); _flownTrack = null; return; }
+        if (_holding.Add(own, _track?.InboundCourseDeg) is not { } flown) return;
+        _flownTrack = flown;
+        if (!HasOwnTrack || flown.IsCloseTo(_track!)) return;
+        // Not over something that the crew is typing.
+        if (TrackForm == _sharedForm) { ShowTrackInForm(flown, own); _sharedForm = TrackForm; }
+        UseTrack(flown, "Track updated from your holding");
+        if (_isConnected()) ObservePublish(_client.SetTrackAsync(flown.ToString(), _token), "track");
+    }
+
+    private void UseTrack(TankerTrack track, string status)
+    {
+        _track = track;
+        _settings.AarTrack = track.ToString();
+        AarStatusText = status;
+        UpdatePanel();
+        _stateChanged();
+    }
+
     private void CreateTrackCommands()
     {
         FillTrackCommand = Command(() => { FillTrack(); return Task.CompletedTask; });
@@ -50,10 +77,16 @@ public sealed partial class AarViewModel
         ToggleTrackSideCommand = Command(() => { _trackTurnsRight = !_trackTurnsRight; Raise(nameof(TrackSideText)); return Task.CompletedTask; });
     }
 
-    /// <summary>The anchor point here, and the inbound leg behind the aircraft.</summary>
+    /// <summary>The holding that the aircraft is in. Without one, the anchor point here, and the inbound leg behind the aircraft.</summary>
     private void FillTrack()
     {
         if (_ownship() is not { } own) { AarStatusText = "No position from the simulator"; return; }
+        if (_flownTrack?.Find(own.LatitudeDeg, own.LongitudeDeg, own.GroundTrackDeg ?? own.HeadingDeg) is not null)
+        {
+            ShowTrackInForm(_flownTrack, own);
+            AarStatusText = "This is your holding. Press SHARE TRACK";
+            return;
+        }
         var speed = Math.Round((own.SpeedKt ?? 0) / 10) * 10;
         ShowTrackInForm(new TankerTrack(own.LatitudeDeg, own.LongitudeDeg, GeoMath.NormalizeDegrees(own.GroundTrackDeg ?? own.HeadingDeg),
             TryNumber(TrackLegText, out var leg) ? leg : 50, TankerTrack.GetWidthNm(speed), _trackTurnsRight, Math.Round((own.PressureAltitudeFt ?? own.AltitudeFt) / 1000) * 1000, speed), own);
@@ -84,11 +117,8 @@ public sealed partial class AarViewModel
         if (_ownship() is { } own) course = GeoMath.NormalizeDegrees(course + Variation(own));
         // Through the text, so that this side has exactly what the others get.
         if (!TankerTrack.TryParse(new TankerTrack(latitude, longitude, course, leg, width, _trackTurnsRight, level * 100, speed).ToString(), out var track)) { AarStatusText = "Check the track"; return; }
-        _track = track;
-        _settings.AarTrack = track.ToString();
-        AarStatusText = "Sending the track";
-        UpdatePanel();
-        _stateChanged();
+        _sharedForm = TrackForm;
+        UseTrack(track, "Sending the track");
         await _client.SetTrackAsync(track.ToString(), _token);
     }
 
@@ -136,11 +166,13 @@ public sealed partial class AarViewModel
         if (own is null) return;
         var reference = IsMagnetic(own) ? "M" : "T";
         if (_trackCourseReference == reference) return;
+        var isShared = TrackForm == _sharedForm;
         // The course keeps its meaning when the scope changes between true and magnetic.
         if (_trackCourseReference is not null && own.MagneticVariationDeg is { } variation && TryNumber(TrackCourseText, out var course))
             TrackCourseText = FormatCourse(course + (reference == "M" ? -variation : variation));
         else if (_trackCourseReference is null && TrackAnchorText.Length == 0 && TankerTrack.TryParse(_settings.AarTrack, out var last)) ShowTrackInForm(last, own);
         _trackCourseReference = reference;
+        if (isShared) _sharedForm = TrackForm;
     }
 
     private static TankerTrack? GetTrack(TacticalPeer? peer) => peer is not null &&

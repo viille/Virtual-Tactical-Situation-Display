@@ -6,6 +6,7 @@
 - TacticalLink server: make the contact area of a boom 25% longer, wider, and deeper (`AarContactAreas.ForBoom`). The areas of the hoses stay. With one receiver at a time, a tanker that also has wing hoses keeps the boom capture at 18 m to each side, so that it does not reach the hoses.
 - TacticalLink server: keep the clearance when the contact is lost (`LoseContact`), on a boom and on a hose. The contact returns by itself when the receiver is back in the area. Fuel that was flowing continues by itself too (`ResumesFuel`), once the last portion is counted. `HOLD` takes the clearance away and prevents this.
 - TacticalLink server: hold a contact without fuel flow to the release limits, as during the fuel flow. At the edge of the capture area, the contact would otherwise come and go.
+- Correct the shared tanker track from the holding that the tanker flies (`HoldingDetector`), in each turn from the second one on. It comes from the flown positions, because no common way exists to read a holding from the flight management system of an add-on, and works in every aircraft and simulator. Nothing is sent for differences within 1 NM, 2 degrees, or 20 kt. `USE MY POSITION` fills in the holding once it is known. No server change is needed.
 
 ## 0.17.0-rc.6 - 2026-12-29
 - Tablet: load the page again after VTSD has been updated (`WebDisplayServer.IsCurrentPage`). The pairing survives an update, so an open page kept running its old script. Each request now carries a hash of the page, and a page without one, from an earlier version, is loaded again too.

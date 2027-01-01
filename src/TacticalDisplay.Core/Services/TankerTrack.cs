@@ -38,6 +38,12 @@ public sealed partial record TankerTrack(double AnchorLatitudeDeg, double Anchor
     public bool IsValid => AnchorLatitudeDeg is >= -85 and <= 85 && AnchorLongitudeDeg is >= -180 and <= 180 && InboundCourseDeg is >= 0 and <= 360 &&
         LegNm is >= 5 and <= 100 && WidthNm is >= 2 and <= 30 && AltitudeFt is >= 1000 and <= 60000 && SpeedKt is >= 60 and <= 700;
 
+    /// <summary>Whether both show the same holding, apart from the small differences between two laps.</summary>
+    public bool IsCloseTo(TankerTrack other) => TurnsRight == other.TurnsRight && AltitudeFt == other.AltitudeFt && System.Math.Abs(SpeedKt - other.SpeedKt) <= 20 &&
+        System.Math.Abs(LegNm - other.LegNm) <= 1 && System.Math.Abs(WidthNm - other.WidthNm) <= 1 &&
+        System.Math.Abs(GeoMath.SignedRelativeBearingDeg(InboundCourseDeg, other.InboundCourseDeg)) <= 2 &&
+        GeoMath.DistanceNm(AnchorLatitudeDeg, AnchorLongitudeDeg, other.AnchorLatitudeDeg, other.AnchorLongitudeDeg) <= 1;
+
     /// <summary>The distance between the legs for turns with 25 degrees of bank, within the usual 7 to 20 NM.</summary>
     public static double GetWidthNm(double speedKt) => System.Math.Clamp(System.Math.Round(2 * 3.125e-5 * speedKt * speedKt), 7, 20);
 
