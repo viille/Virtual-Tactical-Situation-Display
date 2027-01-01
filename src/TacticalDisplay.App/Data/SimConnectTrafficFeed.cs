@@ -30,9 +30,11 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
     private static readonly TimeSpan AarBridgeResponseTimeout = TimeSpan.FromSeconds(3);
     private static readonly JsonSerializerOptions AarBridgeJson = new(JsonSerializerDefaults.Web);
     private readonly object _stateLock = new();
-    private readonly object _commBusLock = new();
+    private readonly object _sendLock = new();
     private readonly ConcurrentDictionary<string, PendingAarBridgeResponse> _pendingAarBridgeResponses = new(StringComparer.Ordinal);
     private readonly CommBusMessageAssembler _aarBridgeResponse = new();
+    private volatile SimConnectLibrary? _library;
+    private volatile string? _connectionFault;
     private NativeSimConnectApi? _activeSimConnectApi;
     private IntPtr _activeSimConnectHandle;
     private volatile string? _aircraftFile;
@@ -76,6 +78,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
     public bool AarSamplingEnabled { get => Volatile.Read(ref _aarSamplingEnabled); set => Volatile.Write(ref _aarSamplingEnabled, value); }
     public bool IsConnected { get; private set; }
     bool IAarBridgeTransport.IsConnected => IsConnected;
+    SimConnectLibrary? IAarBridgeTransport.Library => _library;
+    string? IAarBridgeTransport.ConnectionFault => _connectionFault;
     public bool IsAvailable => IsConnected;
     public bool CanReadFuel => IsConnected && _latestAarFuel is not null;
     // The public MSFS SimConnect fuel SimVars are readable, but their documented Settable column is empty.
@@ -109,7 +113,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             var payload = JsonSerializer.SerializeToUtf8Bytes(request, AarBridgeJson);
             var nullTerminated = new byte[payload.Length + 1];
             Buffer.BlockCopy(payload, 0, nullTerminated, 0, payload.Length);
-            lock (_commBusLock)
+            lock (_sendLock)
             {
                 var api = _activeSimConnectApi;
                 var handle = _activeSimConnectHandle;
@@ -203,6 +207,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             if (string.IsNullOrWhiteSpace(dllPath))
             {
                 DataSourceDebugLog.Warn(LogSource, "No usable SimConnect DLL found");
+                _connectionFault = "SimConnect.dll was not found.";
                 SetConnected(false, forceNotify: true);
                 await Task.Delay(_reconnectDelay, cancellationToken);
                 continue;
@@ -211,15 +216,18 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             try
             {
                 DataSourceDebugLog.Info(LogSource, $"Attempting SimConnect init using DLL '{dllPath}'");
-                using var api = NativeSimConnectApi.TryCreate(dllPath);
+                var api = NativeSimConnectApi.TryCreate(dllPath);
                 if (api is null)
                 {
                     DataSourceDebugLog.Warn(LogSource, $"Failed to load SimConnect API from '{dllPath}'");
+                    _connectionFault = "SimConnect.dll could not be loaded.";
                     SetConnected(false, forceNotify: true);
                     await Task.Delay(_reconnectDelay, cancellationToken);
                     continue;
                 }
 
+                _connectionFault = null;
+                _library = api.Library;
                 var startedAt = Environment.TickCount64;
                 try { await PollLoopAsync(api, cancellationToken); }
                 finally { backoff.SessionEnded(TimeSpan.FromMilliseconds(Environment.TickCount64 - startedAt)); }
@@ -254,7 +262,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             DataSourceDebugLog.Info(LogSource, "SimConnect session opened");
             DataSourceDebugLog.Important(LogSource, "===== MSFS AAR runtime session started | protocol=1 =====");
             ResetSessionTrafficState();
-            lock (_commBusLock)
+            lock (_sendLock)
             {
                 _activeSimConnectApi = api;
                 _activeSimConnectHandle = simHandle;
@@ -288,16 +296,20 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                 var ownshipIntervalMs = AarSamplingEnabled ? 50 : pollMs;
                 if ((now - lastOwnshipRequestAt).TotalMilliseconds >= ownshipIntervalMs)
                 {
-                    var ownshipRequestHr = api.RequestDataOnSimObject(
-                        simHandle,
-                        (uint)RequestId.Ownship,
-                        (uint)DefinitionId.Ownship,
-                        0,
-                        (uint)SimConnectPeriod.Once,
-                        0,
-                        0,
-                        0,
-                        0);
+                    int ownshipRequestHr;
+                    lock (_sendLock)
+                    {
+                        ownshipRequestHr = api.RequestDataOnSimObject(
+                            simHandle,
+                            (uint)RequestId.Ownship,
+                            (uint)DefinitionId.Ownship,
+                            0,
+                            (uint)SimConnectPeriod.Once,
+                            0,
+                            0,
+                            0,
+                            0);
+                    }
                     if (ownshipRequestHr != 0)
                     {
                         DataSourceDebugLog.Warn(
@@ -320,12 +332,16 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                         "traffic-request",
                         TimeSpan.FromSeconds(5),
                         () => $"Requesting traffic scan | radiusMeters={radiusMeters} displayRangeNm={_settings.SelectedRangeNm} callsignTrackingRadiusNm={callsignTrackingRadiusNm}");
-                    var trafficRequestHr = api.RequestDataOnSimObjectType(
-                        simHandle,
-                        (uint)RequestId.TrafficByType,
-                        (uint)DefinitionId.Traffic,
-                        radiusMeters,
-                        (uint)SimObjectType.Aircraft);
+                    int trafficRequestHr;
+                    lock (_sendLock)
+                    {
+                        trafficRequestHr = api.RequestDataOnSimObjectType(
+                            simHandle,
+                            (uint)RequestId.TrafficByType,
+                            (uint)DefinitionId.Traffic,
+                            radiusMeters,
+                            (uint)SimObjectType.Aircraft);
+                    }
                     if (trafficRequestHr != 0)
                     {
                         DataSourceDebugLog.Warn(
@@ -361,7 +377,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         {
             DataSourceDebugLog.Info(LogSource, "Closing SimConnect session");
             DataSourceDebugLog.Important(LogSource, "===== MSFS AAR runtime session ended =====");
-            lock (_commBusLock)
+            lock (_sendLock)
             {
                 _activeSimConnectApi = null;
                 _activeSimConnectHandle = IntPtr.Zero;
@@ -479,7 +495,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         var bytes = new byte[payloadLength];
         Marshal.Copy(IntPtr.Add(pData, 32), bytes, 0, payloadLength);
         string? completeMessage;
-        lock (_commBusLock) completeMessage = _aarBridgeResponse.Add(prefix.PartIndex, prefix.Parts, bytes);
+        lock (_sendLock) completeMessage = _aarBridgeResponse.Add(prefix.PartIndex, prefix.Parts, bytes);
         if (completeMessage is null) return;
 
         try
@@ -826,7 +842,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
 
         try
         {
-            using var api = NativeSimConnectApi.TryCreate(dllPath);
+            var api = NativeSimConnectApi.TryCreate(dllPath);
             return api is not null;
         }
         catch (Exception ex)
@@ -840,7 +856,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
     {
         try
         {
-            using var api = NativeSimConnectApi.TryCreate(dllPath);
+            var api = NativeSimConnectApi.TryCreate(dllPath);
             return api?.CallCommBusEvent is not null && api.SubscribeToCommBusEvent is not null;
         }
         catch (Exception ex)
@@ -972,7 +988,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
 
         try
         {
-            using var api = NativeSimConnectApi.TryCreate(dllPath!);
+            var api = NativeSimConnectApi.TryCreate(dllPath!);
             if (api is null)
             {
                 return "FAIL - API load";
@@ -993,9 +1009,12 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         }
     }
 
-    private sealed class NativeSimConnectApi : IDisposable
+    /// <summary>
+    /// The library stays loaded until VTSD ends. SimConnect_Close can return while a background thread of the library still
+    /// runs the last instructions of the session, and unloading it at that moment ends VTSD with an access violation.
+    /// </summary>
+    private sealed class NativeSimConnectApi
     {
-        private readonly IntPtr _libHandle;
         public SimConnectOpenDelegate Open { get; }
         public SimConnectCloseDelegate Close { get; }
         public SimConnectAddToDataDefinitionDelegate AddToDataDefinition { get; }
@@ -1004,11 +1023,11 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         public SimConnectGetNextDispatchDelegate GetNextDispatch { get; }
         public SimConnectSubscribeToSystemEventDelegate SubscribeToSystemEvent { get; }
         public SimConnectSubscribeToSystemEventDelegate? RequestSystemState { get; }
+        public required SimConnectLibrary Library { get; init; }
         public SimConnectCallCommBusEventDelegate? CallCommBusEvent { get; }
         public SimConnectSubscribeToCommBusEventDelegate? SubscribeToCommBusEvent { get; }
 
         private NativeSimConnectApi(
-            IntPtr libHandle,
             SimConnectOpenDelegate open,
             SimConnectCloseDelegate close,
             SimConnectAddToDataDefinitionDelegate addToDef,
@@ -1020,7 +1039,6 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             SimConnectCallCommBusEventDelegate? callCommBusEvent,
             SimConnectSubscribeToCommBusEventDelegate? subscribeToCommBusEvent)
         {
-            _libHandle = libHandle;
             Open = open;
             Close = close;
             AddToDataDefinition = addToDef;
@@ -1049,10 +1067,15 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                 var requestSystemState = TryGetDelegate<SimConnectSubscribeToSystemEventDelegate>(handle, "SimConnect_RequestSystemState");
                 var callCommBusEvent = TryGetDelegate<SimConnectCallCommBusEventDelegate>(handle, "SimConnect_CallCommBusEvent");
                 var subscribeToCommBusEvent = TryGetDelegate<SimConnectSubscribeToCommBusEventDelegate>(handle, "SimConnect_SubscribeToCommBusEvent");
+                // The name alone is no path, and then the file that Windows found is not known here.
+                var version = System.IO.File.Exists(dllPath) ? System.Diagnostics.FileVersionInfo.GetVersionInfo(dllPath).FileVersion ?? "unknown" : "unknown";
                 DataSourceDebugLog.Info(LogSource,
-                    $"Loaded SimConnect API | path={dllPath} commBusCall={callCommBusEvent is not null} commBusSubscribe={subscribeToCommBusEvent is not null}");
-                return new NativeSimConnectApi(handle, open, close, addToDef, requestOnObject, requestByType, getNextDispatch, subscribeToSystemEvent,
-                    requestSystemState, callCommBusEvent, subscribeToCommBusEvent);
+                    $"Loaded SimConnect API | path={dllPath} version={version} commBusCall={callCommBusEvent is not null} commBusSubscribe={subscribeToCommBusEvent is not null}");
+                return new NativeSimConnectApi(open, close, addToDef, requestOnObject, requestByType, getNextDispatch, subscribeToSystemEvent,
+                    requestSystemState, callCommBusEvent, subscribeToCommBusEvent)
+                {
+                    Library = new(version, callCommBusEvent is not null && subscribeToCommBusEvent is not null)
+                };
             }
             catch (Exception ex)
             {
@@ -1072,14 +1095,6 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             NativeLibrary.TryGetExport(libHandle, exportName, out var function)
                 ? Marshal.GetDelegateForFunctionPointer<T>(function)
                 : null;
-
-        public void Dispose()
-        {
-            if (_libHandle != IntPtr.Zero)
-            {
-                NativeLibrary.Free(_libHandle);
-            }
-        }
     }
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)]

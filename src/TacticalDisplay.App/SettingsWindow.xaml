@@ -724,12 +724,12 @@
                                     <CheckBox Content="Write a debug log for 30 minutes"
                                               IsChecked="{Binding DataSourceDebugLoggingEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                               Foreground="#9AFAD7" />
-                                    <CheckBox Content="Include TacticalLink in the log" IsChecked="{Binding TacticalLinkDebugDiagnostics, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,8,0,0" />
+                                    <CheckBox Content="Include my TacticalLink callsign in the log" IsChecked="{Binding TacticalLinkDebugDiagnostics, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,8,0,0" />
                                     <WrapPanel Margin="0,8,0,0">
                                         <Button Content="SEND REPORT" Click="OnSendDebugReportClicked" Margin="0,0,8,0" />
                                         <Button Content="OPEN LOG FOLDER" Command="{Binding OpenDebugLogFolderCommand}" />
                                     </WrapPanel>
-                                    <TextBlock Text="Warnings and errors are always in the log. The debug log adds flight, simulator, callsign, airspace, tablet, and app information, and is off at every start. The log is in %APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log"
+                                    <TextBlock Text="Connections, other events, warnings, and errors are always in the log. The debug log adds details of the flight, simulator, callsigns, airspaces, tablet, and app, and is off at every start. The log is in %APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log"
                                                Foreground="#7CB9A9"
                                                TextWrapping="Wrap"
                                                Margin="0,4,0,0" />

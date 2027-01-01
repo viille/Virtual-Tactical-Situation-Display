@@ -388,6 +388,14 @@ public partial class MainWindow : Window
         window.Show();
     }
 
+    /// <summary>Asks about crashes before this start. The window does not hold up the display, because the crash may have been in flight.</summary>
+    internal async Task ShowCrashNoticeAsync()
+    {
+        var notice = await Task.Run(CrashHistory.FindNew);
+        if (notice is null || _isClosing) return;
+        new CrashReportDialog(notice, new DebugReportUploadService(GetReportedVersion(), _viewModel.Settings, _telemetryService)) { Owner = this, Topmost = Topmost }.Show();
+    }
+
     private async Task OfferFinalVersionAsync(bool reportFailure)
     {
         try

@@ -22,14 +22,14 @@ public partial class App : Application
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
-        LocalDumpConfigurator.EnsureLocalDumpsConfigured();
+        LocalDumpConfigurator.LogDumpSettings();
         if (AppWatchdogLauncher.TryRelaunchUnderWatchdog(e.Args))
         {
             Shutdown(0);
             return;
         }
 
-        var startupCrashReportMessage = WindowsErrorReportCollector.LogExistingReports();
+        WindowsErrorReportCollector.CollectExistingReports();
 
         base.OnStartup(e);
         _mainWindow = new MainWindow();
@@ -41,19 +41,7 @@ public partial class App : Application
             DataSourceDebugLog.Warn("Cloud", $"Cloud startup failed | {task.Exception?.GetBaseException().Message}"),
             CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
-        if (!string.IsNullOrWhiteSpace(startupCrashReportMessage))
-        {
-            var message =
-                startupCrashReportMessage +
-                $"{Environment.NewLine}{Environment.NewLine}" +
-                "Please send a debug report so this crash can be investigated. Open Settings > Support > SEND REPORT, keep logs selected, review the raw package, and confirm the upload.";
-            MessageBox.Show(
-                _mainWindow,
-                message,
-                "Crash log recovered",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-        }
+        _ = _mainWindow.ShowCrashNoticeAsync();
     }
 
     protected override void OnExit(ExitEventArgs e)

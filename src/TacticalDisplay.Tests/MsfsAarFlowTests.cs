@@ -97,6 +97,53 @@ public sealed class MsfsAarFlowTests
         Assert.Equal(0, processor.GetWatermark("operation"));
     }
 
+    [Fact]
+    public async Task CheckOfTheFuelLinkOnlyReads()
+    {
+        var bridge = new FlowBridge();
+        var steps = await new MsfsAarFuelAdapter(bridge).CheckAsync(CancellationToken.None);
+
+        Assert.Equal(["SimConnect.dll", "AAR Bridge", "Fuel in the aircraft"], steps.Select(step => step.Name));
+        Assert.Contains("100 of 1000 kg", steps[2].Text);
+        Assert.True(steps[2].IsOk);
+        Assert.DoesNotContain(bridge.Requests, request => request.Action == "APPLY_FUEL_DELTA");
+        Assert.Equal(100, bridge.FuelKg);
+    }
+
+    /// <summary>The window sees only the outermost feed, so each feed around another one must pass the check on.</summary>
+    [Theory]
+    [InlineData(typeof(AarFuelAdapterFeed))]
+    [InlineData(typeof(VatsimCallsignTrafficFeed))]
+    [InlineData(typeof(TacticalLinkTrafficFusionFeed))]
+    public void EveryFeedAroundAnotherOnePassesTheCheckOn(Type feed) => Assert.True(typeof(IFuelLinkSource).IsAssignableFrom(feed));
+
+    /// <summary>The two faults of 2027-01-01, and the usual ones.</summary>
+    [Theory]
+    [InlineData("old library", 0, "cannot reach the AAR Bridge")]
+    [InlineData("no simulator", 0, "MSFS is not connected")]
+    [InlineData("silent bridge", 1, "It does not answer")]
+    [InlineData("no unit", 2, "unit is unavailable: FUEL WEIGHT PER GALLON")]
+    [InlineData("read only", 2, "unlimited fuel is switched on")]
+    public async Task CheckOfTheFuelLinkNamesTheFaultAndStopsThere(string fault, int faultyStep, string text)
+    {
+        var bridge = new FlowBridge
+        {
+            Library = new("1.0", fault != "old library"),
+            FuelReadDiagnostic = fault == "no unit" ? "unit is unavailable: FUEL WEIGHT PER GALLON" : null,
+            ReadOnlyReason = fault == "read only" ? "unlimited fuel is switched on" : null
+        };
+        if (fault == "no simulator") bridge.Close();
+        if (fault == "silent bridge") bridge.LostAnswers["HELLO"] = 99;
+
+        var steps = await new MsfsAarFuelAdapter(bridge).CheckAsync(CancellationToken.None);
+
+        Assert.Equal(3, steps.Count);
+        Assert.False(steps[faultyStep].IsOk);
+        Assert.Contains(text, steps[faultyStep].Text);
+        Assert.All(steps.Skip(faultyStep + 1), step => Assert.Null(step.IsOk));
+        Assert.DoesNotContain(bridge.Requests, request => request.Action == "APPLY_FUEL_DELTA");
+    }
+
     [Theory]
     [InlineData(null, 1)]
     [InlineData(1.0, 1)]
@@ -140,6 +187,9 @@ public sealed class MsfsAarFlowTests
     {
         private readonly Dictionary<string, double> _operations = [];
         public bool IsConnected { get; private set; } = true;
+        public SimConnectLibrary? Library { get; init; }
+        public string? FuelReadDiagnostic { get; init; }
+        public void Close() => IsConnected = false;
         public string[] WriteMethods { get; init; } = ["modern"];
         public string? RejectsMethod { get; init; }
         public string? ReadOnlyReason { get; set; }
@@ -182,8 +232,8 @@ public sealed class MsfsAarFlowTests
                 BridgeVersion = "1.2.0",
                 Status = "Success",
                 Operation = operation,
-                Capabilities = ["fuel.read", "fuel.write"],
-                Diagnostics = new AarBridgeDiagnostics { WriteMethods = ReadOnlyReason is null ? WriteMethods : [], FuelReadOnlyReason = ReadOnlyReason },
+                Capabilities = FuelReadDiagnostic is null ? ["fuel.read", "fuel.write"] : [],
+                Diagnostics = new AarBridgeDiagnostics { WriteMethods = ReadOnlyReason is null ? WriteMethods : [], FuelReadOnlyReason = ReadOnlyReason, FuelReadDiagnostic = FuelReadDiagnostic },
                 FuelState = new AarBridgeFuelState
                 {
                     SampledAtUtc = DateTimeOffset.UtcNow,

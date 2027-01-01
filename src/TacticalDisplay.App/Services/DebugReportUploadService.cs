@@ -14,6 +14,8 @@ public sealed class DebugReportUploadService
     private const string BlobApiUrl = "https://vercel.com/api/blob";
     private const string BlobPathPrefix = "debug-reports/";
     private const string BlobApiVersion = "12";
+    /// <summary>The server refuses larger files (MAX_DEBUG_UPLOAD_BYTES in vtsd-telemetry).</summary>
+    public const long MaxUploadBytes = 100 * 1024 * 1024;
     private const int MultipartPartSize = 8 * 1024 * 1024;
     private const string IngestKeyHeaderName = "X-VTSD-Ingest-Key";
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromMinutes(10);
@@ -44,7 +46,9 @@ public sealed class DebugReportUploadService
             options.IncludeLogs,
             options.IncludeSettings,
             options.IncludeDiagnostics,
-            true);
+            true,
+            UpdateCheckService.GetCurrentVersion()?.ToString() ?? "unknown",
+            options.IncludeCrashDump);
 
         var tempPath = Path.Combine(
             Path.GetTempPath(),
@@ -69,6 +73,11 @@ public sealed class DebugReportUploadService
         {
             await AddJsonEntryAsync(archive, "metadata.json", metadata, entries, cancellationToken).ConfigureAwait(false);
 
+            if (options.CrashReport is not null)
+            {
+                await AddEntryAsync(archive, "crash-report.txt", Encoding.UTF8.GetBytes(options.CrashReport), entries, cancellationToken).ConfigureAwait(false);
+            }
+
             if (options.IncludeDiagnostics)
             {
                 await AddJsonEntryAsync(
@@ -84,9 +93,9 @@ public sealed class DebugReportUploadService
                 await AddJsonEntryAsync(archive, "settings.json", _settings, entries, cancellationToken).ConfigureAwait(false);
             }
 
-            if (options.IncludeLogs)
+            if (options.IncludeLogs || options.IncludeCrashDump)
             {
-                await AddLogEntriesAsync(archive, entries, cancellationToken).ConfigureAwait(false);
+                await AddLogEntriesAsync(archive, options, entries, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -237,14 +246,16 @@ public sealed class DebugReportUploadService
     private sealed record MultipartPartResponse(string Etag);
     private sealed record CompletedPart(int PartNumber, string Etag);
 
-    private static async Task AddJsonEntryAsync<T>(
+    private static Task AddJsonEntryAsync<T>(
         ZipArchive archive,
         string entryName,
         T value,
         List<DebugReportEntry> entries,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        AddEntryAsync(archive, entryName, Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions)), entries, cancellationToken);
+
+    private static async Task AddEntryAsync(ZipArchive archive, string entryName, byte[] bytes, List<DebugReportEntry> entries, CancellationToken cancellationToken)
     {
-        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions));
         var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
         await using var entryStream = entry.Open();
         await entryStream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
@@ -253,6 +264,7 @@ public sealed class DebugReportUploadService
 
     private static async Task AddLogEntriesAsync(
         ZipArchive archive,
+        DebugReportOptions options,
         List<DebugReportEntry> entries,
         CancellationToken cancellationToken)
     {
@@ -264,8 +276,7 @@ public sealed class DebugReportUploadService
 
         DataSourceDebugLog.Flush();
         var unreadable = new StringBuilder();
-        foreach (var logFile in Directory.EnumerateFiles(logDirectory, "*", SearchOption.AllDirectories)
-                     .OrderByDescending(File.GetLastWriteTimeUtc))
+        foreach (var logFile in SelectFiles(logDirectory, options))
         {
             var relativePath = Path.GetRelativePath(logDirectory, logFile);
             if (string.IsNullOrWhiteSpace(relativePath) ||
@@ -299,6 +310,15 @@ public sealed class DebugReportUploadService
         entries.Add(new DebugReportEntry("logs-not-included.txt", note.Length));
     }
 
+    /// <summary>A crash dump holds the memory of VTSD, sign-ins included, so it is never taken along with the logs.</summary>
+    internal static IEnumerable<string> SelectFiles(string logDirectory, DebugReportOptions options)
+    {
+        var latestDump = options.IncludeCrashDump ? WindowsErrorReportCollector.FindLatestCrashDump(logDirectory) : null;
+        return Directory.EnumerateFiles(logDirectory, "*", SearchOption.AllDirectories)
+            .Where(file => string.Equals(Path.GetExtension(file), ".dmp", StringComparison.OrdinalIgnoreCase) ? file == latestDump : options.IncludeLogs)
+            .OrderByDescending(File.GetLastWriteTimeUtc);
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -310,7 +330,9 @@ public sealed record DebugReportOptions(
     bool IncludeLogs,
     bool IncludeSettings,
     bool IncludeDiagnostics,
-    string UserDescription);
+    string UserDescription,
+    bool IncludeCrashDump = false,
+    string? CrashReport = null);
 
 public sealed record PreparedDebugReport(
     string ZipPath,
@@ -343,7 +365,9 @@ public sealed record DebugReportMetadata(
     bool IncludeLogs,
     bool IncludeSettings,
     bool IncludeDiagnostics,
-    bool RawUpload);
+    bool RawUpload,
+    string FullVersion,
+    bool IncludeCrashDump);
 
 public sealed record DebugReportUploadMetadata(
     string InstallationId,

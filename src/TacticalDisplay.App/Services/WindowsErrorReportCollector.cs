@@ -6,94 +6,43 @@ public static class WindowsErrorReportCollector
 {
     private const string LogSource = "WindowsErrorReporting";
     private const int MaxReportsToLog = 5;
+    private static readonly TimeSpan CrashDumpRetention = TimeSpan.FromDays(14);
 
-    public static string? LogExistingReports()
+    /// <summary>Copies the traces of a crash to the log folder, or removes old ones after a clean shutdown.</summary>
+    public static void CollectExistingReports()
     {
         try
         {
             if (WasLastShutdownClean())
             {
-                CleanupNonLogFiles();
-                DataSourceDebugLog.Important(LogSource, "Clean shutdown detected; crash popups suppressed and non-log files removed");
-                return null;
+                DeleteOldCrashFiles(DataSourceDebugLog.CurrentLogDirectoryPath, DateTime.UtcNow);
+                DataSourceDebugLog.Important(LogSource, "Clean shutdown detected; old crash files removed");
+                return;
             }
 
-            var messages = new List<string>();
-            AddCrashLogMessageIfNeeded(messages);
-            var fallbackCrashLogCopyPath = CopyFallbackCrashLogToLogDirectoryIfExists();
+            CopyFallbackCrashLogToLogDirectoryIfExists();
             var reports = FindReports()
                 .OrderByDescending(report => report.LastWriteTimeUtc)
                 .Take(MaxReportsToLog)
                 .ToArray();
-
-            if (fallbackCrashLogCopyPath is not null)
-            {
-                messages.Add($"A previous fallback crash log was copied to:{Environment.NewLine}{fallbackCrashLogCopyPath}");
-            }
-
-            if (reports.Length > 0)
-            {
-                var crashDumpCopyPath = CopyLatestReportToLogDirectory(reports[0]);
-                if (crashDumpCopyPath is not null)
-                {
-                    messages.Add($"A Windows crash dump/report was copied to:{Environment.NewLine}{crashDumpCopyPath}");
-                }
-            }
-
-            var eventLogMessage = WindowsEventLogCollector.CaptureLatestCrash();
-            if (!string.IsNullOrWhiteSpace(eventLogMessage))
-            {
-                messages.Add(eventLogMessage);
-            }
-
+            if (reports.Length > 0) CopyLatestReportToLogDirectory(reports[0]);
             foreach (var report in reports)
             {
                 DataSourceDebugLog.Important(
                     LogSource,
                     $"Found crash dump/report | path={report.Path} sizeBytes={report.Length} modified={report.LastWriteTime:yyyy-MM-dd HH:mm:ss zzz}");
             }
-
-            return messages.Count == 0
-                ? null
-                : string.Join($"{Environment.NewLine}{Environment.NewLine}", messages);
         }
         catch (Exception ex)
         {
             DataSourceDebugLog.Important(LogSource, $"Crash dump/report scan failed | {ex.GetType().Name}: {ex.Message}");
-            return null;
         }
     }
 
     private static bool WasLastShutdownClean()
     {
         var logPath = DataSourceDebugLog.CurrentLogFilePath;
-        if (!File.Exists(logPath))
-        {
-            return false;
-        }
-
-        try
-        {
-            var lastCrashLine = -1;
-            var lastCleanLine = -1;
-            var index = 0;
-            foreach (var line in File.ReadLines(logPath))
-            {
-                if (line.Contains("[CRASH]", StringComparison.Ordinal))
-                {
-                    lastCrashLine = index;
-                }
-
-                if (line.Contains("[INFO] [App] Clean shutdown completed", StringComparison.Ordinal))
-                {
-                    lastCleanLine = index;
-                }
-
-                index++;
-            }
-
-            return lastCleanLine >= 0 && lastCleanLine > lastCrashLine;
-        }
+        try { return File.Exists(logPath) && EndsCleanly(File.ReadLines(logPath)); }
         catch (Exception ex)
         {
             DataSourceDebugLog.Important(
@@ -103,17 +52,37 @@ public static class WindowsErrorReportCollector
         }
     }
 
-    private static void CleanupNonLogFiles()
+    /// <summary>A crash outside .NET leaves no line of its own, only a start without an end.</summary>
+    internal static bool EndsCleanly(IEnumerable<string> lines)
     {
-        var root = DataSourceDebugLog.CurrentLogDirectoryPath;
+        var isClean = false;
+        foreach (var line in lines)
+        {
+            if (line.Contains("[INFO] [App] Clean shutdown completed", StringComparison.Ordinal)) isClean = true;
+            else if (line.Contains("[CRASH]", StringComparison.Ordinal) || line.Contains("[INFO] [App] Application startup", StringComparison.Ordinal)) isClean = false;
+        }
+        return isClean;
+    }
+
+    /// <summary>The newest crash dump in the log folder, or null.</summary>
+    internal static string? FindLatestCrashDump(string root) =>
+        Directory.Exists(root)
+            ? Directory.EnumerateFiles(root, "*.dmp", SearchOption.AllDirectories).MaxBy(File.GetLastWriteTimeUtc)
+            : null;
+
+    /// <summary>Keeps the newest crash dump for a while, because a report is often sent only after VTSD has been used again.</summary>
+    internal static void DeleteOldCrashFiles(string root, DateTime nowUtc)
+    {
         if (!Directory.Exists(root))
         {
             return;
         }
 
+        var latestDump = FindLatestCrashDump(root);
         foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
         {
-            if (string.Equals(Path.GetExtension(file), ".log", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(Path.GetExtension(file), ".log", StringComparison.OrdinalIgnoreCase) ||
+                file == latestDump && nowUtc - File.GetLastWriteTimeUtc(file) < CrashDumpRetention)
             {
                 continue;
             }
@@ -129,54 +98,12 @@ public static class WindowsErrorReportCollector
         }
     }
 
-    private static void AddCrashLogMessageIfNeeded(ICollection<string> messages)
-    {
-        var logPath = DataSourceDebugLog.CurrentLogFilePath;
-        if (!File.Exists(logPath))
-        {
-            return;
-        }
-
-        try
-        {
-            var crashLineCount = 0;
-            string? latestCrashLine = null;
-            foreach (var line in File.ReadLines(logPath))
-            {
-                if (!line.Contains("[CRASH]", StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                crashLineCount++;
-                latestCrashLine = line;
-            }
-
-            if (crashLineCount == 0)
-            {
-                return;
-            }
-
-            DataSourceDebugLog.Important(
-                LogSource,
-                $"Crash entries found in debug log | path={logPath} count={crashLineCount} latest={latestCrashLine}");
-            messages.Add(
-                $"Crash entries were found in the debug log:{Environment.NewLine}{logPath}{Environment.NewLine}Latest: {latestCrashLine}");
-        }
-        catch (Exception ex)
-        {
-            DataSourceDebugLog.Important(
-                LogSource,
-                $"Crash log scan failed | path={logPath} error={ex.GetType().Name}: {ex.Message}");
-        }
-    }
-
-    private static string? CopyFallbackCrashLogToLogDirectoryIfExists()
+    private static void CopyFallbackCrashLogToLogDirectoryIfExists()
     {
         var sourcePath = DataSourceDebugLog.CurrentFallbackCrashLogFilePath;
         if (!File.Exists(sourcePath))
         {
-            return null;
+            return;
         }
 
         try
@@ -196,19 +123,16 @@ public static class WindowsErrorReportCollector
             DataSourceDebugLog.Important(
                 LogSource,
                 $"Copied fallback crash log | source={sourceInfo.FullName} copy={copyInfo.FullName} sizeBytes={copyInfo.Length}");
-
-            return copyInfo.FullName;
         }
         catch (Exception ex)
         {
             DataSourceDebugLog.Important(
                 LogSource,
                 $"Fallback crash log copy failed | source={sourcePath} error={ex.GetType().Name}: {ex.Message}");
-            return null;
         }
     }
 
-    private static string? CopyLatestReportToLogDirectory(ReportFile report)
+    private static void CopyLatestReportToLogDirectory(ReportFile report)
     {
         try
         {
@@ -226,14 +150,12 @@ public static class WindowsErrorReportCollector
             DataSourceDebugLog.Important(
                 LogSource,
                 $"Copied latest crash dump/report | source={report.Path} copy={copyInfo.FullName} sizeBytes={copyInfo.Length}");
-            return copyInfo.FullName;
         }
         catch (Exception ex)
         {
             DataSourceDebugLog.Important(
                 LogSource,
                 $"Crash dump/report copy failed | source={report.Path} error={ex.GetType().Name}: {ex.Message}");
-            return null;
         }
     }
 

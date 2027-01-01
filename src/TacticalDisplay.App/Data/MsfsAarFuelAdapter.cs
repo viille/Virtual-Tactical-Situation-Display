@@ -132,6 +132,76 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
         if (response.Capabilities.Contains("fuel.read", StringComparer.Ordinal)) await ConnectAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Asks for everything that a refueling needs, from SimConnect.dll to the tanks. It only reads.</summary>
+    public async Task<IReadOnlyList<FuelLinkStep>> CheckAsync(CancellationToken cancellationToken)
+    {
+        const string library = "SimConnect.dll", bridge = "AAR Bridge", fuel = "Fuel in the aircraft";
+        var version = transport.Library is { Version: not "unknown" } loaded ? $"Version {loaded.Version}. " : string.Empty;
+        if (!transport.IsConnected)
+            return [new(library, false, transport.ConnectionFault ?? "MSFS is not connected. Start MSFS and load an aircraft."), FuelLinkStep.NotChecked(bridge), FuelLinkStep.NotChecked(fuel)];
+        if (transport.Library is { HasCommBus: false })
+            return [new(library, false, version + "It cannot reach the AAR Bridge. Install VTSD again, or choose another SimConnect.dll in the settings."),
+                FuelLinkStep.NotChecked(bridge), FuelLinkStep.NotChecked(fuel)];
+        var steps = new List<FuelLinkStep> { new(library, true, version + "Connected to MSFS.") };
+
+        try
+        {
+            var hello = await SendAsync("HELLO", cancellationToken).ConfigureAwait(false);
+            if (hello.ProtocolVersion != ProtocolVersion)
+            {
+                steps.Add(new(bridge, false, $"Version {hello.BridgeVersion ?? "unknown"} does not fit this VTSD. Update the bridge, then restart MSFS."));
+                steps.Add(FuelLinkStep.NotChecked(fuel));
+                return steps;
+            }
+            var notice = AarBridgeUpdateNotice.Describe(MsfsAarBridgeInstaller.ReadBundledVersion(typeof(MsfsAarFuelAdapter).Assembly), null, hello.BridgeVersion);
+            steps.Add(new(bridge, notice is null, notice ?? $"Version {hello.BridgeVersion ?? "unknown"} answers."));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            steps.Add(new(bridge, false, ex is TimeoutException
+                ? "It does not answer. Check in the settings under Simulator that it is installed, restart MSFS, and load an aircraft."
+                : ex.Message));
+            steps.Add(FuelLinkStep.NotChecked(fuel));
+            return steps;
+        }
+
+        try
+        {
+            var capabilities = await SendAsync("GET_CAPABILITIES", cancellationToken).ConfigureAwait(false);
+            if (!capabilities.Capabilities.Contains("fuel.read", StringComparer.Ordinal))
+            {
+                steps.Add(new(fuel, false, $"It cannot be read: {FirstText(capabilities.Diagnostics?.FuelReadDiagnostic, capabilities.Diagnostics?.FuelReadOnlyReason)}"));
+                return steps;
+            }
+            var response = await SendAsync("GET_FUEL_STATE", cancellationToken).ConfigureAwait(false);
+            if (response.FuelState is not { } state || !IsValid(state))
+            {
+                steps.Add(new(fuel, false, $"The amounts are not valid: {FirstText(response.Error)}"));
+                return steps;
+            }
+            var amount = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{state.CurrentFuelKg:0} of {state.CapacityKg:0} kg in {state.Tanks.Length} tanks");
+            var methods = response.Diagnostics?.WriteMethods ?? capabilities.Diagnostics?.WriteMethods ?? [];
+            if (!capabilities.Capabilities.Contains("fuel.write", StringComparer.Ordinal) || methods.Length == 0)
+            {
+                steps.Add(new(fuel, false, $"{amount}, but it cannot be changed: {FirstText(response.Diagnostics?.FuelReadOnlyReason, capabilities.Diagnostics?.FuelReadOnlyReason)}"));
+                return steps;
+            }
+            steps.Add(new(fuel, true, $"{amount}. Ready to be changed; the check has not changed it."));
+            UpdateFuelState(state);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            steps.Add(new(fuel, false, ex.Message));
+            return steps;
+        }
+
+        // Everything works, but an earlier fault is still remembered. The next attempt would otherwise take a while.
+        if (!CanWriteFuel && steps.All(step => step.IsOk == true)) await ConnectAsync(cancellationToken).ConfigureAwait(false);
+        return steps;
+    }
+
+    private static string FirstText(params string?[] texts) => texts.FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)) ?? "the bridge gives no reason";
+
     public async Task RefreshFuelStateAsync(CancellationToken cancellationToken)
     {
         if (!transport.IsConnected || !_canRead) return;
