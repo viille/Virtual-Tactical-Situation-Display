@@ -58,6 +58,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private static readonly TimeSpan SteadyFrameInterval = TimeSpan.FromMilliseconds(1000.0 / 24);
     private readonly DispatcherTimer _airspaceTimer;
     private static readonly TimeSpan AtcRefreshInterval = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan QnhRefreshInterval = TimeSpan.FromMinutes(5);
     private readonly VatsimAtcService _atcService = new();
     private readonly DispatcherTimer _atcTimer;
     private IReadOnlyList<AtcSector> _loadedAtcSectors = [];
@@ -71,6 +72,9 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private DateTimeOffset _atcRequestedAt = DateTimeOffset.MinValue;
     private bool _atcLoading;
     private bool _atcFailed;
+    private IReadOnlyList<QnhReport> _qnhReports = [];
+    private DateTimeOffset _qnhRequestedAt = DateTimeOffset.MinValue;
+    private bool _qnhFailed;
     private readonly CancellationTokenSource _runCts = new();
     private TacticalPicture? _picture;
     private IReadOnlyList<AirspaceArea> _airspaces = [];
@@ -1882,6 +1886,11 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             _atcRequestedAt = now;
             _ = LoadAtcAsync();
         }
+        if (now - _qnhRequestedAt >= QnhRefreshInterval)
+        {
+            _qnhRequestedAt = now;
+            _ = LoadQnhAsync();
+        }
 
         if (Picture?.Ownship is not { } ownship)
         {
@@ -1901,8 +1910,11 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             _pushNumbers.Ask(list);
             list = _pushNumbers.AddNumbers(list);
         }
-        SetAtcList(list);
-        AtcListNote = AtcList.Count > 0 ? string.Empty :
+        // The weather of today does not belong to a recorded flight.
+        var qnh = IsReplay ? [] : QnhList.List(_qnhReports, ownship.LatitudeDeg, ownship.LongitudeDeg, now);
+        if (qnh.Count == 0 && _qnhFailed && !IsReplay) qnh = [new("QNH UNAVAILABLE", [])];
+        SetAtcList([.. list, .. qnh]);
+        AtcListNote = list.Count > 0 ? string.Empty :
             IsReplay ? "Not shown in a replay" :
             _atcFailed ? "VATSIM data unavailable" :
             _atcLoading && _openAtcSectors.Count == 0 ? "Loading" : "No open ATC in range";
@@ -1955,6 +1967,26 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         AtcText = failed ? "ATC: unavailable, trying again" :
             $"ATC: {placed} open positions" + (overview.Unplaced.Count == 0 ? string.Empty :
                 $"\nNot on the map: {string.Join(", ", overview.Unplaced.Select(position => position.Label))}");
+        UpdateAtcSectors();
+    }
+
+    private async Task LoadQnhAsync()
+    {
+        try
+        {
+            _qnhReports = await Task.Run(() => _atcService.LoadQnhAsync(_runCts.Token), _runCts.Token);
+            _qnhFailed = false;
+        }
+        catch (OperationCanceledException) when (_runCts.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            // The last reports stay until they are too old.
+            _qnhFailed = true;
+            DataSourceDebugLog.Info("ATC", $"QNH load failed | {ex.Message}");
+        }
         UpdateAtcSectors();
     }
 

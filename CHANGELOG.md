@@ -2,6 +2,9 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## Unreleased
+- List the QNH of the airports within 100 NM of the own aircraft at the end of the ATC list, on the scope and tablet (`QnhList`, `VatsimAtcService.LoadQnhAsync`). It comes from the METARs of every airport at `metar.vatsim.net`, read every five minutes while `ATC` is on. Airports without a METAR and reports older than two hours are left out. Not shown in a replay.
+
 ## 0.17.0-rc.6 - 2026-12-29
 - Tablet: load the page again after VTSD has been updated (`WebDisplayServer.IsCurrentPage`). The pairing survives an update, so an open page kept running its old script. Each request now carries a hash of the page, and a page without one, from an earlier version, is loaded again too.
 - Show push numbers as a light badge in a column of their own, in the ATC list of the tablet and the scope, independent of the chosen ATC color.
