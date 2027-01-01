@@ -2,6 +2,10 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## Unreleased
+- Show a TacticalLink aircraft once in MSFS, on the scope and in Tacview. MSFS answers 0 for `GPS GROUND TRUE TRACK` of every aircraft but the own one, so each simulator copy seemed to fly north and matched its TacticalLink track only on a northerly course. The heading is used instead, which also corrects the closure speed of other traffic.
+- Keep a confirmed match in a turn, when the two samples differ in age and direction (`TrafficDeduplicator`).
+
 ## 0.17.0-rc.8 - 2027-01-01
 Replaces 0.17.0-rc.7 of the same day, which had everything below except the first two entries.
 

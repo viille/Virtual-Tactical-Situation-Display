@@ -100,6 +100,26 @@ public sealed class TacticalLinkTests
     }
 
     [Fact]
+    public void ConfirmedCopyStaysAwayInATurn()
+    {
+        var deduplicator = new TrafficDeduplicator();
+        var start = DateTimeOffset.UnixEpoch;
+        // The simulator gives no ground track for other aircraft, so the copy has only a heading.
+        var direct = Contact("tl:1", 60, 25, 25000, 400) with { Timestamp = start, HeadingDeg = 180, GroundTrackDeg = 180 };
+        var sim = direct with { Id = "sim:1", GroundTrackDeg = null };
+        for (var sample = 0; sample < 3; sample++) deduplicator.SuppressDuplicates([sim], [direct]);
+        Assert.Empty(deduplicator.SuppressDuplicates([sim], [direct]));
+
+        // 8 degrees of turn in between: 56 kt of velocity difference.
+        var turned = direct with { Timestamp = start.AddSeconds(0.4), LatitudeDeg = 60 - 400 * 0.4 / 3600 / 60, HeadingDeg = 188, GroundTrackDeg = 188 };
+
+        Assert.Empty(deduplicator.SuppressDuplicates([sim], [turned]));
+        // A new pair needs better evidence.
+        var unconfirmed = new TrafficDeduplicator();
+        for (var sample = 0; sample < 3; sample++) Assert.Single(unconfirmed.SuppressDuplicates([sim], [turned]));
+    }
+
+    [Fact]
     public void DirectCallsSignAndTankerCapabilityDefaultsToOff()
     {
         var profile = new StaticAircraftCapabilityResolver().Resolve("KC-135");

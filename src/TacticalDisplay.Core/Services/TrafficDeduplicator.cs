@@ -26,8 +26,7 @@ public sealed class TrafficDeduplicator
             var isConfirmed = _confirmationCounts.GetValueOrDefault(contact.Id) >= ConfirmationSamples;
             var candidates = tacticalContacts
                 .Where(peer => !claimedPeers.ContainsKey(peer.Id) || claimedPeers[peer.Id] == contact.Id)
-                .Select(peer => (Peer: peer, Score: MatchScore(contact, peer,
-                    isConfirmed && peer.Id == previousPeerId ? MaximumConfirmedAgeSeconds : MaximumAgeSeconds)))
+                .Select(peer => (Peer: peer, Score: MatchScore(contact, peer, isConfirmed && peer.Id == previousPeerId)))
                 .Where(candidate => candidate.Score <= 0.10)
                 .OrderBy(candidate => candidate.Score)
                 .ToArray();
@@ -57,18 +56,19 @@ public sealed class TrafficDeduplicator
         return result;
     }
 
-    private static double MatchScore(TrafficContactState simulator, TrafficContactState direct, double maximumAgeSeconds)
+    private static double MatchScore(TrafficContactState simulator, TrafficContactState direct, bool isConfirmedPair)
     {
         var deltaSeconds = (direct.Timestamp - simulator.Timestamp).TotalSeconds;
         var ageSeconds = System.Math.Abs(deltaSeconds);
-        if (ageSeconds > maximumAgeSeconds) return double.PositiveInfinity;
+        if (ageSeconds > (isConfirmedPair ? MaximumConfirmedAgeSeconds : MaximumAgeSeconds)) return double.PositiveInfinity;
         var simulatorPosition = PositionAt(simulator, System.Math.Max(0, deltaSeconds));
         var directPosition = PositionAt(direct, System.Math.Max(0, -deltaSeconds));
         var distanceNm = GeoMath.DistanceNm(simulatorPosition.Lat, simulatorPosition.Lon, directPosition.Lat, directPosition.Lon);
         var altitudeThousandsFt = System.Math.Abs(simulator.AltitudeFt - direct.AltitudeFt) / 1000.0;
         var velocityMismatch = VelocityMismatch(simulator, direct);
         if (velocityMismatch > 75) return double.PositiveInfinity;
-        if (ageSeconds > 0.2 && velocityMismatch > 45) return double.PositiveInfinity;
+        // In a turn, samples of different ages point in different directions. That must not bring a confirmed copy back.
+        if (!isConfirmedPair && ageSeconds > 0.2 && velocityMismatch > 45) return double.PositiveInfinity;
         var speedHundredsKt = simulator.SpeedKt.HasValue && direct.SpeedKt.HasValue
             ? System.Math.Abs(simulator.SpeedKt.Value - direct.SpeedKt.Value) / 100.0 : 0.25;
         var headingFraction = simulator.HeadingDeg.HasValue && direct.HeadingDeg.HasValue
