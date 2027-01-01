@@ -11,6 +11,7 @@
   <ItemGroup>
     <Content Include="TestData\aar-registry-published.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="TestData\settings-0.16.4\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="TestData\flights\*.csv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
