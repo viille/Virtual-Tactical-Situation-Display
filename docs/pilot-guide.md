@@ -105,7 +105,8 @@ New, and off until you turn on `Several receivers at the same time` in the setti
 | No sound | Settings > `Sound` > `TEST`, and check the output device |
 | `AAR` is missing | Connect to TacticalLink, and check that `Air refueling` is on under `Functions` |
 | The tanker is not in the list | It must be connected to TacticalLink, nearby, and must have pressed `SET AVAILABLE` |
-| `PASS FUEL` cannot be pressed | The fuel link to the simulator is not ready. See `AAR BRIDGE` at the bottom of the window |
+| `PASS FUEL` cannot be pressed | The fuel link to the simulator is not ready. Press `TAC`, then `CHECK FUEL LINK`, to see what is wrong |
+| VTSD has crashed | It asks at the next start whether it may send a short report. You see the text first |
 | No push numbers | They need TacticalLink and the updated TacticalLink server |
 
 Report other problems in [GitHub issues](https://github.com/viille/Virtual-Tactical-Situation-Display/issues), with the time of the problem.

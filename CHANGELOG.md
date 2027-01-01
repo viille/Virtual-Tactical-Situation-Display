@@ -2,8 +2,14 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
-## Unreleased
+## 0.17.0-rc.10 - 2027-01-01
+Replaces 0.17.0-rc.9 of the same day, which had everything from the entry about showing a TacticalLink aircraft once.
 
+- Add `CHECK FUEL LINK` to the TAC view (`MsfsAarFuelAdapter.CheckAsync`, `AarViewModel.CheckFuelLinkAsync`). It asks SimConnect.dll, the AAR Bridge, and the tanks with the reading commands only, and then waits up to eight seconds for the answer of the server to the regular fuel status. It sends no fuel status of its own, because that would reset the counting of a refueling. The result is in the log.
+- Ask after a crash whether a short report may be sent (`CrashHistory`, `CrashReportDialog`). Crashes come from the log, the watchdog, and the Windows event log, are counted once each, and are grouped by error and place. The report has the last 120 log lines before the crash and goes to the same place as a debug report (`crash-report.txt`). It replaces the message `Crash log recovered`.
+- Recognise a crash outside .NET (`EndsCleanly`). It leaves no line of its own in the log, so an older `Clean shutdown` line hid the crash message and deleted the dump.
+- AAR: write a refueling number, the first six characters of the operation id, to the logs of both aircraft and the server (`RefuelingNumber`). Each fuel portion is always in the log of the aircraft. The server logs each step, refusal, and portion without names or participant ids. Apps and servers of older versions work together with the new ones. Only the log lines of the server need its update.
+- Test the match of TacticalLink aircraft with a part of a real recording. It has no names, times, or places (`make-extract.py`).
 - Keep `SimConnect.dll` loaded until VTSD ends. VTSD unloaded it after each session and check, while a background thread of the DLL could still be in it, and then crashed (`SimConnect.dll_unloaded`, 0xC0000005).
 - Send to SimConnect from one thread at a time (`_sendLock`). The requests for aircraft data and the messages to the AAR Bridge share one buffer in the DLL without a lock, so they could garble each other.
 - Log the crash dump settings of Windows at the start instead of writing them to HKCU, where Windows ignores them (`LocalDumpConfigurator.LogDumpSettings`). Full dumps need `DumpType` 2 in HKLM, which takes administrator rights.
@@ -12,10 +18,6 @@
 - Always log that TacticalLink connected. The setting `Include TacticalLink in the log` decided only on that line. It now decides on the callsign in it, and its text says so.
 - Keep the newest crash dump for 14 days (`DeleteOldCrashFiles`). Each start after a normal exit deleted it, often before a report was sent.
 - Debug report: leave crash dumps out of the logs, and add the newest one only when the user ticks it, because a dump can hold sign-ins. Add `Save as file`. A package over the 100 MB limit of the server can only be saved. Changing a choice after the review asks for a new review.
-
-## 0.17.0-rc.9 - 2027-01-01
-Replaces 0.17.0-rc.8 of the same day, which had everything below except the first two entries.
-
 - Show a TacticalLink aircraft once in MSFS, on the scope and in Tacview. MSFS answers 0 for `GPS GROUND TRUE TRACK` of every aircraft but the own one, so each simulator copy seemed to fly north and matched its TacticalLink track only on a northerly course. The heading is used instead, which also corrects the closure speed of other traffic.
 - Keep a confirmed match in a turn, when the two samples differ in age and direction (`TrafficDeduplicator`).
 - AAR: update an installed MSFS AAR Bridge at the start when it is older than the one in VTSD (`UpdateInstalledAarBridgeAsync`). A missing bridge is never installed. When MSFS holds the files, the update is tried once more after MSFS has closed, and `UPDATE BRIDGE` stays available. MSFS loads the new bridge at its next start.
