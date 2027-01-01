@@ -59,6 +59,10 @@ jobs:
         shell: pwsh
         run: ./src/MSFS.AarBridge/Test-BridgePackage.ps1
 
+      - name: Verify MSFS 2024 SimConnect Client
+        shell: pwsh
+        run: ./.github/scripts/Test-SimConnectClient.ps1
+
       - name: Test
         run: dotnet test tactical-situation-display.sln --configuration Release --no-restore
 

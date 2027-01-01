@@ -738,8 +738,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         if (transferMode is not ("Fuel" or "DryHookup")) throw new ArgumentException("transferMode must be Fuel or DryHookup.");
         if (transferMode == "Fuel")
         {
-            EnsureFreshFuelState(receiverState);
-            EnsureFreshFuelState(tankerState);
+            EnsureFreshFuelState(receiverState, "receiver");
+            EnsureFreshFuelState(tankerState, "tanker");
         }
         if (!tankerState.TankerJoined || tankerState.Availability is not ("Available" or "Busy")) throw new InvalidOperationException("The selected tanker is not Available.");
         var requestAmount = ParseRequestAmount(context.Payload);
@@ -770,8 +770,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         if (transferMode is not ("Fuel" or "DryHookup")) throw new ArgumentException("transferMode must be Fuel or DryHookup.");
         if (transferMode == "Fuel")
         {
-            EnsureFreshFuelState(tankerState);
-            EnsureFreshFuelState(receiverState);
+            EnsureFreshFuelState(tankerState, "tanker");
+            EnsureFreshFuelState(receiverState, "receiver");
         }
         if (!tankerState.TankerJoined || tankerState.Availability is not ("Available" or "Busy")) throw new InvalidOperationException("The tanker is not available for acceptance.");
         if (transferMode == "Fuel" && (!tankerState.AdapterReady || !receiverState.AdapterReady)) throw new InvalidOperationException("Both fuel adapters must be ready for live fuel transfer; choose DryHookup without a writable bridge.");
@@ -859,8 +859,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         if (transferMode is not ("Fuel" or "DryHookup")) throw new ArgumentException("transferMode must be Fuel or DryHookup.");
         if (transferMode == "Fuel")
         {
-            EnsureFreshFuelState(tankerState);
-            EnsureFreshFuelState(receiverState);
+            EnsureFreshFuelState(tankerState, "tanker");
+            EnsureFreshFuelState(receiverState, "receiver");
             if (receiverState.FuelCapacityKg is null || receiverState.CurrentFuelKg is null || receiverState.FuelCapacityKg <= receiverState.CurrentFuelKg)
                 throw new InvalidOperationException("The receiver has no verified fuel capacity available.");
         }
@@ -919,8 +919,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         var planned = Number(context.Payload, "plannedKg", Math.Max(0.001, MovedKg(operation)), 1_000_000);
         var receiver = GetParticipant(operation.ReceiverId);
         var tanker = GetParticipant(operation.TankerId);
-        EnsureFreshFuelState(receiver);
-        EnsureFreshFuelState(tanker);
+        EnsureFreshFuelState(receiver, "receiver");
+        EnsureFreshFuelState(tanker, "tanker");
         var receiverMaximum = Math.Max(0, (receiver.FuelCapacityKg ?? 0) - (receiver.CurrentFuelKg ?? 0) + operation.TransferredKg);
         var tankerMaximum = Math.Max(0, UncommittedFuelKg(operation.TankerId, operation) + TankerCountedKg(operation));
         var maxAllowed = Math.Min(receiverMaximum, tankerMaximum);
@@ -959,8 +959,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         {
             var tanker = GetParticipant(operation.TankerId);
             var receiver = GetParticipant(operation.ReceiverId);
-            EnsureFreshFuelState(tanker);
-            EnsureFreshFuelState(receiver);
+            EnsureFreshFuelState(tanker, "tanker");
+            EnsureFreshFuelState(receiver, "receiver");
             if (!tanker.AdapterReady || !receiver.AdapterReady) throw new InvalidOperationException("Both writable fuel adapters must be ready for live fuel transfer.");
             var available = Math.Max(0, UncommittedFuelKg(operation.TankerId, operation));
             var receiverFree = Math.Max(0, receiver.FuelCapacityKg!.Value - receiver.CurrentFuelKg!.Value);
@@ -1018,8 +1018,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         if (!IsInsideCurrentCapture(operation)) throw new InvalidOperationException("Fresh contact geometry is required before fuel transfer can start.");
         var tanker = GetParticipant(operation.TankerId);
         var receiver = GetParticipant(operation.ReceiverId);
-        EnsureFreshFuelState(tanker);
-        EnsureFreshFuelState(receiver);
+        EnsureFreshFuelState(tanker, "tanker");
+        EnsureFreshFuelState(receiver, "receiver");
         if (!tanker.AdapterReady || !receiver.AdapterReady) throw new InvalidOperationException("Both current fuel adapters must be ready.");
         operation.FuelOnAuthorized = true;
         operation.PreviousProposalCreatedAt = null;
@@ -1243,8 +1243,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         if (operation.TransferMode == "DryHookup") operation.TransferredKg = 0;
         else
         {
-            EnsureFreshFuelState(tankerState);
-            EnsureFreshFuelState(receiverState);
+            EnsureFreshFuelState(tankerState, "tanker");
+            EnsureFreshFuelState(receiverState, "receiver");
             if (!IsLastPortionCounted(operation)) throw new InvalidOperationException("The last fuel is still being counted. The refueling continues by itself.");
             if (!TryReadReportedTotals(operation, out var tankerApplied, out var receiverApplied))
             {
@@ -1677,10 +1677,13 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         RequireCapability(peer, "aar.tanker");
         if (!GetParticipant(peer.ParticipantId).TankerJoined) throw new InvalidOperationException("Join tanker mode first.");
     }
-    private void EnsureFreshFuelState(ParticipantState state)
+    private void EnsureFreshFuelState(ParticipantState state, string role)
     {
-        if (!state.AdapterReady || state.CurrentFuelKg is null || state.FuelCapacityKg is null || _clock.GetUtcNow() - state.FuelUpdatedAt > TimeSpan.FromSeconds(5))
-            throw new InvalidOperationException("A fresh ready fuel adapter status is required.");
+        var problem = state.CurrentFuelKg is null || state.FuelCapacityKg is null ? "VTSD has not read its fuel"
+            : _clock.GetUtcNow() - state.FuelUpdatedAt > TimeSpan.FromSeconds(5) ? "its last fuel report is too old"
+            : !state.AdapterReady ? "VTSD cannot change its fuel" : null;
+        if (problem is not null)
+            throw new InvalidOperationException($"The fuel link of the {role} is not ready: {problem}. A dry hookup is possible without it.");
     }
 
     private void EnsureAarCompatible(string? receiverType, string? tankerType)

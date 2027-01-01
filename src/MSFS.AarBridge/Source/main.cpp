@@ -26,7 +26,7 @@ using JsonAllocator = rapidjson::Document::AllocatorType;
 
 constexpr char kRequestEvent[] = "VTSD_AAR_REQUEST";
 constexpr char kResponseEvent[] = "VTSD_AAR_RESPONSE";
-constexpr char kBridgeVersion[] = "1.2.0";
+constexpr char kBridgeVersion[] = "1.2.1";
 constexpr int kProtocolVersion = 2;
 constexpr int kMaximumTankIndex = 64;
 constexpr int kMaximumTankIndexGap = 20;
@@ -140,7 +140,7 @@ FsAVarId g_totalCapacity = 0;
 FsUnitId g_boolUnit = -1;
 FsUnitId g_numberUnit = -1;
 FsUnitId g_gallonsUnit = -1;
-FsUnitId g_poundsPerGallonUnit = -1;
+FsUnitId g_poundsUnit = -1;
 bool g_registered = false;
 
 FuelSystem g_fuelSystem = FuelSystem::Unknown;
@@ -403,7 +403,7 @@ bool ReadFuelSystem(FuelSystem system, FuelState& state, std::string& diagnostic
     state = {};
     state.system = system;
     double poundsPerGallon = 0;
-    if (!ReadVar(g_fuelWeightPerGallon, g_poundsPerGallonUnit, 0, poundsPerGallon, "FUEL WEIGHT PER GALLON", diagnostic)) return false;
+    if (!ReadVar(g_fuelWeightPerGallon, g_poundsUnit, 0, poundsPerGallon, "FUEL WEIGHT PER GALLON", diagnostic)) return false;
     if (poundsPerGallon <= 0) {
         diagnostic = "FUEL WEIGHT PER GALLON is not positive";
         return false;
@@ -921,7 +921,7 @@ extern "C" MSFS_CALLBACK void module_init(void) {
     g_boolUnit = fsVarsGetUnitId("Bool");
     g_numberUnit = fsVarsGetUnitId("Number");
     g_gallonsUnit = fsVarsGetUnitId("Gallons");
-    g_poundsPerGallonUnit = fsVarsGetUnitId("Pounds per gallon");
+    g_poundsUnit = fsVarsGetUnitId("Pounds");
     g_registered = fsCommBusRegister(kRequestEvent, OnRequest, nullptr);
     Log(g_registered ? "Request listener registered." : "Request listener registration FAILED.");
 }

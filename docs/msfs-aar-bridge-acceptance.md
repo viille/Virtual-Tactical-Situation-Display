@@ -52,7 +52,7 @@ Data-source debug logging is optional and should only be enabled for a focused d
 %APPDATA%\VirtualTacticalSituationDisplay\logs\debug.log
 ```
 
-When built with the MSFS 2024 SDK installed, VTSD bundles that SDK's native SimConnect client so end users do not need the SDK. Runtime prefers any configured or discovered client exposing both required CommBus functions over older clients. The log records the selected DLL and whether `SimConnect_CallCommBusEvent` and `SimConnect_SubscribeToCommBusEvent` were found. If CommBus is unavailable, check the `Loaded SimConnect API` line first; a DLL without both exports cannot support AAR bridge communication.
+When built with the MSFS 2024 SDK installed, VTSD bundles that SDK's native SimConnect client so end users do not need the SDK. GitHub builds have no SDK and bundle `src/TacticalDisplay.App/simconnect/SimConnect.dll`, which must come from the MSFS 2024 SDK too. `Test-SimConnectClient.ps1` fails CI and releases when it has no CommBus functions. Runtime prefers any configured or discovered client exposing both required CommBus functions over older clients. The log records the selected DLL and whether `SimConnect_CallCommBusEvent` and `SimConnect_SubscribeToCommBusEvent` were found. If CommBus is unavailable, check the `Loaded SimConnect API` line first; a DLL without both exports cannot support AAR bridge communication.
 
 An MSFS SimConnect internal exception while an AAR CommBus request is pending now fails that bridge request without closing the telemetry session. Inspect the MSFS DevMode **Debug > WASM Debug** window for the `vtsd-aar-bridge` module status and error details if it is not running.
 

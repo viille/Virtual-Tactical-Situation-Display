@@ -2,6 +2,12 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## Unreleased
+- AAR: MSFS AAR Bridge 1.2.1 reads `FUEL WEIGHT PER GALLON` in `Pounds`, the unit in the SDK documentation. MSFS 2024 gave no unit for `Pounds per gallon`, and bridge 1.2.0 then refused to read any fuel.
+- AAR: CI and releases fail when the bundled `SimConnect.dll` has no CommBus functions (`Test-SimConnectClient.ps1`). With the old file, VTSD could not reach the bridge on computers without the MSFS SDK.
+- Server: a refused fuel command says whether the tanker or the receiver is not ready, and why (`EnsureFreshFuelState`).
+- Always log each refueling state, such as a lost contact, and each refused refueling command (`AarClient.LogChanges`).
+
 ## 0.17.0-rc.6 - 2026-12-29
 - Tablet: load the page again after VTSD has been updated (`WebDisplayServer.IsCurrentPage`). The pairing survives an update, so an open page kept running its old script. Each request now carries a hash of the page, and a page without one, from an earlier version, is loaded again too.
 - Show push numbers as a light badge in a column of their own, in the ATC list of the tablet and the scope, independent of the chosen ATC color.
