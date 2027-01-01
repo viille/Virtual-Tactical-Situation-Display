@@ -80,6 +80,7 @@ public partial class MainWindow : Window
         _viewModel.Replay.Started += OnReplayStarted;
         ScopeControl.TargetClicked += OnScopeTargetClicked;
         ScopeControl.LabelMoved += OnScopeLabelMoved;
+        ScopeControl.BullseyePicked += (_, e) => _viewModel.SetBullseye(e.LatitudeDeg, e.LongitudeDeg);
         Topmost = _viewModel.IsAlwaysOnTop;
         ApplyLayoutState();
         Loaded += OnLoaded;
