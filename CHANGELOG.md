@@ -2,6 +2,12 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## Unreleased
+
+- Keep `SimConnect.dll` loaded until VTSD ends. VTSD unloaded it after each session and check, while a background thread of the DLL could still be in it, and then crashed (`SimConnect.dll_unloaded`, 0xC0000005).
+- Send to SimConnect from one thread at a time (`_sendLock`). The requests for aircraft data and the messages to the AAR Bridge share one buffer in the DLL without a lock, so they could garble each other.
+- Log the crash dump settings of Windows at the start instead of writing them to HKCU, where Windows ignores them (`LocalDumpConfigurator.LogDumpSettings`). Full dumps need `DumpType` 2 in HKLM, which takes administrator rights.
+
 ## 0.17.0-rc.9 - 2027-01-01
 Replaces 0.17.0-rc.8 of the same day, which had everything below except the first two entries.
 

@@ -1,40 +1,34 @@
 using Microsoft.Win32;
-using System.IO;
 
 namespace TacticalDisplay.App.Services;
 
 public static class LocalDumpConfigurator
 {
     private const string LogSource = "LocalDumps";
-    private const string DumpKeyPath = @"Software\Microsoft\Windows\Windows Error Reporting\LocalDumps\TacticalDisplay.App.exe";
+    private const string LocalDumpsPath = @"Software\Microsoft\Windows\Windows Error Reporting\LocalDumps";
+    private const string AppKeyPath = LocalDumpsPath + @"\TacticalDisplay.App.exe";
 
-    public static void EnsureLocalDumpsConfigured()
+    /// <summary>
+    /// Windows reads the dump settings only from HKLM, which needs administrator rights, so VTSD logs them and does not set them.
+    /// Full dumps: set DumpType to 2 (REG_DWORD) in the key of the app under HKLM.
+    /// </summary>
+    public static void LogDumpSettings()
     {
         try
         {
-            var dumpFolder = Path.Combine(DataSourceDebugLog.CurrentLogDirectoryPath, "crashdumps");
-            Directory.CreateDirectory(dumpFolder);
+            // Versions up to 0.17.0-rc.9 wrote settings here, where they have no effect.
+            Registry.CurrentUser.DeleteSubKeyTree(AppKeyPath, throwOnMissingSubKey: false);
 
-            using var key = Registry.CurrentUser.CreateSubKey(DumpKeyPath, writable: true);
-            if (key is null)
-            {
-                DataSourceDebugLog.Important(LogSource, "Failed to open HKCU LocalDumps registry key");
-                return;
-            }
-
-            key.SetValue("DumpFolder", dumpFolder, RegistryValueKind.ExpandString);
-            key.SetValue("DumpType", 2, RegistryValueKind.DWord);
-            key.SetValue("DumpCount", 10, RegistryValueKind.DWord);
-
+            using var app = Registry.LocalMachine.OpenSubKey(AppKeyPath);
+            using var all = Registry.LocalMachine.OpenSubKey(LocalDumpsPath);
+            var dumpType = app?.GetValue("DumpType") ?? all?.GetValue("DumpType");
             DataSourceDebugLog.Important(
                 LogSource,
-                $"LocalDumps configured | key=HKCU\\{DumpKeyPath} folder={dumpFolder} type=2 count=10");
+                $"Windows crash dumps | enabled={all is not null} type={dumpType ?? "default (small)"}");
         }
         catch (Exception ex)
         {
-            DataSourceDebugLog.Important(
-                LogSource,
-                $"Failed to configure LocalDumps | {ex.GetType().Name}: {ex.Message}");
+            DataSourceDebugLog.Important(LogSource, $"Dump settings could not be read | {ex.GetType().Name}: {ex.Message}");
         }
     }
 }
