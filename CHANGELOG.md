@@ -2,13 +2,11 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
-## Unreleased
+## 0.17.0-rc.9 - 2027-01-01
+Replaces 0.17.0-rc.8 of the same day, which had everything below except the first two entries.
+
 - Show a TacticalLink aircraft once in MSFS, on the scope and in Tacview. MSFS answers 0 for `GPS GROUND TRUE TRACK` of every aircraft but the own one, so each simulator copy seemed to fly north and matched its TacticalLink track only on a northerly course. The heading is used instead, which also corrects the closure speed of other traffic.
 - Keep a confirmed match in a turn, when the two samples differ in age and direction (`TrafficDeduplicator`).
-
-## 0.17.0-rc.8 - 2027-01-01
-Replaces 0.17.0-rc.7 of the same day, which had everything below except the first two entries.
-
 - AAR: update an installed MSFS AAR Bridge at the start when it is older than the one in VTSD (`UpdateInstalledAarBridgeAsync`). A missing bridge is never installed. When MSFS holds the files, the update is tried once more after MSFS has closed, and `UPDATE BRIDGE` stays available. MSFS loads the new bridge at its next start.
 - AAR: a bridge update that fails because a file is in use keeps the old bridge and leaves no backup folder in `Community2024`.
 - TacticalLink server: make the contact area of a boom 25% longer, wider, and deeper (`AarContactAreas.ForBoom`). The areas of the hoses stay. With one receiver at a time, a tanker that also has wing hoses keeps the boom capture at 18 m to each side, so that it does not reach the hoses.
