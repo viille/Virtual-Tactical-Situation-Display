@@ -58,6 +58,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private static readonly TimeSpan SteadyFrameInterval = TimeSpan.FromMilliseconds(1000.0 / 24);
     private readonly DispatcherTimer _airspaceTimer;
     private static readonly TimeSpan AtcRefreshInterval = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan QnhRefreshInterval = TimeSpan.FromMinutes(5);
     private readonly VatsimAtcService _atcService = new();
     private readonly DispatcherTimer _atcTimer;
     private IReadOnlyList<AtcSector> _loadedAtcSectors = [];
@@ -71,6 +72,9 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private DateTimeOffset _atcRequestedAt = DateTimeOffset.MinValue;
     private bool _atcLoading;
     private bool _atcFailed;
+    private IReadOnlyList<QnhReport> _qnhReports = [];
+    private DateTimeOffset _qnhRequestedAt = DateTimeOffset.MinValue;
+    private bool _qnhFailed;
     private readonly CancellationTokenSource _runCts = new();
     private TacticalPicture? _picture;
     private IReadOnlyList<AirspaceArea> _airspaces = [];
@@ -125,6 +129,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private bool _isAlwaysOnTop;
     private bool _showKneepad;
     private bool _showBullseyePopup;
+    private bool _bullseyeSelectionArmed;
     private bool _interceptSelectionArmed;
     private string? _interceptTargetId;
     private bool _hasActiveCloudCollections;
@@ -238,6 +243,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         ToggleInterceptCommand = CreateUiCommand(nameof(ToggleInterceptCommand), ToggleIntercept);
         ApplyBullseyeCommand = CreateUiCommand(nameof(ApplyBullseyeCommand), ApplyBullseye);
         ClearBullseyeCommand = CreateUiCommand(nameof(ClearBullseyeCommand), ClearBullseye);
+        PickBullseyeCommand = CreateUiCommand(nameof(PickBullseyeCommand), PickBullseye);
         CancelBullseyeCommand = CreateUiCommand(nameof(CancelBullseyeCommand), CancelBullseye);
         ApplyDataSourceCommand = CreateUiCommand(nameof(ApplyDataSourceCommand), ApplyDataSource);
         ToggleSettingsCommand = CreateUiCommand(nameof(ToggleSettingsCommand), ToggleSettingsPanel);
@@ -1123,7 +1129,21 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
+    /// <summary>The next click on the map sets the bullseye.</summary>
+    public bool BullseyeSelectionArmed
+    {
+        get => _bullseyeSelectionArmed;
+        private set
+        {
+            SetField(ref _bullseyeSelectionArmed, value);
+            Raise(nameof(BullseyeToggleText));
+            Raise(nameof(BullseyeButtonActive));
+        }
+    }
+
+    public string BullseyeToggleText => BullseyeSelectionArmed ? "BE SEL" : "BE";
     public bool BullseyeButtonActive =>
+        BullseyeSelectionArmed ||
         Settings.ShowBullseye &&
         Settings.BullseyeLatitudeDeg.HasValue &&
         Settings.BullseyeLongitudeDeg.HasValue;
@@ -1370,6 +1390,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand ToggleInterceptCommand { get; }
     public RelayCommand ApplyBullseyeCommand { get; }
     public RelayCommand ClearBullseyeCommand { get; }
+    public RelayCommand PickBullseyeCommand { get; }
     public RelayCommand CancelBullseyeCommand { get; }
     public RelayCommand ApplyDataSourceCommand { get; }
     public RelayCommand ToggleSettingsCommand { get; }
@@ -1882,6 +1903,11 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             _atcRequestedAt = now;
             _ = LoadAtcAsync();
         }
+        if (now - _qnhRequestedAt >= QnhRefreshInterval)
+        {
+            _qnhRequestedAt = now;
+            _ = LoadQnhAsync();
+        }
 
         if (Picture?.Ownship is not { } ownship)
         {
@@ -1901,8 +1927,11 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             _pushNumbers.Ask(list);
             list = _pushNumbers.AddNumbers(list);
         }
-        SetAtcList(list);
-        AtcListNote = AtcList.Count > 0 ? string.Empty :
+        // The weather of today does not belong to a recorded flight.
+        var qnh = IsReplay ? [] : QnhList.List(_qnhReports, ownship.LatitudeDeg, ownship.LongitudeDeg, now);
+        if (qnh.Count == 0 && _qnhFailed && !IsReplay) qnh = [new("QNH UNAVAILABLE", [])];
+        SetAtcList([.. list, .. qnh]);
+        AtcListNote = list.Count > 0 ? string.Empty :
             IsReplay ? "Not shown in a replay" :
             _atcFailed ? "VATSIM data unavailable" :
             _atcLoading && _openAtcSectors.Count == 0 ? "Loading" : "No open ATC in range";
@@ -1958,6 +1987,26 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         UpdateAtcSectors();
     }
 
+    private async Task LoadQnhAsync()
+    {
+        try
+        {
+            _qnhReports = await Task.Run(() => _atcService.LoadQnhAsync(_runCts.Token), _runCts.Token);
+            _qnhFailed = false;
+        }
+        catch (OperationCanceledException) when (_runCts.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            // The last reports stay until they are too old.
+            _qnhFailed = true;
+            DataSourceDebugLog.Info("ATC", $"QNH load failed | {ex.Message}");
+        }
+        UpdateAtcSectors();
+    }
+
     private void ToggleLabels()
     {
         Settings.LabelMode = Settings.LabelMode switch
@@ -1976,6 +2025,12 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void ToggleBullseye()
     {
+        if (BullseyeSelectionArmed)
+        {
+            BullseyeSelectionArmed = false;
+            return;
+        }
+
         if (Settings.ShowBullseye &&
             Settings.BullseyeLatitudeDeg.HasValue &&
             Settings.BullseyeLongitudeDeg.HasValue)
@@ -2004,6 +2059,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         InterceptSelectionArmed = !InterceptSelectionArmed;
+        BullseyeSelectionArmed = false;
     }
 
     private void ToggleSettingsPanel()
@@ -2424,6 +2480,17 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
+    private void PickBullseye()
+    {
+        ShowBullseyePopup = false;
+        InterceptSelectionArmed = false;
+        BullseyeSelectionArmed = true;
+    }
+
+    public void SetBullseye(double latitudeDeg, double longitudeDeg) => TryApplyBullseye(
+        latitudeDeg.ToString("0.######", CultureInfo.InvariantCulture),
+        longitudeDeg.ToString("0.######", CultureInfo.InvariantCulture));
+
     public bool TryApplyBullseye(string latitudeText, string longitudeText)
     {
         BullseyeLatitudeText = latitudeText;
@@ -2445,7 +2512,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Settings.ShowBullseye = true;
         SaveSettings();
         UpdateBullseyeText();
-        Raise(nameof(BullseyeButtonActive));
+        BullseyeSelectionArmed = false;
         Raise(nameof(Settings));
         return true;
     }
@@ -2854,6 +2921,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _refreshCounter++;
         if (IsReplay) Replay.Refresh();
         UpdateFlightLog(snapshot.Ownship);
+        Aar.OnOwnship(IsReplay ? null : snapshot.Ownship);
     }
 
     private void OnTacticalLinkStateChanged(object? sender, EventArgs e)

@@ -76,6 +76,34 @@ public static class ScopeProjection
         return (centerX + eastPixels, centerY - northPixels);
     }
 
+    /// <summary>The place under a point of the scope: the reverse of <see cref="ProjectGeographicToScope"/> without its clamp.</summary>
+    public static (double latitudeDeg, double longitudeDeg) UnprojectFromScope(
+        double x,
+        double y,
+        double centerX,
+        double centerY,
+        double radiusPixels,
+        double ownLatitudeDeg,
+        double ownLongitudeDeg,
+        double selectedRangeNm,
+        double ownHeadingDeg,
+        bool headingUp)
+    {
+        var ownMercator = ToWebMercator(ownLatitudeDeg, ownLongitudeDeg);
+        var latitudeScale = System.Math.Max(System.Math.Cos(ownLatitudeDeg * System.Math.PI / 180.0), 0.05);
+        var metersPerPixel = System.Math.Max(selectedRangeNm, 1) * MetersPerNauticalMile / (radiusPixels * latitudeScale);
+        var headingRad = headingUp ? ownHeadingDeg * System.Math.PI / 180.0 : 0;
+        var sin = System.Math.Sin(headingRad);
+        var cos = System.Math.Cos(headingRad);
+        var right = x - centerX;
+        var up = centerY - y;
+        var mercatorX = ownMercator.x + (((right * cos) + (up * sin)) * metersPerPixel);
+        var mercatorY = ownMercator.y + (((up * cos) - (right * sin)) * metersPerPixel);
+        return (
+            System.Math.Atan(System.Math.Sinh(mercatorY / WebMercatorEarthRadiusMeters)) * 180.0 / System.Math.PI,
+            System.Math.IEEERemainder(mercatorX / WebMercatorEarthRadiusMeters * 180.0 / System.Math.PI, 360.0));
+    }
+
     private static (double x, double y) ToWebMercator(double latitudeDeg, double longitudeDeg)
     {
         var clampedLatitude = System.Math.Clamp(latitudeDeg, -85.05112878, 85.05112878);

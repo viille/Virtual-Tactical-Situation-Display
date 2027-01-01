@@ -1,4 +1,5 @@
 using TacticalDisplay.App.Data;
+using TacticalDisplay.App.Services;
 using TacticalDisplay.Core.Models;
 using System.Text.Json;
 
@@ -158,6 +159,7 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
     {
         if (message.Module != Module || message.ModuleProtocolVersion != ProtocolVersion) return;
         AarState? updated;
+        AarState before;
         lock (_stateLock)
         {
             if (message.OperationId is { } operationId && message.OperationRevision is { } revision)
@@ -169,11 +171,27 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
             }
             if (message.Kind is "TANKER_MODE_JOINED" or "TANKER_MODE_LEFT" or "TANKER_AVAILABILITY_UPDATED" && StringValue(message.Payload, "availability", out var reported))
                 _transport.SetLocalOperationalState("tankerAvailability", reported!);
+            before = _state;
             _state = Reduce(_state, message);
             updated = _state;
         }
+        LogChanges(before, updated, message);
         StateChanged?.Invoke(updated);
         EventReceived?.Invoke(this, message);
+    }
+
+    /// <summary>Always in the log, because a lost contact or a refused command cannot be found out afterwards without it.</summary>
+    private static void LogChanges(AarState before, AarState after, TacticalLinkModuleEvent message)
+    {
+        if (message.Kind == "MODULE_ERROR")
+            DataSourceDebugLog.Warn("AAR", $"Command refused | operationId={message.OperationId ?? "none"} message={after.LastError ?? "none"}");
+        foreach (var operation in after.Operations.Values)
+        {
+            var previous = before.Operations.GetValueOrDefault(operation.OperationId);
+            if (previous?.Phase == operation.Phase && previous.TransferMode == operation.TransferMode) continue;
+            DataSourceDebugLog.Important("AAR", $"Refueling state | operationId={operation.OperationId} from={previous?.Phase.ToString() ?? "none"} to={operation.Phase} " +
+                $"mode={operation.TransferMode} station={operation.Station ?? "none"} transferredKg={operation.TransferredKg:0.0} event={message.Kind} reason={after.LastReason ?? "none"}");
+        }
     }
 
     private AarState Reduce(AarState state, TacticalLinkModuleEvent message)

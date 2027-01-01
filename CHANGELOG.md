@@ -2,6 +2,21 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## 0.17.0-rc.7 - 2027-01-01
+- TacticalLink server: make the contact area of a boom 25% longer, wider, and deeper (`AarContactAreas.ForBoom`). The areas of the hoses stay. With one receiver at a time, a tanker that also has wing hoses keeps the boom capture at 18 m to each side, so that it does not reach the hoses.
+- TacticalLink server: keep the clearance when the contact is lost (`LoseContact`), on a boom and on a hose. The contact returns by itself when the receiver is back in the area. Fuel that was flowing continues by itself too (`ResumesFuel`), once the last portion is counted. `HOLD` takes the clearance away and prevents this.
+- TacticalLink server: hold a contact without fuel flow to the release limits, as during the fuel flow. At the edge of the capture area, the contact would otherwise come and go.
+- Correct the shared tanker track from the holding that the tanker flies (`HoldingDetector`), in each turn from the second one on. It comes from the flown positions, because no common way exists to read a holding from the flight management system of an add-on, and works in every aircraft and simulator. Nothing is sent for differences within 1 NM, 2 degrees, or 20 kt. `USE MY POSITION` fills in the holding once it is known. No server change is needed.
+- List the QNH of the airports within 100 NM of the own aircraft at the end of the ATC list, on the scope and tablet (`QnhList`, `VatsimAtcService.LoadQnhAsync`). It comes from the METARs of every airport at `metar.vatsim.net`, read every five minutes while `ATC` is on. Airports without a METAR and reports older than two hours are left out. Not shown in a replay.
+- Set the bullseye with a click on the map: `BE` > `CLICK ON MAP` on the scope, and `BE` and a tap on the tablet, where a second `BE` asks for the coordinates as before (`ScopeProjection.UnprojectFromScope`). The button says `BE SEL` until then. Clicks outside the selected range are ignored, because a bullseye there is not drawn.
+- AAR: MSFS AAR Bridge 1.2.1 reads `FUEL WEIGHT PER GALLON` in `Pounds`, the unit in the SDK documentation. MSFS 2024 gave no unit for `Pounds per gallon`, and bridge 1.2.0 then refused to read any fuel.
+- AAR: CI and releases fail when the bundled `SimConnect.dll` has no CommBus functions (`Test-SimConnectClient.ps1`). With the old file, VTSD could not reach the bridge on computers without the MSFS SDK.
+- Server: a refused fuel command says whether the tanker or the receiver is not ready, and why (`EnsureFreshFuelState`).
+- Always log each refueling state, such as a lost contact, and each refused refueling command (`AarClient.LogChanges`).
+- Move all projects, the server image and the build to .NET 10 (LTS, supported until November 2028). The support of .NET 8 ended in November 2026. The app still brings its own .NET, so users install nothing, and the server gets it with its image. `global.json` keeps the build on SDK 10, because the build machines of GitHub use the newest installed one.
+- Update Markdig to 1.8.0, WebView2 to 1.0.4443.33, NAudio.WinMM to 2.4.0, Microsoft.Extensions.Http to 10.0.16, the test packages, and the GitHub actions.
+- The fake server of the Cloud tests refuses a cancelled request like a real connection. .NET 10 no longer checks for a cancellation when it reads content that is already in memory.
+
 ## 0.17.0-rc.6 - 2026-12-29
 - Tablet: load the page again after VTSD has been updated (`WebDisplayServer.IsCurrentPage`). The pairing survives an update, so an open page kept running its old script. Each request now carries a hash of the page, and a page without one, from an earlier version, is loaded again too.
 - Show push numbers as a light badge in a column of their own, in the ATC list of the tablet and the scope, independent of the chosen ATC color.

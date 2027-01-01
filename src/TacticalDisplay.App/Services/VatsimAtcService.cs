@@ -15,6 +15,8 @@ public sealed class VatsimAtcService : IDisposable
     // Approach areas: SimAware TRACON Project. Also downloaded, and not needed for the rest.
     private const string ApproachDataUrl = "https://github.com/vatsimnetwork/simaware-tracon-project/releases/latest/download/TRACONBoundaries.geojson";
     private const string DefaultFeedUrl = "https://data.vatsim.net/v3/vatsim-data.json";
+    // The METAR of every airport, so that the position of the user is not sent.
+    private const string MetarUrl = "https://metar.vatsim.net/all";
     private static readonly TimeSpan SectorDataMaxAge = TimeSpan.FromDays(7);
 
     private static readonly TimeSpan ApproachRetryInterval = TimeSpan.FromMinutes(10);
@@ -93,6 +95,15 @@ public sealed class VatsimAtcService : IDisposable
         {
             _catalogGate.Release();
         }
+    }
+
+    /// <summary>The QNH of every airport with a METAR. Can be called at any time.</summary>
+    public async Task<IReadOnlyList<QnhReport>> LoadQnhAsync(CancellationToken cancellationToken)
+    {
+        var catalog = await GetCatalogAsync(cancellationToken).ConfigureAwait(false);
+        var metars = await _httpClient.GetStringAsync(MetarUrl, cancellationToken).ConfigureAwait(false);
+        var reports = QnhList.Parse(metars, catalog, _clock.GetUtcNow());
+        return reports.Count > 0 ? reports : throw new InvalidDataException("The METAR list does not contain a QNH.");
     }
 
     internal static IReadOnlyList<AtcPosition> ReadPositions(JsonElement root)

@@ -41,7 +41,7 @@ Press `?` in VTSD at any time to open the built-in guide. The [pilot guide](docs
 **Map**
 - V-LARA airspace reservations, both active and upcoming
 - the ADIZ, always visible
-- open VATSIM ATC with its frequencies
+- open VATSIM ATC with its frequencies, and the QNH of the airports nearby
 - spoken warnings for the ADIZ, the Russian border, and active training areas
 
 **Flying together**
@@ -70,7 +70,7 @@ The buttons are around the scope. The tablet has the same ones in the same place
 - `MAP`: standard map (`STD`), tactical map with controlled airspace (`TAC`), or no map (`OFF`)
 - `LARA`: reserved military airspace from V-LARA. Active reservations are filled in yellow, and upcoming ones have a dashed yellow outline. The ADIZ is always shown in red, also when `LARA` is off. You can choose other colors than yellow, and than blue for ATC, in the settings under `Colors`: six ready ones, or any color except red with the rainbow button
 - `ATC`: open VATSIM ATC and its frequencies
-- `BE`: bullseye
+- `BE`: set the bullseye by coordinates or by a click on the map, or clear it
 - `FUEL`: bingo fuel for an airport or a tanker
 - `QRA`: the target of a scramble that vFiAF pilots have accepted
 
@@ -167,6 +167,8 @@ Use the `VTSD Cloud` tab in the settings to:
 
 A column beside the scope lists the frequencies: UNICOM first, then the sector you are in, the airports in range from the nearest, and the other sectors. Click its header to fold it.
 
+**QNH:** at the end of the same list is the QNH of the airports within 100 NM of your aircraft, from the nearest, for example `EFHK 12 NM  Q1013`. It is shown as the airport reports it: `Q1013` is in hPa, and `A2992` is 29.92 inHg. It comes from the VATSIM METAR service, so small airfields without a weather report are not listed, and neither are reports older than two hours.
+
 **Push numbers:** while you are connected to TacticalLink, each frequency has a short number, for example `EFHK_TWR  4  118.600`. Everyone on TacticalLink has the same numbers, so a flight can call "push 4". ATIS has no number. A number stays with its station, also when the controller reconnects within 15 minutes. The list then always reaches 100 NM, so that a called number is not missing because of a shorter range. You can turn the numbers off in the settings under `Functions`.
 
 Sectors are found from the controller's callsign, so the drawn area can differ from the one the controller really covers. Altitude limits are not shown, and positions without a known location are listed under `Settings`.
@@ -237,7 +239,7 @@ In planned order:
 - [x] a sound and a voice for the ADIZ and border warnings, with an acknowledge (ACK) hotkey and a Sound tab in the settings
 - [x] calls for active TSA and TRA areas: before you fly into one, before you leave it at the side or the altitude limit, and before its reservation ends
 - [x] open a briefing PDF in the kneepad, on the desktop and the tablet
-- [x] smooth fuel flow in MSFS that continues by itself after a short interruption, for more aircraft, with MSFS AAR Bridge 1.2.0
+- [x] smooth fuel flow in MSFS that continues by itself after a short interruption, for more aircraft, with MSFS AAR Bridge 1.2.1
 - [ ] test air-to-air refueling (AAR) with two aircraft in a live simulator, including connection loss and breakaway; until then it is marked as experimental
 - [x] `FULL` fills the tanks to the end, also when the receiver has used fuel on the way to contact
 - [x] receivers can join the queue of a tanker that is already refueling

@@ -1852,6 +1852,8 @@ public sealed class WebDisplayServer : IAsyncDisposable
     let knownAirspaces = { version: '', items: [] };
     let knownMission = { version: '', text: '' };
     let notice = { text: '', until: 0 };
+    // The next tap on the map sets the bullseye.
+    let bullseyeArmed = false;
     let mapError = '';
     let mapRetryAt = 0;
 
@@ -1967,7 +1969,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         !snapshot.showMapLayer ? 'MAP OFF' : snapshot.showControlledAirspaceLayer ? 'MAP TAC' : 'MAP STD');
       setToggle(fields.declutterBtn, snapshot.declutter, 'DCLR');
       setToggle(fields.trailsBtn, snapshot.trailsEnabled, 'TRAIL');
-      setToggle(fields.bullseyeBtn, snapshot.showBullseye, 'BE');
+      updateBullseyeButton();
       setToggle(fields.interceptBtn, snapshot.interceptModeActive, snapshot.interceptSelectionArmed ? 'INT SEL' : 'INT');
       fields.interceptBtn.classList.toggle('selection-armed', !!snapshot.interceptSelectionArmed);
       setToggle(fields.labelsBtn, snapshot.labelMode !== 'Off', `LBL ${snapshot.labelMode || ''}`.trim());
@@ -3340,6 +3342,32 @@ public sealed class WebDisplayServer : IAsyncDisposable
       return { x: center.x + east, y: center.y - north };
     }
 
+    // The reverse of projectGeo, without its clamp.
+    function unprojectGeo(x, y, center, radius) {
+      const own = snapshot.ownship;
+      const earth = 6378137;
+      const ownMerc = merc(own.latitudeDeg, own.longitudeDeg, earth);
+      const latScale = Math.max(Math.cos(own.latitudeDeg * Math.PI / 180), 0.05);
+      const metersPerPixel = Math.max(snapshot.rangeNm, 1) * 1852 / (radius * latScale);
+      const rad = snapshot.orientation === 'HeadingUp' ? own.headingDeg * Math.PI / 180 : 0;
+      const right = x - center.x;
+      const up = center.y - y;
+      const east = right * Math.cos(rad) + up * Math.sin(rad);
+      const north = up * Math.cos(rad) - right * Math.sin(rad);
+      return {
+        lat: Math.atan(Math.sinh((ownMerc.y + north * metersPerPixel) / earth)) * 180 / Math.PI,
+        lon: normalize((ownMerc.x + east * metersPerPixel) / earth * 180 / Math.PI + 180) - 180
+      };
+    }
+
+    function distanceFromOwnshipNm(lat, lon) {
+      const own = snapshot.ownship;
+      const rad = Math.PI / 180;
+      const cos = Math.sin(own.latitudeDeg * rad) * Math.sin(lat * rad) +
+        Math.cos(own.latitudeDeg * rad) * Math.cos(lat * rad) * Math.cos((lon - own.longitudeDeg) * rad);
+      return 3440.065 * Math.acos(Math.min(1, cos));
+    }
+
     function getScopeRadius(width, height) {
       return Math.max(12, Math.min(width, height) / 2 - 8);
     }
@@ -3379,9 +3407,33 @@ public sealed class WebDisplayServer : IAsyncDisposable
       return best?.target || null;
     }
 
+    function updateBullseyeButton() {
+      setToggle(fields.bullseyeBtn, bullseyeArmed || snapshot?.showBullseye, bullseyeArmed ? 'BE SEL' : 'BE');
+      fields.bullseyeBtn.classList.toggle('selection-armed', bullseyeArmed);
+    }
+
+    function pickBullseye(x, y) {
+      if (!snapshot?.available || !snapshot.ownship) return;
+      const center = { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 };
+      const at = unprojectGeo(x, y, center, getScopeRadius(canvas.clientWidth, canvas.clientHeight));
+      // A bullseye outside the range is not drawn.
+      if (distanceFromOwnshipNm(at.lat, at.lon) > snapshot.rangeNm) {
+        showNotice('Tap inside the outer ring');
+        return;
+      }
+      bullseyeArmed = false;
+      updateBullseyeButton();
+      sendCommand(`bullseye-set:${at.lat.toFixed(6)},${at.lon.toFixed(6)}`);
+    }
+
     function handleCanvasClick(event) {
-      if (!snapshot?.interceptSelectionArmed) return;
       const rect = canvas.getBoundingClientRect();
+      if (bullseyeArmed) {
+        event.preventDefault();
+        pickBullseye(event.clientX - rect.left, event.clientY - rect.top);
+        return;
+      }
+      if (!snapshot?.interceptSelectionArmed) return;
       const target = findTargetAtPoint(event.clientX - rect.left, event.clientY - rect.top);
       if (!target) return;
       event.preventDefault();
@@ -3389,7 +3441,20 @@ public sealed class WebDisplayServer : IAsyncDisposable
     }
 
     function handleButtonCommand(command) {
-      if (command === 'bullseye' && !snapshot?.showBullseye) {
+      if (command === 'bullseye' && !bullseyeArmed && !snapshot?.showBullseye) {
+        bullseyeArmed = true;
+        updateBullseyeButton();
+        showNotice('Tap the map, or BE again to type');
+        return;
+      }
+      if (command === 'intercept') {
+        bullseyeArmed = false;
+        updateBullseyeButton();
+      }
+      if (command === 'bullseye' && bullseyeArmed) {
+        bullseyeArmed = false;
+        updateBullseyeButton();
+        notice.until = 0;
         const currentLat = snapshot?.bullseyeLatitudeDeg == null ? '' : snapshot.bullseyeLatitudeDeg.toFixed(6);
         const currentLon = snapshot?.bullseyeLongitudeDeg == null ? '' : snapshot.bullseyeLongitudeDeg.toFixed(6);
         const latitude = prompt('Bullseye latitude', currentLat || 'N60.3172');

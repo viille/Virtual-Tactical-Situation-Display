@@ -46,7 +46,12 @@ public sealed record AarContactConfiguration(
 /// </summary>
 internal static class AarContactAreas
 {
-    /// <summary>They do not overlap, so a receiver behind the wrong hose gets no contact.</summary>
+    /// <summary>How much longer, wider, and deeper the boom area is than the general one.</summary>
+    private const double BoomScale = 1.25;
+    /// <summary>Just inside the wing hoses, which are 19.7 m to the side.</summary>
+    private const double InsideWingHosesMeters = 18;
+
+    /// <summary>A hose is outside the area of every other place, so a receiver behind the wrong hose gets no contact.</summary>
     public static AarContactConfiguration ForStation(AarContactConfiguration general, string station, bool tankerHasWingHoses) => station switch
     {
         AarStations.Left or AarStations.Right => ForWingHose(general) with
@@ -57,9 +62,26 @@ internal static class AarContactAreas
             ReleaseMinimumLateralMeters = 4,
             ReleaseMaximumLateralMeters = 36
         },
-        _ when tankerHasWingHoses => general with { MaximumCaptureLateralMeters = 9, ReleaseMaximumLateralMeters = 14 },
+        AarStations.Boom => ForBoom(tankerHasWingHoses ? BetweenWingHoses(general) : general, tankerHasWingHoses),
+        _ when tankerHasWingHoses => BetweenWingHoses(general),
         _ => general
     };
+
+    /// <summary>A boom reaches the receiver, so the receiver does not have to hold as exact a position as behind a hose.</summary>
+    public static AarContactConfiguration ForBoom(AarContactConfiguration area, bool tankerHasWingHoses) => area with
+    {
+        MaximumBehindMeters = area.MaximumBehindMeters * BoomScale,
+        ReleaseMaximumBehindMeters = area.ReleaseMaximumBehindMeters * BoomScale,
+        MaximumCaptureLateralMeters = Math.Min(area.MaximumCaptureLateralMeters * BoomScale, tankerHasWingHoses ? InsideWingHosesMeters : double.MaxValue),
+        ReleaseMaximumLateralMeters = area.ReleaseMaximumLateralMeters * BoomScale,
+        MinimumBelowMeters = Math.Min(area.MinimumBelowMeters, 0),
+        ReleaseMinimumBelowMeters = Math.Min(area.ReleaseMinimumBelowMeters, -4),
+        MaximumBelowMeters = area.MaximumBelowMeters * BoomScale,
+        ReleaseMaximumBelowMeters = area.ReleaseMaximumBelowMeters * BoomScale
+    };
+
+    private static AarContactConfiguration BetweenWingHoses(AarContactConfiguration general) =>
+        general with { MaximumCaptureLateralMeters = 9, ReleaseMaximumLateralMeters = 14 };
 
     /// <summary>
     /// For a tanker app that does not tell which hose is in use. A wing hose is far from the middle of the tanker and hangs only a

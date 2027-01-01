@@ -4,7 +4,7 @@
     <Product>VTSD</Product>
     <Company>Virtual Tactical Situation Display</Company>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>TacticalDisplay.Watchdog</AssemblyName>

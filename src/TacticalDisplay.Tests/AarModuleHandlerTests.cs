@@ -27,6 +27,27 @@ public sealed class AarModuleHandlerTests
         Assert.Contains(replay.Events, item => item.Kind == "REQUEST_SNAPSHOT");
     }
 
+    [Theory]
+    [InlineData("tanker", "receiver", false, "cannot change its fuel")]
+    [InlineData("receiver", "tanker", false, "cannot change its fuel")]
+    [InlineData("tanker", "receiver", null, "has not read its fuel")]
+    [InlineData("receiver", "tanker", null, "has not read its fuel")]
+    public async Task RefusedFuelRequestNamesTheAircraftThatIsNotReady(string broken, string working, bool? reportsReady, string reason)
+    {
+        var rig = new Rig();
+        await rig.Send(working, "FUEL_STATUS", new { currentFuelKg = 100, capacityKg = 500, adapterReady = true });
+        if (reportsReady is { } ready)
+            await rig.Send(broken, "FUEL_STATUS", new { currentFuelKg = 100, capacityKg = 500, adapterReady = ready });
+        await rig.Send("tanker", "JOIN_AS_TANKER", new { });
+
+        var refused = await rig.Send("receiver", "REQUEST_REFUEL", new { tankerParticipantId = "tanker", full = false, requestedKg = 100 });
+
+        Assert.Equal("MODULE_ERROR", refused.LastKind);
+        var message = JsonSerializer.Serialize(refused.LastPayload);
+        Assert.Contains($"The fuel link of the {broken} is not ready", message);
+        Assert.Contains(reason, message);
+    }
+
     [Fact]
     public async Task ReusingMessageIdWithDifferentPayloadIsRejected()
     {
@@ -867,7 +888,7 @@ public sealed class AarModuleHandlerTests
     }
 
     [Fact]
-    public async Task ContactLossStopsTransferAndKeepsOperationLiveInAstern()
+    public async Task ContactLossStopsTransferAndKeepsTheClearance()
     {
         var rig = new Rig();
         await rig.PrepareTankerAndReceiver();
@@ -891,7 +912,7 @@ public sealed class AarModuleHandlerTests
         await rig.Send("tanker", "POSE_UPDATE", tankerPose with { timestampUtc = now.AddSeconds(2) });
         await rig.Send("receiver", "POSE_UPDATE", lost with { timestampUtc = now.AddSeconds(2) });
 
-        Assert.Equal("Astern", rig.OperationState(operationId));
+        Assert.Equal("ClearedContact", rig.OperationState(operationId));
         var state = await rig.Send("tanker", "GET_STATE", new { });
         var operation = state.LastPayload.GetProperty("operations").EnumerateArray().Single(item => item.GetProperty("operationId").GetString() == operationId);
         Assert.False(operation.GetProperty("fuelOnAuthorized").GetBoolean());
@@ -899,7 +920,7 @@ public sealed class AarModuleHandlerTests
     }
 
     [Fact]
-    public async Task ContactLossBeforeTransferRevokesClearanceAndBlocksStart()
+    public async Task ContactReturnsByItselfAfterALossButFuelThatNeverFlowedDoesNotStart()
     {
         var rig = new Rig();
         await rig.PrepareTankerAndReceiver();
@@ -923,9 +944,16 @@ public sealed class AarModuleHandlerTests
         await rig.Send("tanker", "POSE_UPDATE", tankerPose with { timestampUtc = start.AddMilliseconds(605) });
         await rig.Send("receiver", "POSE_UPDATE", lost with { timestampUtc = start.AddMilliseconds(605) });
 
-        Assert.Equal("Astern", rig.OperationState(operationId));
+        Assert.Equal("ClearedContact", rig.OperationState(operationId));
         var startTransfer = await rig.Send("tanker", "START_TRANSFER", new { }, operationId: operationId);
         Assert.Equal("MODULE_ERROR", startTransfer.LastKind);
+
+        await rig.Send("tanker", "POSE_UPDATE", tankerPose with { timestampUtc = start.AddMilliseconds(705) });
+        await rig.Send("receiver", "POSE_UPDATE", receiverPose with { timestampUtc = start.AddMilliseconds(705) });
+        rig.Handler.ProcessLifecycleTick();
+        Assert.Equal("Contact", rig.OperationState(operationId));
+        Assert.False(rig.OperationForTests(operationId)!.Value.FuelOnAuthorized);
+        Assert.Equal("REFUELING_STARTED", (await rig.Send("tanker", "START_TRANSFER", new { }, operationId: operationId)).LastKind);
     }
 
     [Fact]
@@ -1156,9 +1184,39 @@ public sealed class AarModuleHandlerTests
     }
 
     [Theory]
+    [InlineData(false, "Refueling")]
+    [InlineData(true, "Astern")]
+    public async Task FuelContinuesByItselfAfterALostContactUnlessTheTankerHolds(bool holds, string expectedState)
+    {
+        var fixture = await CreatePendingTransferAsync();
+        async Task FlyAsync(double behind)
+        {
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(100));
+            var pose = new { timestampUtc = fixture.Clock.GetUtcNow(), latitudeDeg = 60d, longitudeDeg = 25d, altitudeMeters = 10000d, headingDeg = 0d, velocityNorthMps = 100d, velocityEastMps = 0d, velocityDownMps = 0d };
+            await fixture.Rig.Send("tanker", "POSE_UPDATE", pose);
+            await fixture.Rig.Send("receiver", "POSE_UPDATE", pose with { latitudeDeg = 60d - behind / 111000d, altitudeMeters = 9990d });
+        }
+
+        await FlyAsync(500);
+        Assert.Equal("ClearedContact", fixture.Rig.OperationState(fixture.OperationId));
+        if (holds) await fixture.Rig.Send("tanker", "HOLD", new { }, operationId: fixture.OperationId);
+        await FlyAsync(30);
+        fixture.Rig.Handler.ProcessLifecycleTick();
+        // The last portion is not counted yet.
+        Assert.Equal(holds ? "Astern" : "Contact", fixture.Rig.OperationState(fixture.OperationId));
+
+        await AcknowledgeCancelledTransferAsync(fixture, "tanker");
+        await AcknowledgeCancelledTransferAsync(fixture, "receiver");
+        fixture.Rig.Handler.ProcessLifecycleTick();
+
+        Assert.Equal(expectedState, fixture.Rig.OperationState(fixture.OperationId));
+        Assert.Equal(!holds, fixture.Rig.OperationForTests(fixture.OperationId)!.Value.FuelOnAuthorized);
+    }
+
+    [Theory]
     [InlineData("STOP_TRANSFER", "Contact")]
     [InlineData("HOLD", "Astern")]
-    [InlineData("CONTACT_LOSS", "Astern")]
+    [InlineData("CONTACT_LOSS", "ClearedContact")]
     public async Task IncompleteCancelledSettlementTimesOutToSuspendedAndRequiresReconcile(string safetyCommand, string safeState)
     {
         var fixture = await CreatePendingTransferAsync();
@@ -1177,7 +1235,7 @@ public sealed class AarModuleHandlerTests
                 velocityDownMps = 0d
             });
             Assert.Null(loss.LastKind);
-            Assert.Equal("Astern", fixture.Rig.OperationState(fixture.OperationId));
+            Assert.Equal("ClearedContact", fixture.Rig.OperationState(fixture.OperationId));
         }
         else
         {
@@ -1188,7 +1246,7 @@ public sealed class AarModuleHandlerTests
 
         var tankerAck = await AcknowledgeCancelledTransferAsync(fixture, "tanker");
         Assert.Equal("TRANSFER_SETTLEMENT_RECORDED", tankerAck.LastKind);
-        if (safeState == "Astern")
+        if (safeState != "Contact")
         {
             // The slowest aircraft may need 15 seconds for a portion.
             fixture.Clock.Advance(TimeSpan.FromSeconds(16));

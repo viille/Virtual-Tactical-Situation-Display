@@ -473,7 +473,7 @@
                                 <TextBlock Text="TRACK" Foreground="#83F2D0" FontWeight="Bold" Margin="0,8,0,0" />
                                 <TextBlock Text="Anchor point: the inbound leg ends here" Style="{StaticResource Caption}" Margin="0,2,0,2" />
                                 <TextBox Text="{Binding TrackAnchorText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Like 600000N0250000E or 60.0000 25.0000" Margin="0,0,0,4" />
-                                <Button Content="USE MY POSITION" Command="{Binding FillTrackCommand}" HorizontalAlignment="Left" ToolTip="The anchor point is here, and the inbound leg is the way you fly now" />
+                                <Button Content="USE MY POSITION" Command="{Binding FillTrackCommand}" HorizontalAlignment="Left" ToolTip="After one lap in a holding: that holding. Before: the anchor point is here, and the inbound leg is the way you fly now" />
                                 <UniformGrid Columns="2">
                                     <StackPanel Margin="0,0,4,4"><TextBlock Text="{Binding TrackCourseLabel}" Style="{StaticResource Caption}" /><TextBox Text="{Binding TrackCourseText, UpdateSourceTrigger=PropertyChanged}" /></StackPanel>
                                     <StackPanel Margin="0,0,4,4" VerticalAlignment="Bottom"><TextBlock Text="Leg NM" Style="{StaticResource Caption}" /><TextBox Text="{Binding TrackLegText, UpdateSourceTrigger=PropertyChanged}" /></StackPanel>
@@ -483,7 +483,7 @@
                                     <Button Content="{Binding TrackSideText}" Command="{Binding ToggleTrackSideCommand}" VerticalAlignment="Bottom" />
                                 </UniformGrid>
                                 <WrapPanel>
-                                    <Button Content="SHARE TRACK" Command="{Binding ShareTrackCommand}" ToolTip="Draws the track on the map for you and for everyone nearby" />
+                                    <Button Content="SHARE TRACK" Command="{Binding ShareTrackCommand}" ToolTip="Draws the track on the map for you and for everyone nearby. VTSD then keeps it the same as the holding you fly" />
                                     <Button Content="REMOVE TRACK" Command="{Binding RemoveTrackCommand}" Visibility="{Binding HasOwnTrack, Converter={StaticResource Visible}}" />
                                 </WrapPanel>
                                 <TextBlock Text="Selected request in the queue" Style="{StaticResource Caption}" Margin="0,4,0,2" />

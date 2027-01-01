@@ -416,7 +416,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             if (tankerPose is null || receiverPose is null ||
                 !AarContactGeometry.TryMeasure(tankerPose, receiverPose, contactArea, _clock.GetUtcNow(), out var relative))
             {
-                if (operation.State is "Contact" or "Refueling") ReturnToAstern(operation);
+                if (operation.State is "Contact" or "Refueling") LoseContact(operation);
                 continue;
             }
 
@@ -435,21 +435,12 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
                     Publish(operation.ReceiverId, "CONTACT_CAPTURED", operation.Id, operation.Revision, ReceiverOperationView(operation));
                 }
             }
-            else if (operation.State == "Contact")
-            {
-                if (capture) operation.ReleaseSince = null;
-                else operation.ReleaseSince ??= now;
-                if (operation.ReleaseSince is { } released && now - released >= _contactConfiguration.EffectiveReleaseDebounce)
-                {
-                    ReturnToAstern(operation);
-                }
-            }
-            else if (operation.State == "Refueling")
+            else if (operation.State is "Contact" or "Refueling")
             {
                 operation.ReleaseSince = release ? null : operation.ReleaseSince ?? now;
                 if (operation.ReleaseSince is { } released && now - released >= _contactConfiguration.EffectiveReleaseDebounce)
                 {
-                    ReturnToAstern(operation);
+                    LoseContact(operation);
                 }
             }
         }
@@ -617,7 +608,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         }
         if (!AarContactGeometry.IsInsideRelease(relative, GetContactArea(operation)))
         {
-            ReturnToAstern(operation);
+            LoseContact(operation);
             return;
         }
         var tanker = GetParticipant(operation.TankerId);
@@ -738,8 +729,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         if (transferMode is not ("Fuel" or "DryHookup")) throw new ArgumentException("transferMode must be Fuel or DryHookup.");
         if (transferMode == "Fuel")
         {
-            EnsureFreshFuelState(receiverState);
-            EnsureFreshFuelState(tankerState);
+            EnsureFreshFuelState(receiverState, "receiver");
+            EnsureFreshFuelState(tankerState, "tanker");
         }
         if (!tankerState.TankerJoined || tankerState.Availability is not ("Available" or "Busy")) throw new InvalidOperationException("The selected tanker is not Available.");
         var requestAmount = ParseRequestAmount(context.Payload);
@@ -770,8 +761,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         if (transferMode is not ("Fuel" or "DryHookup")) throw new ArgumentException("transferMode must be Fuel or DryHookup.");
         if (transferMode == "Fuel")
         {
-            EnsureFreshFuelState(tankerState);
-            EnsureFreshFuelState(receiverState);
+            EnsureFreshFuelState(tankerState, "tanker");
+            EnsureFreshFuelState(receiverState, "receiver");
         }
         if (!tankerState.TankerJoined || tankerState.Availability is not ("Available" or "Busy")) throw new InvalidOperationException("The tanker is not available for acceptance.");
         if (transferMode == "Fuel" && (!tankerState.AdapterReady || !receiverState.AdapterReady)) throw new InvalidOperationException("Both fuel adapters must be ready for live fuel transfer; choose DryHookup without a writable bridge.");
@@ -859,8 +850,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         if (transferMode is not ("Fuel" or "DryHookup")) throw new ArgumentException("transferMode must be Fuel or DryHookup.");
         if (transferMode == "Fuel")
         {
-            EnsureFreshFuelState(tankerState);
-            EnsureFreshFuelState(receiverState);
+            EnsureFreshFuelState(tankerState, "tanker");
+            EnsureFreshFuelState(receiverState, "receiver");
             if (receiverState.FuelCapacityKg is null || receiverState.CurrentFuelKg is null || receiverState.FuelCapacityKg <= receiverState.CurrentFuelKg)
                 throw new InvalidOperationException("The receiver has no verified fuel capacity available.");
         }
@@ -919,8 +910,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         var planned = Number(context.Payload, "plannedKg", Math.Max(0.001, MovedKg(operation)), 1_000_000);
         var receiver = GetParticipant(operation.ReceiverId);
         var tanker = GetParticipant(operation.TankerId);
-        EnsureFreshFuelState(receiver);
-        EnsureFreshFuelState(tanker);
+        EnsureFreshFuelState(receiver, "receiver");
+        EnsureFreshFuelState(tanker, "tanker");
         var receiverMaximum = Math.Max(0, (receiver.FuelCapacityKg ?? 0) - (receiver.CurrentFuelKg ?? 0) + operation.TransferredKg);
         var tankerMaximum = Math.Max(0, UncommittedFuelKg(operation.TankerId, operation) + TankerCountedKg(operation));
         var maxAllowed = Math.Min(receiverMaximum, tankerMaximum);
@@ -959,8 +950,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         {
             var tanker = GetParticipant(operation.TankerId);
             var receiver = GetParticipant(operation.ReceiverId);
-            EnsureFreshFuelState(tanker);
-            EnsureFreshFuelState(receiver);
+            EnsureFreshFuelState(tanker, "tanker");
+            EnsureFreshFuelState(receiver, "receiver");
             if (!tanker.AdapterReady || !receiver.AdapterReady) throw new InvalidOperationException("Both writable fuel adapters must be ready for live fuel transfer.");
             var available = Math.Max(0, UncommittedFuelKg(operation.TankerId, operation));
             var receiverFree = Math.Max(0, receiver.FuelCapacityKg!.Value - receiver.CurrentFuelKg!.Value);
@@ -997,6 +988,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         if (!_operations.TryGetValue(operationId, out var operation) || operation.TankerId != peer.ParticipantId || operation.Slot != "Active" || operation.State is not ("Astern" or "ClearedContact" or "Contact" or "Refueling"))
             throw new InvalidOperationException("HOLD is available only for the tanker active receiver.");
         PreserveCancelledTransfer(operation, "Astern");
+        operation.ResumesFuel = false;
         operation.ClearanceValid = false;
         operation.CaptureSince = null;
         operation.ReleaseSince = null;
@@ -1015,12 +1007,19 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         if (!_operations.TryGetValue(operationId, out var operation) || operation.TankerId != peer.ParticipantId || operation.State != "Contact" || !operation.ClearanceValid || operation.CancelledTransfer is not null)
             throw new InvalidOperationException("START_TRANSFER requires a live tanker-cleared Contact state.");
         if (operation.TransferMode == "DryHookup") throw new InvalidOperationException("Fuel transfer cannot start during DryHookup.");
-        if (!IsInsideCurrentCapture(operation)) throw new InvalidOperationException("Fresh contact geometry is required before fuel transfer can start.");
+        if (!IsInsideCurrentContactArea(operation)) throw new InvalidOperationException("Fresh contact geometry is required before fuel transfer can start.");
         var tanker = GetParticipant(operation.TankerId);
         var receiver = GetParticipant(operation.ReceiverId);
-        EnsureFreshFuelState(tanker);
-        EnsureFreshFuelState(receiver);
+        EnsureFreshFuelState(tanker, "tanker");
+        EnsureFreshFuelState(receiver, "receiver");
         if (!tanker.AdapterReady || !receiver.AdapterReady) throw new InvalidOperationException("Both current fuel adapters must be ready.");
+        BeginTransfer(operation);
+        return Result("REFUELING_STARTED", operation.Id, operation.Revision, OperationView(operation));
+    }
+
+    private void BeginTransfer(AarOperation operation)
+    {
+        operation.ResumesFuel = false;
         operation.FuelOnAuthorized = true;
         operation.PreviousProposalCreatedAt = null;
         operation.ProposalsWithoutProgress = 0;
@@ -1028,7 +1027,6 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         operation.Revision++;
         Publish(operation.TankerId, "REFUELING_STARTED", operation.Id, operation.Revision, OperationView(operation));
         Publish(operation.ReceiverId, "REFUELING_STARTED", operation.Id, operation.Revision, ReceiverOperationView(operation));
-        return Result("REFUELING_STARTED", operation.Id, operation.Revision, OperationView(operation));
     }
 
     private CommandResponse StopTransfer(ModuleCommandContext context, AarPeerSnapshot peer)
@@ -1051,16 +1049,19 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
     private CommandResponse? LimitFuelRecovery(AarPeerSnapshot peer, string operationId, string state, bool clearanceValid)
     {
         if (!_operations.TryGetValue(operationId, out var operation) || operation.TankerId != peer.ParticipantId ||
-            operation is not { State: "Suspended", FuelRecovery: { State: "Contact" or "Refueling" } recovery }) return null;
+            operation is not { State: "Suspended", FuelRecovery: { State: "ClearedContact" or "Contact" or "Refueling" } recovery } ||
+            recovery.State == "ClearedContact" && state != "Astern") return null;
+        operation.ResumesFuel = false;
         operation.FuelRecovery = recovery with { State = state, ClearanceValid = clearanceValid && recovery.ClearanceValid, FuelOnAuthorized = false };
         return Result("OPERATION_STATE", operation.Id, operation.Revision, OperationView(operation));
     }
 
-    private void ReturnToAstern(AarOperation operation)
+    /// <summary>The clearance stays, so the contact, and the fuel if it was flowing, return by themselves when the receiver is back in the area.</summary>
+    private void LoseContact(AarOperation operation)
     {
         PreserveCancelledTransfer(operation, "Astern");
-        operation.State = "Astern";
-        operation.ClearanceValid = false;
+        operation.ResumesFuel |= operation.State == "Refueling";
+        operation.State = "ClearedContact";
         operation.FuelOnAuthorized = false;
         operation.CaptureSince = null;
         operation.ReleaseSince = null;
@@ -1077,6 +1078,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             operation.Slot != "Active" || operation.State != "Astern")
             throw new InvalidOperationException("Only the tanker may clear contact from Astern.");
         operation.State = "ClearedContact";
+        operation.ResumesFuel = false;
         operation.ClearanceValid = true;
         operation.CaptureSince = null;
         operation.Revision++;
@@ -1085,7 +1087,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         return Result("CLEARED_CONTACT", operation.Id, operation.Revision, OperationView(operation));
     }
 
-    private bool IsInsideCurrentCapture(AarOperation operation)
+    private bool IsInsideCurrentContactArea(AarOperation operation)
     {
         var tankerPoses = GetParticipant(operation.TankerId).Poses;
         var receiverPoses = GetParticipant(operation.ReceiverId).Poses;
@@ -1097,7 +1099,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         var receiverPose = At(receiverPoses, timestamp);
         return tankerPose is not null && receiverPose is not null &&
             AarContactGeometry.TryMeasure(tankerPose, receiverPose, _contactConfiguration, _clock.GetUtcNow(), out var relative) &&
-            AarContactGeometry.IsInsideCapture(relative, GetContactArea(operation));
+            AarContactGeometry.IsInsideRelease(relative, GetContactArea(operation));
     }
 
     private CommandResponse CancelCommitment(ModuleCommandContext context, AarPeerSnapshot peer)
@@ -1243,8 +1245,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         if (operation.TransferMode == "DryHookup") operation.TransferredKg = 0;
         else
         {
-            EnsureFreshFuelState(tankerState);
-            EnsureFreshFuelState(receiverState);
+            EnsureFreshFuelState(tankerState, "tanker");
+            EnsureFreshFuelState(receiverState, "receiver");
             if (!IsLastPortionCounted(operation)) throw new InvalidOperationException("The last fuel is still being counted. The refueling continues by itself.");
             if (!TryReadReportedTotals(operation, out var tankerApplied, out var receiverApplied))
             {
@@ -1526,8 +1528,12 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             var poseTime = tanker.Poses.Last().TimestampUtc < receiver.Poses.Last().TimestampUtc ? tanker.Poses.Last().TimestampUtc : receiver.Poses.Last().TimestampUtc;
             if (At(tanker.Poses, poseTime) is not { } tankerPose || At(receiver.Poses, poseTime) is not { } receiverPose ||
                 !AarContactGeometry.TryMeasure(tankerPose, receiverPose, _contactConfiguration, now, out var relative)) return;
-            // The contact was lost in the meantime, so the tanker has to clear the receiver again.
-            if (!AarContactGeometry.IsInsideRelease(relative, GetContactArea(operation))) recovery = recovery with { State = "Astern", ClearanceValid = false, FuelOnAuthorized = false };
+            // The contact was lost in the meantime.
+            if (!AarContactGeometry.IsInsideRelease(relative, GetContactArea(operation)))
+            {
+                operation.ResumesFuel |= recovery.FuelOnAuthorized;
+                recovery = recovery with { State = "ClearedContact", FuelOnAuthorized = false };
+            }
         }
         operation.FuelRecovery = null;
         operation.State = recovery.State;
@@ -1625,6 +1631,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
                     now - receiver.Poses.Last().TimestampUtc > _contactConfiguration.EffectiveMaximumPoseAge;
                 if (fuelStale) Suspend(operation, "FUEL_STATUS_TIMEOUT", FuelRecoveryTime);
                 else if (poseStale) Suspend(operation, "POSE_STALE");
+                else if (operation is { State: "Contact", ResumesFuel: true, CancelledTransfer: null } && tanker.AdapterReady && receiver.AdapterReady && IsInsideCurrentContactArea(operation)) BeginTransfer(operation);
                 else if (operation.State == "Refueling" && operation.FuelOnAuthorized && operation.TransferMode == "Fuel") ProposeTransfer(operation, now);
             }
             foreach (var participant in _participants.Where(pair => pair.Value.ReconnectDeadline <= now).ToArray())
@@ -1677,10 +1684,13 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         RequireCapability(peer, "aar.tanker");
         if (!GetParticipant(peer.ParticipantId).TankerJoined) throw new InvalidOperationException("Join tanker mode first.");
     }
-    private void EnsureFreshFuelState(ParticipantState state)
+    private void EnsureFreshFuelState(ParticipantState state, string role)
     {
-        if (!state.AdapterReady || state.CurrentFuelKg is null || state.FuelCapacityKg is null || _clock.GetUtcNow() - state.FuelUpdatedAt > TimeSpan.FromSeconds(5))
-            throw new InvalidOperationException("A fresh ready fuel adapter status is required.");
+        var problem = state.CurrentFuelKg is null || state.FuelCapacityKg is null ? "VTSD has not read its fuel"
+            : _clock.GetUtcNow() - state.FuelUpdatedAt > TimeSpan.FromSeconds(5) ? "its last fuel report is too old"
+            : !state.AdapterReady ? "VTSD cannot change its fuel" : null;
+        if (problem is not null)
+            throw new InvalidOperationException($"The fuel link of the {role} is not ready: {problem}. A dry hookup is possible without it.");
     }
 
     private void EnsureAarCompatible(string? receiverType, string? tankerType)
@@ -1742,8 +1752,10 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
     {
         var hasWingHoses = operation.TankerProfile.TankerSystems.Any(system => system.Method == "WingDrogue");
         if (operation.Station is { } station) return AarContactAreas.ForStation(_contactConfiguration, station, hasWingHoses);
-        return hasWingHoses && operation.ReceiverProfile.ReceiverSystems.Any(system => system.Method == "Probe")
-            ? AarContactAreas.ForWingHose(_contactConfiguration)
+        if (hasWingHoses && operation.ReceiverProfile.ReceiverSystems.Any(system => system.Method == "Probe"))
+            return AarContactAreas.ForWingHose(_contactConfiguration);
+        return AarStations.For(operation.TankerProfile, operation.ReceiverProfile).Contains(AarStations.Boom)
+            ? AarContactAreas.ForBoom(_contactConfiguration, hasWingHoses)
             : _contactConfiguration;
     }
 
@@ -2156,6 +2168,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         public DateTimeOffset AcceptedAt { get; } = acceptedAt;
         public bool ClearanceValid { get; set; }
         public bool FuelOnAuthorized { get; set; }
+        /// <summary>The contact was lost while fuel was flowing, so the fuel continues with the next contact.</summary>
+        public bool ResumesFuel { get; set; }
         public string TransferMode { get; set; } = "Fuel";
         public DateTimeOffset? TerminalAt { get; set; }
         public string? SuspendedFromState { get; set; }
