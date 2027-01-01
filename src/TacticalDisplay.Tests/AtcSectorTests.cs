@@ -243,6 +243,34 @@ public sealed class AtcSectorTests : IDisposable
         Assert.Equal(1, handler.BoundaryRequests);
     }
 
+    [Fact]
+    public async Task QnhIsListedForAirportsWithAFreshReportWithinRange()
+    {
+        // Just after midnight on the first day of a month, with a report from the evening before.
+        var now = new DateTimeOffset(2027, 3, 1, 0, 10, 0, TimeSpan.Zero);
+        using var service = new VatsimAtcService(new HttpClient(new Handler()), _directory, new ManualClock(now));
+
+        var reports = await service.LoadQnhAsync(CancellationToken.None);
+
+        Assert.Equal(new DateTimeOffset(2027, 2, 28, 23, 50, 0, TimeSpan.Zero), Assert.Single(reports).Time);
+        var group = Assert.Single(QnhList.List(reports, 61.317222, 24.963333, now));
+        Assert.Equal("QNH", group.Title);
+        Assert.Equal("EFHK 60 NM Q0998", Assert.Single(group.Positions).Label);
+        Assert.Empty(QnhList.List(reports, 62.1, 24.963333, now));
+        Assert.Empty(QnhList.List(reports, 61.317222, 24.963333, now.AddHours(2)));
+    }
+
+    [Theory]
+    [InlineData("EFHK 281150Z 20015KT 9999 BKN012 03/01 Q0998 NOSIG", "Q0998")]
+    [InlineData("METAR EFHK 281150Z AUTO 20015KT 10SM CLR 03/01 A2992 RMK AO2 SLP132=", "A2992")]
+    [InlineData("EFHK 281150Z 20015KT CAVOK 03/01 Q1013 RMK A2992", "Q1013")]
+    [InlineData("EFHK 281150Z AUTO 20015KT //// 03/01 Q////", null)]
+    [InlineData("EFHK 151150Z 20015KT CAVOK 03/01 Q1013", null)]
+    [InlineData("EFXX 281150Z 20015KT CAVOK 03/01 Q1013", null)]
+    [InlineData("<html>login</html>", null)]
+    public void QnhIsReadAsReported(string metar, string? expected) =>
+        Assert.Equal(expected, QnhList.Parse(metar, Catalog(), new DateTimeOffset(2027, 2, 28, 12, 0, 0, TimeSpan.Zero)).SingleOrDefault()?.Qnh);
+
     private static AtcSectorCatalog Catalog(bool withApproaches = false)
     {
         using var document = JsonDocument.Parse(Boundaries);
@@ -272,7 +300,7 @@ public sealed class AtcSectorTests : IDisposable
             var path = request.RequestUri!.AbsolutePath;
             var isApproaches = path.EndsWith("/TRACONBoundaries.geojson");
             if (path.EndsWith(".geojson") && !isApproaches) BoundaryRequests++;
-            var text = isApproaches ? Approaches : path.EndsWith(".geojson") ? Boundaries : path.EndsWith(".dat") ? VatSpy : FeedWorks ? Feed : null;
+            var text = request.RequestUri.Host == "metar.vatsim.net" ? "EFHK 282350Z 20015KT 9999 BKN012 03/01 Q0998\nEFZZ 282350Z 20015KT CAVOK 03/01 Q1001\n" : isApproaches ? Approaches : path.EndsWith(".geojson") ? Boundaries : path.EndsWith(".dat") ? VatSpy : FeedWorks ? Feed : null;
             return Task.FromResult(text is null
                 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(text) });

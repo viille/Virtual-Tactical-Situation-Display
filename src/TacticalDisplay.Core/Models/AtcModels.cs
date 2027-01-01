@@ -25,7 +25,10 @@ public sealed record AtcSector(
         .Distinct());
 }
 
-/// <summary>One heading of the frequency list with its positions.</summary>
+/// <param name="Qnh">As reported: Q1013 in hPa, or A2992 in hundredths of an inch of mercury.</param>
+public sealed record QnhReport(Airport Airport, string Qnh, DateTimeOffset Time);
+
+/// <summary>One heading of the frequency list with its positions. The QNH list uses the same rows.</summary>
 public sealed record AtcListGroup(string Title, IReadOnlyList<AtcPosition> Positions);
 
 /// <param name="Unplaced">Open positions whose location is not known.</param>
