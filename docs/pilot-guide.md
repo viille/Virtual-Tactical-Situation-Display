@@ -9,7 +9,7 @@ What is new in 0.17 and how to use it. For everything else, press `?` in VTSD or
 3. **`Sound`:** press `TEST` and set the volume and the output device.
 4. **`Hotkeys`:** give `Acknowledge alert (ACK)` a key or a joystick button.
 5. **`Logbook`:** turn on `Record each flight for Tacview` if you want to replay your flights.
-6. For refueling in MSFS, press `TAC`, then `UPDATE BRIDGE` if it is there, and restart MSFS.
+6. For refueling in MSFS, install the AAR Bridge once in the settings under `Simulator`. After that, VTSD updates it when it starts. Restart MSFS if it was running.
 
 ## Warnings
 

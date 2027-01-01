@@ -76,6 +76,25 @@ public sealed class MsfsAarBridgeInstallerTests
     }
 
     [Fact]
+    public async Task FileHeldByMsfsKeepsThePreviousInstallWithoutLeftovers()
+    {
+        // Only Windows refuses to replace an open file.
+        if (!OperatingSystem.IsWindows()) return;
+        using var temp = new TempDirectory();
+        var community = Directory.CreateDirectory(Path.Combine(temp.Path, "Community2024")).FullName;
+        var installer = new MsfsAarBridgeInstaller();
+        var installed = await installer.InstallOrUpdateAsync(CreatePackage(temp.Path, "held-v1", "1.0.0"), community, CancellationToken.None);
+        var update = CreatePackage(temp.Path, "held-v2", "1.1.0");
+
+        using (new FileStream(Path.Combine(installed.PackageDirectory, "modules", "vtsd_aar_bridge.wasm"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            await Assert.ThrowsAsync<IOException>(() => installer.InstallOrUpdateAsync(update, community, CancellationToken.None));
+
+        Assert.Equal("1.0.0", installer.InspectInstalled(community)!.Version);
+        Assert.Equal([installed.PackageDirectory], Directory.EnumerateFileSystemEntries(community));
+        Assert.Equal("1.1.0", (await installer.InstallOrUpdateAsync(update, community, CancellationToken.None)).Version);
+    }
+
+    [Fact]
     public async Task InvalidInstalledPackageIsReportedAndCanBeRepaired()
     {
         using var temp = new TempDirectory();

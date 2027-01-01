@@ -163,6 +163,7 @@ public partial class MainWindow : Window
             ScopeControl.Visibility = displayOn ? Visibility.Visible : Visibility.Hidden;
         });
         _hotkeyService.Start(_viewModel.Settings.Hotkeys);
+        _ = _viewModel.UpdateInstalledAarBridgeAsync();
         // The telemetry question comes right after the guide, so it tells whether VTSD has been used before.
         if (!_viewModel.Settings.DiagnosticTelemetryConsentAsked && !_viewModel.DiagnosticTelemetryEnabled) ShowFirstStartGuide(isFirstStart: true);
         if (_isClosing) return;
