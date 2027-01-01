@@ -2,6 +2,9 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## Unreleased
+- Set the bullseye with a click on the map: `BE` > `CLICK ON MAP` on the scope, and `BE` and a tap on the tablet, where a second `BE` asks for the coordinates as before (`ScopeProjection.UnprojectFromScope`). The button says `BE SEL` until then. Clicks outside the selected range are ignored, because a bullseye there is not drawn.
+
 ## 0.17.0-rc.6 - 2026-12-29
 - Tablet: load the page again after VTSD has been updated (`WebDisplayServer.IsCurrentPage`). The pairing survives an update, so an open page kept running its old script. Each request now carries a hash of the page, and a page without one, from an earlier version, is loaded again too.
 - Show push numbers as a light badge in a column of their own, in the ATC list of the tablet and the scope, independent of the chosen ATC color.

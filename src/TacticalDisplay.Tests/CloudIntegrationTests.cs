@@ -498,6 +498,19 @@ public sealed class CloudIntegrationTests
         Assert.Equal(100, projected.y, precision: 0);
     }
 
+    [Theory]
+    [InlineData(60, 24, 60.3, 24.5, 0, false)]
+    [InlineData(60, 24, 59.8, 23.2, 217, true)]
+    [InlineData(-35, 179.9, -35.1, 180.1, 90, true)]
+    public void ScopeProjectionFindsThePlaceUnderAClick(double ownLat, double ownLon, double lat, double lon, double heading, bool headingUp)
+    {
+        var (x, y) = ScopeProjection.ProjectGeographicToScope(100, 120, 90, ownLat, ownLon, lat, lon, 40, heading, headingUp, clampToRange: false);
+        var place = ScopeProjection.UnprojectFromScope(x, y, 100, 120, 90, ownLat, ownLon, 40, heading, headingUp);
+
+        Assert.Equal(lat, place.latitudeDeg, precision: 6);
+        Assert.Equal(lon > 180 ? lon - 360 : lon, place.longitudeDeg, precision: 6);
+    }
+
     [Fact]
     public async Task ManualSyncKeepsNonCachedRemoteCollectionVisible()
     {

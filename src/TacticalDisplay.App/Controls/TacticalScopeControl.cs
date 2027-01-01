@@ -147,6 +147,12 @@ public sealed class TacticalScopeControl : FrameworkElement
         typeof(TacticalScopeControl),
         new FrameworkPropertyMetadata(false));
 
+    public static readonly DependencyProperty BullseyeSelectionArmedProperty = DependencyProperty.Register(
+        nameof(BullseyeSelectionArmed),
+        typeof(bool),
+        typeof(TacticalScopeControl),
+        new FrameworkPropertyMetadata(false, (d, e) => ((TacticalScopeControl)d).Cursor = (bool)e.NewValue ? Cursors.Cross : null));
+
     public static readonly DependencyProperty TargetLabelBackgroundOpacityProperty = DependencyProperty.Register(
         nameof(TargetLabelBackgroundOpacity),
         typeof(double),
@@ -199,6 +205,12 @@ public sealed class TacticalScopeControl : FrameworkElement
         set => SetValue(InterceptSelectionArmedProperty, value);
     }
 
+    public bool BullseyeSelectionArmed
+    {
+        get => (bool)GetValue(BullseyeSelectionArmedProperty);
+        set => SetValue(BullseyeSelectionArmedProperty, value);
+    }
+
     public double TargetLabelBackgroundOpacity
     {
         get => (double)GetValue(TargetLabelBackgroundOpacityProperty);
@@ -213,6 +225,7 @@ public sealed class TacticalScopeControl : FrameworkElement
 
     public event EventHandler<ScopeTargetClickEventArgs>? TargetClicked;
     public event EventHandler<ScopeLabelMovedEventArgs>? LabelMoved;
+    public event EventHandler<ScopeBullseyePickedEventArgs>? BullseyePicked;
 
     protected override void OnRender(DrawingContext dc)
     {
@@ -228,9 +241,7 @@ public sealed class TacticalScopeControl : FrameworkElement
 
         var center = new Point(RenderSize.Width / 2.0, RenderSize.Height / 2.0);
         var radius = GetCompassRadius();
-        var ownshipHeadingDeg = TurnsWithMap
-            ? MapBearingDeg ?? Picture.Ownship.HeadingDeg
-            : Picture.Ownship.HeadingDeg;
+        var ownshipHeadingDeg = GetDisplayedHeadingDeg(Picture);
         UpdateTurningLayers(radius);
         var turn = GetTurn(center, ownshipHeadingDeg);
         DrawTurningLayer(dc, _areaLayer, turn);
@@ -345,6 +356,10 @@ public sealed class TacticalScopeControl : FrameworkElement
         rings.Freeze();
         return rings;
     }
+
+    private double GetDisplayedHeadingDeg(TacticalPicture picture) => TurnsWithMap
+        ? MapBearingDeg ?? picture.Ownship.HeadingDeg
+        : picture.Ownship.HeadingDeg;
 
     private double GetCompassRadius() => Math.Max(12, Math.Min(RenderSize.Width, RenderSize.Height) / 2.0 - 8);
 
@@ -1409,10 +1424,43 @@ public sealed class TacticalScopeControl : FrameworkElement
         }
     }
 
+    // Over the map, the scope has no background of its own, and a click between its symbols would miss it.
+    protected override HitTestResult? HitTestCore(PointHitTestParameters hitTestParameters) =>
+        BullseyeSelectionArmed
+            ? new PointHitTestResult(this, hitTestParameters.HitPoint)
+            : base.HitTestCore(hitTestParameters);
+
+    private void PickBullseye(Point pos)
+    {
+        if (Picture is null || Settings is null) return;
+        var own = Picture.Ownship;
+        var (latitudeDeg, longitudeDeg) = ScopeProjection.UnprojectFromScope(
+            pos.X,
+            pos.Y,
+            RenderSize.Width / 2.0,
+            RenderSize.Height / 2.0,
+            GetCompassRadius(),
+            own.LatitudeDeg,
+            own.LongitudeDeg,
+            Settings.SelectedRangeNm,
+            GetDisplayedHeadingDeg(Picture),
+            Settings.OrientationMode == ScopeOrientationMode.HeadingUp);
+        // A bullseye outside the range is not drawn, so the click would seem to do nothing.
+        if (GeoMath.DistanceNm(own.LatitudeDeg, own.LongitudeDeg, latitudeDeg, longitudeDeg) > Settings.SelectedRangeNm) return;
+        BullseyePicked?.Invoke(this, new ScopeBullseyePickedEventArgs(latitudeDeg, longitudeDeg));
+    }
+
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
         base.OnMouseDown(e);
         var pos = e.GetPosition(this);
+        if (BullseyeSelectionArmed && e.ChangedButton == MouseButton.Left)
+        {
+            PickBullseye(pos);
+            e.Handled = true;
+            return;
+        }
+
         var labelHit = _hitLabels.LastOrDefault(t => t.Bounds.Contains(pos));
         if (labelHit is not null)
         {

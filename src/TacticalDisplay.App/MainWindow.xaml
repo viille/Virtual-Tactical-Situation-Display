@@ -463,7 +463,23 @@
                             <Border Style="{StaticResource MfdSideTickStyle}" />
                         </StackPanel>
                         <StackPanel Visibility="{Binding Buttons[BE], Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <ToggleButton Content="BE" ToolTip="Bullseye: set or clear the reference point" Command="{Binding ToggleBullseyeCommand}" IsChecked="{Binding BullseyeButtonActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}" />
+                            <ToggleButton ToolTip="Bullseye: set or clear the reference point" Command="{Binding ToggleBullseyeCommand}" IsChecked="{Binding BullseyeButtonActive, Mode=OneWay}" Style="{StaticResource MfdSideToggleButtonStyle}">
+                                <TextBlock Text="{Binding BullseyeToggleText}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="#D9F2EC" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding BullseyeButtonActive}" Value="True">
+                                                    <Setter Property="Foreground" Value="#E9FFF8" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding BullseyeSelectionArmed}" Value="True">
+                                                    <Setter Property="Foreground" Value="#FFD25A" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </ToggleButton>
                             <Border Style="{StaticResource MfdSideTickStyle}" />
                         </StackPanel>
                         <StackPanel Visibility="{Binding BingoFuel, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -610,6 +626,7 @@
                                                            TankerTracks="{Binding AarTracks}"
                                                            StationMarks="{Binding AarMarks}"
                                                            InterceptSelectionArmed="{Binding InterceptSelectionArmed}"
+                                                           BullseyeSelectionArmed="{Binding BullseyeSelectionArmed}"
                                                            TargetLabelBackgroundOpacity="{Binding Settings.MapLabelBackgroundOpacity}"
                                                            ManualTargetMetadata="{Binding ManualTargetMetadata}" />
                             <Border HorizontalAlignment="Left"
@@ -745,7 +762,7 @@
                                             <TextBlock Text="TRAFFIC AND LABELS" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Click a target to change its symbol: friend, enemy, package, support, unknown. Right-click a target or label to choose the symbol from a list, to correct its callsign, or to give it a name of your own. Under Traffic in the settings, you can list callsigns that always get the same symbol. A name such as HAWK 1-4 means that the flight is known, but not which member the aircraft is. Drag a label to move it. Middle-click a target or label to hide or show its label. LBL cycles label detail." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
                                             <TextBlock Text="Labels show callsign/name, range and altitude difference; detailed labels can also show aspect, heading and closure. Turn on the VATSIM callsigns under Online in the settings to enrich simulator contacts with matching VATSIM callsigns. Set your own callsign there if you fly without a signed-in VATSIM identity." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
-                                            <TextBlock Text="INT arms intercept selection. Then click a target to show or clear intercept guidance. BE sets a bullseye by coordinates or clears the active bullseye." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
+                                            <TextBlock Text="INT arms intercept selection. Then click a target to show or clear intercept guidance. BE sets a bullseye, or clears the active one. Type its coordinates, or press CLICK ON MAP and then click the place inside the outer ring. Press BE again to cancel." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,8" />
 
                                             <TextBlock Text="TACTICAL LINK AND AAR" FontWeight="Bold" Foreground="#9AFAD7" Margin="0,4,0,4" />
                                             <TextBlock Text="Open TAC for TacticalLink. Press SIGN IN WITH VATSIM there the first time, then choose CONNECT TO TACTICAL LINK to share simulator position with nearby connected VTSD users. The sign-in alone does not share position; DISCONNECT stops sharing." TextWrapping="Wrap" Foreground="#D9F2EC" Margin="0,0,0,4" />
@@ -1260,6 +1277,11 @@
                                                Foreground="#9AFAD7"
                                                Margin="0,0,0,10" />
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Content="CLICK ON MAP"
+                                                ToolTip="Close this and click the place on the map, inside the outer ring"
+                                                Command="{Binding PickBullseyeCommand}"
+                                                Padding="8,2"
+                                                Margin="0,0,8,0" />
                                         <Button Content="Cancel"
                                                 Command="{Binding CancelBullseyeCommand}"
                                                 MinWidth="72"

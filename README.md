@@ -70,7 +70,7 @@ The buttons are around the scope. The tablet has the same ones in the same place
 - `MAP`: standard map (`STD`), tactical map with controlled airspace (`TAC`), or no map (`OFF`)
 - `LARA`: reserved military airspace from V-LARA. Active reservations are filled in yellow, and upcoming ones have a dashed yellow outline. The ADIZ is always shown in red, also when `LARA` is off. You can choose other colors than yellow, and than blue for ATC, in the settings under `Colors`: six ready ones, or any color except red with the rainbow button
 - `ATC`: open VATSIM ATC and its frequencies
-- `BE`: bullseye
+- `BE`: set the bullseye by coordinates or by a click on the map, or clear it
 - `FUEL`: bingo fuel for an airport or a tanker
 - `QRA`: the target of a scramble that vFiAF pilots have accepted
 

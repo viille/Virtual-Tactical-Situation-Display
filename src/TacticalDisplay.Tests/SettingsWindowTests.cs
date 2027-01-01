@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using TacticalDisplay.App;
 using TacticalDisplay.App.Cloud;
+using TacticalDisplay.App.Controls;
 using TacticalDisplay.App.Data;
 using TacticalDisplay.App.Services;
 using TacticalDisplay.App.ViewModels;
@@ -43,6 +45,28 @@ public sealed class SettingsWindowTests
         Assert.True(failure is null, failure?.ToString());
     }
 
+    private static void PickBullseyeOnMap(MainViewModel viewModel)
+    {
+        // Over the map, the scope is empty between its symbols, and a click there must still reach it.
+        var scope = new TacticalScopeControl { Settings = new TacticalDisplaySettings { ShowMapLayer = true } };
+        scope.Measure(new Size(400, 400));
+        scope.Arrange(new Rect(0, 0, 400, 400));
+        Assert.Null(VisualTreeHelper.HitTest(scope, new Point(50, 200)));
+        scope.BullseyeSelectionArmed = true;
+        Assert.Same(scope, VisualTreeHelper.HitTest(scope, new Point(50, 200))?.VisualHit);
+
+        viewModel.PickBullseyeCommand.Execute(null);
+        Assert.True(viewModel.BullseyeSelectionArmed);
+        viewModel.ToggleBullseyeCommand.Execute(null);
+        Assert.False(viewModel.BullseyeSelectionArmed);
+
+        viewModel.PickBullseyeCommand.Execute(null);
+        viewModel.SetBullseye(60.25, -24.5);
+        Assert.False(viewModel.BullseyeSelectionArmed);
+        Assert.True(viewModel.Settings.ShowBullseye);
+        Assert.Equal((60.25, -24.5), (viewModel.Settings.BullseyeLatitudeDeg, viewModel.Settings.BullseyeLongitudeDeg));
+    }
+
     private static void LayOutEverything()
     {
         var errors = new ErrorListener();
@@ -77,6 +101,7 @@ public sealed class SettingsWindowTests
         }
 
         UpdateBridgeInDemo(viewModel, () => LayOut(content));
+        PickBullseyeOnMap(viewModel);
 
         var guide = new FirstStartWindow(viewModel, CloudBootstrapper.Provider.GetRequiredService<CloudSettingsViewModel>(), isFirstStart: true);
         var steps = (FirstStartViewModel)guide.DataContext;

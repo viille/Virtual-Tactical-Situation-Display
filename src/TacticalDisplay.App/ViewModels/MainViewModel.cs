@@ -125,6 +125,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private bool _isAlwaysOnTop;
     private bool _showKneepad;
     private bool _showBullseyePopup;
+    private bool _bullseyeSelectionArmed;
     private bool _interceptSelectionArmed;
     private string? _interceptTargetId;
     private bool _hasActiveCloudCollections;
@@ -238,6 +239,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         ToggleInterceptCommand = CreateUiCommand(nameof(ToggleInterceptCommand), ToggleIntercept);
         ApplyBullseyeCommand = CreateUiCommand(nameof(ApplyBullseyeCommand), ApplyBullseye);
         ClearBullseyeCommand = CreateUiCommand(nameof(ClearBullseyeCommand), ClearBullseye);
+        PickBullseyeCommand = CreateUiCommand(nameof(PickBullseyeCommand), PickBullseye);
         CancelBullseyeCommand = CreateUiCommand(nameof(CancelBullseyeCommand), CancelBullseye);
         ApplyDataSourceCommand = CreateUiCommand(nameof(ApplyDataSourceCommand), ApplyDataSource);
         ToggleSettingsCommand = CreateUiCommand(nameof(ToggleSettingsCommand), ToggleSettingsPanel);
@@ -1123,7 +1125,21 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
+    /// <summary>The next click on the map sets the bullseye.</summary>
+    public bool BullseyeSelectionArmed
+    {
+        get => _bullseyeSelectionArmed;
+        private set
+        {
+            SetField(ref _bullseyeSelectionArmed, value);
+            Raise(nameof(BullseyeToggleText));
+            Raise(nameof(BullseyeButtonActive));
+        }
+    }
+
+    public string BullseyeToggleText => BullseyeSelectionArmed ? "BE SEL" : "BE";
     public bool BullseyeButtonActive =>
+        BullseyeSelectionArmed ||
         Settings.ShowBullseye &&
         Settings.BullseyeLatitudeDeg.HasValue &&
         Settings.BullseyeLongitudeDeg.HasValue;
@@ -1370,6 +1386,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand ToggleInterceptCommand { get; }
     public RelayCommand ApplyBullseyeCommand { get; }
     public RelayCommand ClearBullseyeCommand { get; }
+    public RelayCommand PickBullseyeCommand { get; }
     public RelayCommand CancelBullseyeCommand { get; }
     public RelayCommand ApplyDataSourceCommand { get; }
     public RelayCommand ToggleSettingsCommand { get; }
@@ -1976,6 +1993,12 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void ToggleBullseye()
     {
+        if (BullseyeSelectionArmed)
+        {
+            BullseyeSelectionArmed = false;
+            return;
+        }
+
         if (Settings.ShowBullseye &&
             Settings.BullseyeLatitudeDeg.HasValue &&
             Settings.BullseyeLongitudeDeg.HasValue)
@@ -2004,6 +2027,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         InterceptSelectionArmed = !InterceptSelectionArmed;
+        BullseyeSelectionArmed = false;
     }
 
     private void ToggleSettingsPanel()
@@ -2424,6 +2448,17 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
+    private void PickBullseye()
+    {
+        ShowBullseyePopup = false;
+        InterceptSelectionArmed = false;
+        BullseyeSelectionArmed = true;
+    }
+
+    public void SetBullseye(double latitudeDeg, double longitudeDeg) => TryApplyBullseye(
+        latitudeDeg.ToString("0.######", CultureInfo.InvariantCulture),
+        longitudeDeg.ToString("0.######", CultureInfo.InvariantCulture));
+
     public bool TryApplyBullseye(string latitudeText, string longitudeText)
     {
         BullseyeLatitudeText = latitudeText;
@@ -2445,7 +2480,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Settings.ShowBullseye = true;
         SaveSettings();
         UpdateBullseyeText();
-        Raise(nameof(BullseyeButtonActive));
+        BullseyeSelectionArmed = false;
         Raise(nameof(Settings));
         return true;
     }
