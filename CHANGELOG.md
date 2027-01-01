@@ -2,6 +2,9 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## Unreleased
+- Correct the shared tanker track from the holding that the tanker flies (`HoldingDetector`), in each turn from the second one on. It comes from the flown positions, because no common way exists to read a holding from the flight management system of an add-on, and works in every aircraft and simulator. Nothing is sent for differences within 1 NM, 2 degrees, or 20 kt. `USE MY POSITION` fills in the holding once it is known. No server change is needed.
+
 ## 0.17.0-rc.6 - 2026-12-29
 - Tablet: load the page again after VTSD has been updated (`WebDisplayServer.IsCurrentPage`). The pairing survives an update, so an open page kept running its old script. Each request now carries a hash of the page, and a page without one, from an earlier version, is loaded again too.
 - Show push numbers as a light badge in a column of their own, in the ATC list of the tablet and the scope, independent of the chosen ATC color.

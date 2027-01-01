@@ -5,7 +5,9 @@ using System.Text.RegularExpressions;
 using TacticalDisplay.App.Services;
 using TacticalDisplay.App.TacticalLink;
 using TacticalDisplay.App.ViewModels;
+using TacticalDisplay.Core.Math;
 using TacticalDisplay.Core.Models;
+using TacticalDisplay.Core.Services;
 using Xunit;
 
 namespace TacticalDisplay.Tests;
@@ -310,6 +312,58 @@ public sealed class WebAarPanelTests : IDisposable
 
         WebAarPanel.Execute(aar, "track-remove");
         Assert.Empty(WebAarPanel.Create(aar).Tracks);
+    }
+
+    [Fact]
+    public void SharedTrackFollowsTheHoldingOfTheTanker()
+    {
+        var own = Own(22000, 400);
+        typeof(TacticalLinkClient).GetField("_participantId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(_link, "me");
+        typeof(TacticalLinkClient).GetField("_localOperationalStates", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(_link, new Dictionary<string, string> { ["tankerAvailability"] = "Available" });
+        var settings = new TacticalDisplaySettings();
+        var aar = new AarViewModel(_client, _fuel, _link, settings, () => null, () => [], () => own, () => true, () => false, () => true, () => { }, CancellationToken.None);
+        aar.NotifyContextChanged();
+        var flown = new TankerTrack(61, 26, 90, 30, 10, true, 24000, 420);
+        void FlyLap(double from, double to)
+        {
+            for (var along = from; along < to; along += 0.1)
+            {
+                var at = flown.GetPoint(along);
+                own = own with { LatitudeDeg = at.LatitudeDeg, LongitudeDeg = at.LongitudeDeg, GroundTrackDeg = at.CourseDeg, HeadingDeg = at.CourseDeg, SpeedKt = 420, AltitudeFt = 24000, PressureAltitudeFt = 24000 };
+                aar.OnOwnship(own);
+            }
+        }
+
+        // Nothing is shared that the crew has not shared.
+        FlyLap(-30, flown.LengthNm);
+        Assert.False(WebAarPanel.Create(aar).HasTrack);
+        // The button fills in the holding, and not the place in the middle of the leg.
+        FlyLap(-20, -10);
+        WebAarPanel.Execute(aar, "track-fill");
+        var filled = WebAarPanel.Create(aar);
+        Assert.Equal(("240", "420", "TURNS RIGHT"), (filled.TrackLevel, filled.TrackSpeed, filled.TrackSideText));
+        Assert.True(TankerTrack.TryParsePosition(filled.TrackAnchor, out var latitude, out var longitude));
+        Assert.InRange(GeoMath.DistanceNm(61, 26, latitude, longitude), 0, 0.5);
+
+        // A planned track that is wrong by a few miles.
+        foreach (var command in new[] { "track-anchor:610500N 0261000E", "track-leg:50" }) WebAarPanel.Execute(aar, command);
+        WebAarPanel.Execute(aar, "track-share");
+        FlyLap(-10, flown.LengthNm);
+        Assert.True(TankerTrack.TryParse(settings.AarTrack, out var shared));
+        Assert.True(shared.IsCloseTo(flown), settings.AarTrack);
+        Assert.Equal(shared.LegNm, double.Parse(WebAarPanel.Create(aar).TrackLeg, System.Globalization.CultureInfo.InvariantCulture));
+
+        // What the crew types is kept, and a removed track stays away.
+        WebAarPanel.Execute(aar, "track-leg:44");
+        flown = flown with { AnchorLatitudeDeg = 61.5 };
+        FlyLap(-30, flown.LengthNm);
+        Assert.True(TankerTrack.TryParse(settings.AarTrack, out shared));
+        Assert.True(shared.IsCloseTo(flown), settings.AarTrack);
+        Assert.Equal("44", WebAarPanel.Create(aar).TrackLeg);
+        WebAarPanel.Execute(aar, "track-remove");
+        FlyLap(0, flown.LengthNm);
+        Assert.False(WebAarPanel.Create(aar).HasTrack);
     }
 
     /// <summary>The servers before 0.17 only answer the command.</summary>

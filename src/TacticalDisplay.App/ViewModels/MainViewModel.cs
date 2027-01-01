@@ -2854,6 +2854,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _refreshCounter++;
         if (IsReplay) Replay.Refresh();
         UpdateFlightLog(snapshot.Ownship);
+        Aar.OnOwnship(IsReplay ? null : snapshot.Ownship);
     }
 
     private void OnTacticalLinkStateChanged(object? sender, EventArgs e)

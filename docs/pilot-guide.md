@@ -74,7 +74,7 @@ While the tanker turns, the bar moves all the time. Wait until it is straight ag
 
 1. Press `TAC`, sign in with VATSIM if you have not yet, connect, and press `JOIN AS TANKER`. The panel opens.
 2. Set the reserve that you keep for yourself under `MORE`, and press `SET AVAILABLE`.
-3. Share your track under `MORE`, if you fly one: `USE MY POSITION` fills it in, and `SHARE TRACK` shows it to the receivers.
+3. Share your track under `MORE`, if you fly one: `USE MY POSITION` fills it in, and `SHARE TRACK` shows it to the receivers. After that, VTSD corrects the track from the holding you fly, in each turn.
 4. Accept the request, and then press the large button for each step: clear astern, clear contact, pass fuel.
 5. `BREAK AWAY` is at the bottom of the panel, always in the same place.
 

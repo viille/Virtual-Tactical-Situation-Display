@@ -28,6 +28,7 @@ Tests and CI do not cover these. Go through them on Windows with a release candi
 - Rendezvous with two aircraft: the TACAN pointer and miles are to the tanker itself, the arrow and the bar follow the track of the tanker, the bar is in the center right behind it and moves to the side where the track is, and the tanker sees the arrival time of the receiver, which settles again after the tanker turns.
 - Push numbers with two aircraft, after the server has been updated: both see the same number for the same station, also with different ranges, and ATIS has none. Without TacticalLink the list has no numbers.
 - Tanker track with two aircraft, after the server has been updated: `MORE` > `SHARE TRACK` draws the same track for both, `TURN IN` counts to the real turn, and the arrival time stays about the same through a turn. With the old server the tanker sees `ONLY YOU SEE THE TRACK`.
+- Tanker track from a holding: share a track that is a few miles wrong, and fly an A332 in a holding from its flight management system. In the second turn the track moves to the holding for both aircraft, and then stays still.
 - `JOIN AS TANKER` opens the tanker panel at once.
 - The refueling panel on the tablet shows the same as the computer for the tanker and the receiver. A clearance, an accepted request, and `BREAK AWAY` from the tablet reach the other crew, and a double tap gives only one clearance. Without Wi-Fi it says `NO CONNECTION TO VTSD`.
 - A tablet pairs with the code and keeps working after VTSD restarts.
