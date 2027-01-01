@@ -27,6 +27,27 @@ public sealed class AarModuleHandlerTests
         Assert.Contains(replay.Events, item => item.Kind == "REQUEST_SNAPSHOT");
     }
 
+    [Theory]
+    [InlineData("tanker", "receiver", false, "cannot change its fuel")]
+    [InlineData("receiver", "tanker", false, "cannot change its fuel")]
+    [InlineData("tanker", "receiver", null, "has not read its fuel")]
+    [InlineData("receiver", "tanker", null, "has not read its fuel")]
+    public async Task RefusedFuelRequestNamesTheAircraftThatIsNotReady(string broken, string working, bool? reportsReady, string reason)
+    {
+        var rig = new Rig();
+        await rig.Send(working, "FUEL_STATUS", new { currentFuelKg = 100, capacityKg = 500, adapterReady = true });
+        if (reportsReady is { } ready)
+            await rig.Send(broken, "FUEL_STATUS", new { currentFuelKg = 100, capacityKg = 500, adapterReady = ready });
+        await rig.Send("tanker", "JOIN_AS_TANKER", new { });
+
+        var refused = await rig.Send("receiver", "REQUEST_REFUEL", new { tankerParticipantId = "tanker", full = false, requestedKg = 100 });
+
+        Assert.Equal("MODULE_ERROR", refused.LastKind);
+        var message = JsonSerializer.Serialize(refused.LastPayload);
+        Assert.Contains($"The fuel link of the {broken} is not ready", message);
+        Assert.Contains(reason, message);
+    }
+
     [Fact]
     public async Task ReusingMessageIdWithDifferentPayloadIsRejected()
     {

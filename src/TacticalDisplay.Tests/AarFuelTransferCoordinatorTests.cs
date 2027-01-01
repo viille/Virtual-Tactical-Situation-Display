@@ -1,4 +1,5 @@
 using TacticalDisplay.App.Data;
+using TacticalDisplay.App.Services;
 using TacticalDisplay.App.TacticalLink;
 using Xunit;
 
@@ -49,6 +50,36 @@ public sealed class AarFuelTransferCoordinatorTests
         Assert.Equal(1, adapter.ApplyCalls);
         Assert.Equal(110, adapter.CurrentFuelKg);
         Assert.Equal(10, coordinator.GetWatermark("op"));
+    }
+
+    [Fact]
+    public void EachRefuelingStateIsLoggedOnceWhileDebugLoggingIsOff()
+    {
+        var id = "op-" + Guid.NewGuid().ToString("N");
+        var transport = new TacticalLinkClient(null!);
+        using var client = new AarClient(transport, CancellationToken.None);
+        var wasEnabled = DataSourceDebugLog.IsEnabled;
+        try
+        {
+            DataSourceDebugLog.SetEnabled(false);
+            var sequence = 0;
+            foreach (var state in new[] { "ClearedContact", "Contact", "Contact", "Astern" })
+            {
+                sequence++;
+                transport.HandleMessage(Event(sequence, "OPERATION_STATE", sequence, $"\"operationId\":\"{id}\",\"state\":\"{state}\"").Replace("\"operationId\":\"op\"", $"\"operationId\":\"{id}\""));
+            }
+            DataSourceDebugLog.Flush();
+        }
+        finally
+        {
+            DataSourceDebugLog.SetEnabled(wasEnabled);
+        }
+
+        using var stream = new FileStream(DataSourceDebugLog.CurrentLogFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        var lines = reader.ReadToEnd().Split(Environment.NewLine).Where(line => line.Contains(id, StringComparison.Ordinal)).ToArray();
+        Assert.Equal(3, lines.Length);
+        Assert.Contains("from=Contact to=Astern", lines[2]);
     }
 
     private static string Event(long sequence, string kind, long revision, string payloadFields) =>

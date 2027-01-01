@@ -389,7 +389,11 @@ FsLVarId fsVarsGetLVarId(const char* name) {
     const auto key = std::string("L:") + name;
     return aircraft.values.count(key) != 0 ? IdOf(key) : FS_VAR_INVALID_ID;
 }
-FsUnitId fsVarsGetUnitId(const char*) { return 0; }
+// MSFS 2024 does not accept "Pounds per gallon" here (debug reports of 2027-01-01), although its list of units has it.
+FsUnitId fsVarsGetUnitId(const char* name) {
+    const std::string unit = name;
+    return unit == "Bool" ? 0 : unit == "Number" ? 1 : unit == "Gallons" ? 2 : unit == "Pounds" ? 3 : -1;
+}
 
 FsVarError fsVarsAVarGet(FsAVarId id, FsUnitId, FsVarParamArray params, double* value, FsObjectId) {
     const auto& name = names[static_cast<size_t>(id)];

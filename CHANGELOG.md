@@ -9,6 +9,10 @@
 - Correct the shared tanker track from the holding that the tanker flies (`HoldingDetector`), in each turn from the second one on. It comes from the flown positions, because no common way exists to read a holding from the flight management system of an add-on, and works in every aircraft and simulator. Nothing is sent for differences within 1 NM, 2 degrees, or 20 kt. `USE MY POSITION` fills in the holding once it is known. No server change is needed.
 - List the QNH of the airports within 100 NM of the own aircraft at the end of the ATC list, on the scope and tablet (`QnhList`, `VatsimAtcService.LoadQnhAsync`). It comes from the METARs of every airport at `metar.vatsim.net`, read every five minutes while `ATC` is on. Airports without a METAR and reports older than two hours are left out. Not shown in a replay.
 - Set the bullseye with a click on the map: `BE` > `CLICK ON MAP` on the scope, and `BE` and a tap on the tablet, where a second `BE` asks for the coordinates as before (`ScopeProjection.UnprojectFromScope`). The button says `BE SEL` until then. Clicks outside the selected range are ignored, because a bullseye there is not drawn.
+- AAR: MSFS AAR Bridge 1.2.1 reads `FUEL WEIGHT PER GALLON` in `Pounds`, the unit in the SDK documentation. MSFS 2024 gave no unit for `Pounds per gallon`, and bridge 1.2.0 then refused to read any fuel.
+- AAR: CI and releases fail when the bundled `SimConnect.dll` has no CommBus functions (`Test-SimConnectClient.ps1`). With the old file, VTSD could not reach the bridge on computers without the MSFS SDK.
+- Server: a refused fuel command says whether the tanker or the receiver is not ready, and why (`EnsureFreshFuelState`).
+- Always log each refueling state, such as a lost contact, and each refused refueling command (`AarClient.LogChanges`).
 
 ## 0.17.0-rc.6 - 2026-12-29
 - Tablet: load the page again after VTSD has been updated (`WebDisplayServer.IsCurrentPage`). The pairing survives an update, so an open page kept running its old script. Each request now carries a hash of the page, and a page without one, from an earlier version, is loaded again too.
