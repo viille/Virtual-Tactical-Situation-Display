@@ -988,6 +988,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         if (!_operations.TryGetValue(operationId, out var operation) || operation.TankerId != peer.ParticipantId || operation.Slot != "Active" || operation.State is not ("Astern" or "ClearedContact" or "Contact" or "Refueling"))
             throw new InvalidOperationException("HOLD is available only for the tanker active receiver.");
         PreserveCancelledTransfer(operation, "Astern");
+        operation.ResumesFuel = false;
         operation.ClearanceValid = false;
         operation.CaptureSince = null;
         operation.ReleaseSince = null;
@@ -1012,6 +1013,13 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         EnsureFreshFuelState(tanker);
         EnsureFreshFuelState(receiver);
         if (!tanker.AdapterReady || !receiver.AdapterReady) throw new InvalidOperationException("Both current fuel adapters must be ready.");
+        BeginTransfer(operation);
+        return Result("REFUELING_STARTED", operation.Id, operation.Revision, OperationView(operation));
+    }
+
+    private void BeginTransfer(AarOperation operation)
+    {
+        operation.ResumesFuel = false;
         operation.FuelOnAuthorized = true;
         operation.PreviousProposalCreatedAt = null;
         operation.ProposalsWithoutProgress = 0;
@@ -1019,7 +1027,6 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         operation.Revision++;
         Publish(operation.TankerId, "REFUELING_STARTED", operation.Id, operation.Revision, OperationView(operation));
         Publish(operation.ReceiverId, "REFUELING_STARTED", operation.Id, operation.Revision, ReceiverOperationView(operation));
-        return Result("REFUELING_STARTED", operation.Id, operation.Revision, OperationView(operation));
     }
 
     private CommandResponse StopTransfer(ModuleCommandContext context, AarPeerSnapshot peer)
@@ -1042,15 +1049,18 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
     private CommandResponse? LimitFuelRecovery(AarPeerSnapshot peer, string operationId, string state, bool clearanceValid)
     {
         if (!_operations.TryGetValue(operationId, out var operation) || operation.TankerId != peer.ParticipantId ||
-            operation is not { State: "Suspended", FuelRecovery: { State: "Contact" or "Refueling" } recovery }) return null;
+            operation is not { State: "Suspended", FuelRecovery: { State: "ClearedContact" or "Contact" or "Refueling" } recovery } ||
+            recovery.State == "ClearedContact" && state != "Astern") return null;
+        operation.ResumesFuel = false;
         operation.FuelRecovery = recovery with { State = state, ClearanceValid = clearanceValid && recovery.ClearanceValid, FuelOnAuthorized = false };
         return Result("OPERATION_STATE", operation.Id, operation.Revision, OperationView(operation));
     }
 
-    /// <summary>The clearance stays, so the contact returns by itself when the receiver is back in the area. The tanker starts the fuel again.</summary>
+    /// <summary>The clearance stays, so the contact, and the fuel if it was flowing, return by themselves when the receiver is back in the area.</summary>
     private void LoseContact(AarOperation operation)
     {
         PreserveCancelledTransfer(operation, "Astern");
+        operation.ResumesFuel |= operation.State == "Refueling";
         operation.State = "ClearedContact";
         operation.FuelOnAuthorized = false;
         operation.CaptureSince = null;
@@ -1068,6 +1078,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             operation.Slot != "Active" || operation.State != "Astern")
             throw new InvalidOperationException("Only the tanker may clear contact from Astern.");
         operation.State = "ClearedContact";
+        operation.ResumesFuel = false;
         operation.ClearanceValid = true;
         operation.CaptureSince = null;
         operation.Revision++;
@@ -1518,7 +1529,11 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             if (At(tanker.Poses, poseTime) is not { } tankerPose || At(receiver.Poses, poseTime) is not { } receiverPose ||
                 !AarContactGeometry.TryMeasure(tankerPose, receiverPose, _contactConfiguration, now, out var relative)) return;
             // The contact was lost in the meantime.
-            if (!AarContactGeometry.IsInsideRelease(relative, GetContactArea(operation))) recovery = recovery with { State = "ClearedContact", FuelOnAuthorized = false };
+            if (!AarContactGeometry.IsInsideRelease(relative, GetContactArea(operation)))
+            {
+                operation.ResumesFuel |= recovery.FuelOnAuthorized;
+                recovery = recovery with { State = "ClearedContact", FuelOnAuthorized = false };
+            }
         }
         operation.FuelRecovery = null;
         operation.State = recovery.State;
@@ -1616,6 +1631,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
                     now - receiver.Poses.Last().TimestampUtc > _contactConfiguration.EffectiveMaximumPoseAge;
                 if (fuelStale) Suspend(operation, "FUEL_STATUS_TIMEOUT", FuelRecoveryTime);
                 else if (poseStale) Suspend(operation, "POSE_STALE");
+                else if (operation is { State: "Contact", ResumesFuel: true, CancelledTransfer: null } && tanker.AdapterReady && receiver.AdapterReady && IsInsideCurrentContactArea(operation)) BeginTransfer(operation);
                 else if (operation.State == "Refueling" && operation.FuelOnAuthorized && operation.TransferMode == "Fuel") ProposeTransfer(operation, now);
             }
             foreach (var participant in _participants.Where(pair => pair.Value.ReconnectDeadline <= now).ToArray())
@@ -2149,6 +2165,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         public DateTimeOffset AcceptedAt { get; } = acceptedAt;
         public bool ClearanceValid { get; set; }
         public bool FuelOnAuthorized { get; set; }
+        /// <summary>The contact was lost while fuel was flowing, so the fuel continues with the next contact.</summary>
+        public bool ResumesFuel { get; set; }
         public string TransferMode { get; set; } = "Fuel";
         public DateTimeOffset? TerminalAt { get; set; }
         public string? SuspendedFromState { get; set; }

@@ -4,7 +4,7 @@
 
 ## Unreleased
 - TacticalLink server: make the contact area of a boom 25% longer, wider, and deeper (`AarContactAreas.ForBoom`). The areas of the hoses stay. With one receiver at a time, a tanker that also has wing hoses keeps the boom capture at 18 m to each side, so that it does not reach the hoses.
-- TacticalLink server: keep the clearance when the contact is lost (`LoseContact`), on a boom and on a hose. The contact returns by itself when the receiver is back in the area. The tanker still starts the fuel again, and `HOLD` takes the clearance away.
+- TacticalLink server: keep the clearance when the contact is lost (`LoseContact`), on a boom and on a hose. The contact returns by itself when the receiver is back in the area. Fuel that was flowing continues by itself too (`ResumesFuel`), once the last portion is counted. `HOLD` takes the clearance away and prevents this.
 - TacticalLink server: hold a contact without fuel flow to the release limits, as during the fuel flow. At the edge of the capture area, the contact would otherwise come and go.
 
 ## 0.17.0-rc.6 - 2026-12-29

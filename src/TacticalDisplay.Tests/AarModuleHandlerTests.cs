@@ -899,7 +899,7 @@ public sealed class AarModuleHandlerTests
     }
 
     [Fact]
-    public async Task ContactReturnsByItselfAfterALossButFuelWaitsForTheTanker()
+    public async Task ContactReturnsByItselfAfterALossButFuelThatNeverFlowedDoesNotStart()
     {
         var rig = new Rig();
         await rig.PrepareTankerAndReceiver();
@@ -929,6 +929,7 @@ public sealed class AarModuleHandlerTests
 
         await rig.Send("tanker", "POSE_UPDATE", tankerPose with { timestampUtc = start.AddMilliseconds(705) });
         await rig.Send("receiver", "POSE_UPDATE", receiverPose with { timestampUtc = start.AddMilliseconds(705) });
+        rig.Handler.ProcessLifecycleTick();
         Assert.Equal("Contact", rig.OperationState(operationId));
         Assert.False(rig.OperationForTests(operationId)!.Value.FuelOnAuthorized);
         Assert.Equal("REFUELING_STARTED", (await rig.Send("tanker", "START_TRANSFER", new { }, operationId: operationId)).LastKind);
@@ -1159,6 +1160,36 @@ public sealed class AarModuleHandlerTests
         var result = await rig.Request("receiver", "tanker", 100);
 
         Assert.Equal("MODULE_ERROR", result.LastKind);
+    }
+
+    [Theory]
+    [InlineData(false, "Refueling")]
+    [InlineData(true, "Astern")]
+    public async Task FuelContinuesByItselfAfterALostContactUnlessTheTankerHolds(bool holds, string expectedState)
+    {
+        var fixture = await CreatePendingTransferAsync();
+        async Task FlyAsync(double behind)
+        {
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(100));
+            var pose = new { timestampUtc = fixture.Clock.GetUtcNow(), latitudeDeg = 60d, longitudeDeg = 25d, altitudeMeters = 10000d, headingDeg = 0d, velocityNorthMps = 100d, velocityEastMps = 0d, velocityDownMps = 0d };
+            await fixture.Rig.Send("tanker", "POSE_UPDATE", pose);
+            await fixture.Rig.Send("receiver", "POSE_UPDATE", pose with { latitudeDeg = 60d - behind / 111000d, altitudeMeters = 9990d });
+        }
+
+        await FlyAsync(500);
+        Assert.Equal("ClearedContact", fixture.Rig.OperationState(fixture.OperationId));
+        if (holds) await fixture.Rig.Send("tanker", "HOLD", new { }, operationId: fixture.OperationId);
+        await FlyAsync(30);
+        fixture.Rig.Handler.ProcessLifecycleTick();
+        // The last portion is not counted yet.
+        Assert.Equal(holds ? "Astern" : "Contact", fixture.Rig.OperationState(fixture.OperationId));
+
+        await AcknowledgeCancelledTransferAsync(fixture, "tanker");
+        await AcknowledgeCancelledTransferAsync(fixture, "receiver");
+        fixture.Rig.Handler.ProcessLifecycleTick();
+
+        Assert.Equal(expectedState, fixture.Rig.OperationState(fixture.OperationId));
+        Assert.Equal(!holds, fixture.Rig.OperationForTests(fixture.OperationId)!.Value.FuelOnAuthorized);
     }
 
     [Theory]

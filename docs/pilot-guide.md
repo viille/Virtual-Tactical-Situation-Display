@@ -78,7 +78,7 @@ While the tanker turns, the bar moves all the time. Wait until it is straight ag
 4. Accept the request, and then press the large button for each step: clear astern, clear contact, pass fuel.
 5. `BREAK AWAY` is at the bottom of the panel, always in the same place.
 
-If the contact is lost, the clearance stays. The contact returns by itself when the receiver is back in position, and the tanker then presses `PASS FUEL` again. Press `HOLD` to take the clearance away.
+If the contact is lost, the clearance stays. The contact returns by itself when the receiver is back in position, and so does the fuel if it was flowing. The tanker presses `HOLD` to prevent this.
 
 If the refueling stops, the panel says why. A crew that loses the connection has 60 seconds to come back. Then give the clearances again.
 
