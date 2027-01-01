@@ -12,4 +12,4 @@ Build locally with the MSFS 2024 SDK:
 dotnet publish src\LocalAarFuelTester\LocalAarFuelTester.csproj -c Release -r win-x64 --self-contained false -o artifacts\local-aar-fuel-tester-framework -p:MSFS2024_SDK="F:\MSFS2024SDK" -p:PublishSingleFile=true
 ```
 
-This small build needs the .NET 8 Windows Desktop Runtime. Run `VTSD.LocalAarFuelTester.exe` while MSFS is running and the VTSD AAR Bridge is installed and loaded. If the bundled `SimConnect.dll` is not the one used by VTSD, set `MSFS_SIMCONNECT_DLL` or enter the path to the MSFS 2024 SDK SimConnect DLL in the window.
+This small build needs the .NET 10 Windows Desktop Runtime. Run `VTSD.LocalAarFuelTester.exe` while MSFS is running and the VTSD AAR Bridge is installed and loaded. If the bundled `SimConnect.dll` is not the one used by VTSD, set `MSFS_SIMCONNECT_DLL` or enter the path to the MSFS 2024 SDK SimConnect DLL in the window.

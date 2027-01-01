@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY src/TacticalDisplay.Core/TacticalDisplay.Core.csproj src/TacticalDisplay.Core/
 COPY src/TacticalLink.Server/TacticalLink.Server.csproj src/TacticalLink.Server/
@@ -7,7 +7,7 @@ COPY src/TacticalDisplay.Core/ src/TacticalDisplay.Core/
 COPY src/TacticalLink.Server/ src/TacticalLink.Server/
 RUN dotnet publish src/TacticalLink.Server/TacticalLink.Server.csproj -c Release -o /out --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:8.0
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 ENV ASPNETCORE_URLS=http://0.0.0.0:8080
 EXPOSE 8080

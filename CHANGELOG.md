@@ -13,6 +13,9 @@
 - AAR: CI and releases fail when the bundled `SimConnect.dll` has no CommBus functions (`Test-SimConnectClient.ps1`). With the old file, VTSD could not reach the bridge on computers without the MSFS SDK.
 - Server: a refused fuel command says whether the tanker or the receiver is not ready, and why (`EnsureFreshFuelState`).
 - Always log each refueling state, such as a lost contact, and each refused refueling command (`AarClient.LogChanges`).
+- Move all projects, the server image and the build to .NET 10 (LTS, supported until November 2028). The support of .NET 8 ended in November 2026. The app still brings its own .NET, so users install nothing, and the server gets it with its image. `global.json` keeps the build on SDK 10, because the build machines of GitHub use the newest installed one.
+- Update Markdig to 1.8.0, WebView2 to 1.0.4443.33, NAudio.WinMM to 2.4.0, Microsoft.Extensions.Http to 10.0.16, the test packages, and the GitHub actions.
+- The fake server of the Cloud tests refuses a cancelled request like a real connection. .NET 10 no longer checks for a cancellation when it reads content that is already in memory.
 
 ## 0.17.0-rc.6 - 2026-12-29
 - Tablet: load the page again after VTSD has been updated (`WebDisplayServer.IsCurrentPage`). The pairing survives an update, so an open page kept running its old script. Each request now carries a hash of the page, and a page without one, from an earlier version, is loaded again too.

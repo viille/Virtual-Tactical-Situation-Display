@@ -758,7 +758,12 @@ public sealed class CloudIntegrationTests
     }
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> response) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(response(request));
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            // A real connection refuses a cancelled request.
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(response(request));
+        }
     }
     private sealed class MemoryTokenStore(string? token) : ISecureTokenStore
     {
