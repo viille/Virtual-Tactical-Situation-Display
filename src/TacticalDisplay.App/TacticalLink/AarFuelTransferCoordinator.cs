@@ -1,5 +1,6 @@
 using TacticalDisplay.App.Data;
 using TacticalDisplay.App.Services;
+using TacticalDisplay.Core.Formatting;
 using TacticalDisplay.Core.Models;
 
 namespace TacticalDisplay.App.TacticalLink;
@@ -132,7 +133,7 @@ internal sealed class AarFuelTransferCoordinator : IDisposable
         }
         if (application is null) return;
 
-        DataSourceDebugLog.Debug("AAR", $"Transfer applied | operationId={operationId} revision={revision} proposalId={proposalId} appliedKg={application.AppliedKg:0.00} localCumulativeKg={application.AppliedCumulativeKg:0.00} status={application.Status}");
+        DataSourceDebugLog.Important("AAR", $"Fuel written | refueling={RefuelingNumber.From(operationId)} role={role} revision={revision} proposalId={proposalId} requestedKg={deltaKg:0.00} appliedKg={application.AppliedKg:0.00} localCumulativeKg={application.AppliedCumulativeKg:0.00} status={application.Status} error={application.Error ?? "none"}");
 
         lock (_gate)
             if (_disposed) return;

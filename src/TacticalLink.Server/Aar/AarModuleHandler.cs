@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using TacticalDisplay.Core.Formatting;
 using TacticalDisplay.Core.Services;
 using TacticalLink.Server.Modules;
 
@@ -38,6 +39,8 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
     public int ProtocolVersion => 1;
     public event Action<AarServerEvent>? EventReady;
     public event Action<ModuleOperationalStateChange>? OperationalStateChangeRequested;
+    /// <summary>Gets one line of JSON for each step of a refueling, without callsigns and participant ids.</summary>
+    internal Action<string> Log { get; init; } = Console.WriteLine;
     internal int RequestCountForTests { get { lock (_gate) return _requests.Count; } }
     internal (string State, bool FuelOnAuthorized, double TransferredKg)? OperationForTests(string operationId)
     {
@@ -191,6 +194,7 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             if (RequiresIdempotencyCache(context.Kind) && !safetyCommand && context.Kind != "TRANSFER_ACK") MakeRoomForResult(context.ParticipantId);
 
             var response = Execute(context, peer);
+            LogRefusal(context, response);
             if (context.Kind != "POSE_UPDATE" || response.Kind == "MODULE_ERROR")
                 context.Reply(response.Kind, response.OperationId, response.OperationRevision, response.Payload);
             if (RequiresIdempotencyCache(context.Kind) && context.Kind != "TRANSFER_ACK")
@@ -459,6 +463,16 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
         var targetCumulative = Number(context.Payload, "targetCumulativeKg", 0, 2_000_000);
         var applied = Number(context.Payload, "appliedCumulativeKg", 0, 2_000_000);
         var appliedKg = Number(context.Payload, "appliedKg", 0, 2_000_000);
+        WriteLog(new
+        {
+            eventName = "aar_fuel_written",
+            refueling = RefuelingNumber.From(operationId),
+            aircraft = peer.ParticipantId == operation.TankerId ? "tanker" : "receiver",
+            status = OptionalString(context.Payload, "status") is "Success" or "Partial" or "Failed" ? OptionalString(context.Payload, "status") : "unknown",
+            appliedKg,
+            appliedCumulativeKg = applied,
+            targetCumulativeKg = targetCumulative
+        });
 
         if (operation.CancelledTransfer is { } cancelled)
         {
@@ -1578,8 +1592,42 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
             new { operation = ReceiverOperationView(operation), reason = "TRANSFER_SETTLEMENT_TIMEOUT" });
     }
 
-    private void Publish(string participantId, string kind, string? operationId, long? revision, object payload) =>
+    private void Publish(string participantId, string kind, string? operationId, long? revision, object payload)
+    {
+        LogStep(participantId, kind, operationId, payload);
         EventReady?.Invoke(new AarServerEvent(participantId, kind, operationId, revision, payload));
+    }
+
+    /// <summary>Each step goes to both aircraft, so the message to the tanker stands for it.</summary>
+    private void LogStep(string participantId, string kind, string? operationId, object payload)
+    {
+        // The portions have a line for each aircraft, with what it really wrote.
+        if (kind is "TRANSFER_PROPOSAL" or "TRANSFER_CONFIRMED") return;
+        if (operationId is null || !_operations.TryGetValue(operationId, out var operation) || operation.TankerId != participantId) return;
+        WriteLog(new
+        {
+            eventName = "aar_step",
+            refueling = RefuelingNumber.From(operationId),
+            step = kind,
+            state = operation.State,
+            mode = operation.TransferMode,
+            station = operation.Station,
+            plannedKg = Math.Round(operation.PlannedKg, 1),
+            transferredKg = Math.Round(operation.TransferredKg, 1),
+            reason = OptionalString(JsonSerializer.SerializeToElement(payload), "reason")
+        });
+    }
+
+    private void LogRefusal(ModuleCommandContext context, CommandResponse response)
+    {
+        // Positions and fuel come all the time, and an unknown command can be any text.
+        if (response.Kind != "MODULE_ERROR" || context.Kind is "POSE_UPDATE" or "FUEL_STATUS") return;
+        var error = JsonSerializer.SerializeToElement(response.Payload);
+        if (OptionalString(error, "code") is not { } code || code == "UNKNOWN_AAR_COMMAND") return;
+        WriteLog(new { eventName = "aar_refused", refueling = RefuelingNumber.From(context.OperationId), command = context.Kind, code, message = OptionalString(error, "message") });
+    }
+
+    private void WriteLog(object line) => Log(JsonSerializer.Serialize(line));
 
     private async Task LifecycleLoopAsync(CancellationToken cancellationToken)
     {
@@ -1846,8 +1894,13 @@ public sealed partial class AarModuleHandler(IAarRegistryProvider registry, Time
 
     private void Notify(ModuleCommandContext? context, string participantId, string kind, string? operationId, long? revision, object payload)
     {
-        if (context is null) Publish(participantId, kind, operationId, revision, payload);
-        else context.SendEvent(participantId, kind, operationId, revision, payload);
+        if (context is null)
+        {
+            Publish(participantId, kind, operationId, revision, payload);
+            return;
+        }
+        LogStep(participantId, kind, operationId, payload);
+        context.SendEvent(participantId, kind, operationId, revision, payload);
     }
 
     private static CommandResponse Result(string kind, string? operationId, long? revision, object payload, string? requestId = null) =>

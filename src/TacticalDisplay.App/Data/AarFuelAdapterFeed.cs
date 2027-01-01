@@ -3,7 +3,7 @@ using TacticalDisplay.Core.Services;
 
 namespace TacticalDisplay.App.Data;
 
-public sealed class AarFuelAdapterFeed : ITrafficDataFeed, IAarPoseSource, IAarFuelAdapter, IAarBridgeRuntimeStatusSource, IOwnFuelSource
+public sealed class AarFuelAdapterFeed : ITrafficDataFeed, IAarPoseSource, IAarFuelAdapter, IAarBridgeRuntimeStatusSource, IOwnFuelSource, IFuelLinkSource
 {
     private readonly ITrafficDataFeed _inner;
     private readonly IAarFuelAdapter _adapter;
@@ -44,6 +44,18 @@ public sealed class AarFuelAdapterFeed : ITrafficDataFeed, IAarPoseSource, IAarF
     public AarFuelReading? ReadFuel() => _adapter.ReadFuel();
     public AarFuelReading? ReadOwnFuel() => _inner is IAarFuelAdapter inner ? inner.ReadFuel() : _adapter.ReadFuel();
     public Task<AarFuelApplyResult> ApplyFuelDeltaKgAsync(double deltaKg, CancellationToken cancellationToken) => _adapter.ApplyFuelDeltaKgAsync(deltaKg, cancellationToken);
+    public async Task<IReadOnlyList<FuelLinkStep>> CheckFuelLinkAsync(CancellationToken cancellationToken)
+    {
+        if (_adapter is MsfsAarFuelAdapter msfs) return await msfs.CheckAsync(cancellationToken).ConfigureAwait(false);
+        const string simulator = "Simulator", fuel = "Fuel in the aircraft";
+        if (!_inner.IsConnected) return [new(simulator, false, "It is not connected. Start it and load an aircraft."), FuelLinkStep.NotChecked(fuel)];
+        var reading = _adapter.ReadFuel();
+        var amount = reading is null ? null : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{reading.CurrentFuelKg:0} of {reading.CapacityKg:0} kg");
+        return [new(simulator, true, "Connected."), reading is null ? new(fuel, false, "It cannot be read.") :
+            _adapter.CanWriteFuel ? new(fuel, true, $"{amount}. Ready to be changed; the check has not changed it.") :
+            new(fuel, false, $"{amount}, but it cannot be changed in this aircraft.")];
+    }
+
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         await _inner.StartAsync(cancellationToken).ConfigureAwait(false);

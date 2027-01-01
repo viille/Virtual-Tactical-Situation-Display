@@ -4,7 +4,7 @@ using TacticalDisplay.Core.Services;
 namespace TacticalDisplay.App.Data;
 
 /// <summary>Fuses direct TacticalLink tracks and suppresses their simulator duplicates before VATSIM matching runs.</summary>
-public sealed class TacticalLinkTrafficFusionFeed : ITrafficDataFeed, IAarPoseSource, IAarFuelAdapter, IOwnFuelSource, IAarBridgeRuntimeStatusSource
+public sealed class TacticalLinkTrafficFusionFeed : ITrafficDataFeed, IAarPoseSource, IAarFuelAdapter, IOwnFuelSource, IAarBridgeRuntimeStatusSource, IFuelLinkSource
 {
     private readonly ITrafficDataFeed _inner;
     private readonly Func<IReadOnlyList<TacticalPeer>> _peerSource;
@@ -38,6 +38,8 @@ public sealed class TacticalLinkTrafficFusionFeed : ITrafficDataFeed, IAarPoseSo
     public bool IsAvailable => _inner is IAarFuelAdapter adapter && adapter.IsAvailable;
     public bool CanReadFuel => _inner is IAarFuelAdapter adapter && adapter.CanReadFuel;
     public bool CanWriteFuel => _inner is IAarFuelAdapter adapter && adapter.CanWriteFuel;
+    public Task<IReadOnlyList<FuelLinkStep>> CheckFuelLinkAsync(CancellationToken cancellationToken) =>
+        (_inner as IFuelLinkSource)?.CheckFuelLinkAsync(cancellationToken) ?? Task.FromResult(FuelLinkStep.NotSupported);
     public AarFuelReading? ReadOwnFuel() => (_inner as IOwnFuelSource)?.ReadOwnFuel();
     public AarFuelReading? ReadFuel() => _inner is IAarFuelAdapter adapter ? adapter.ReadFuel() : null;
     public Task<AarFuelApplyResult> ApplyFuelDeltaKgAsync(double deltaKg, CancellationToken cancellationToken) => _inner is IAarFuelAdapter adapter

@@ -73,6 +73,11 @@ public sealed class DebugReportUploadService
         {
             await AddJsonEntryAsync(archive, "metadata.json", metadata, entries, cancellationToken).ConfigureAwait(false);
 
+            if (options.CrashReport is not null)
+            {
+                await AddEntryAsync(archive, "crash-report.txt", Encoding.UTF8.GetBytes(options.CrashReport), entries, cancellationToken).ConfigureAwait(false);
+            }
+
             if (options.IncludeDiagnostics)
             {
                 await AddJsonEntryAsync(
@@ -241,14 +246,16 @@ public sealed class DebugReportUploadService
     private sealed record MultipartPartResponse(string Etag);
     private sealed record CompletedPart(int PartNumber, string Etag);
 
-    private static async Task AddJsonEntryAsync<T>(
+    private static Task AddJsonEntryAsync<T>(
         ZipArchive archive,
         string entryName,
         T value,
         List<DebugReportEntry> entries,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        AddEntryAsync(archive, entryName, Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions)), entries, cancellationToken);
+
+    private static async Task AddEntryAsync(ZipArchive archive, string entryName, byte[] bytes, List<DebugReportEntry> entries, CancellationToken cancellationToken)
     {
-        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions));
         var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
         await using var entryStream = entry.Open();
         await entryStream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
@@ -324,7 +331,8 @@ public sealed record DebugReportOptions(
     bool IncludeSettings,
     bool IncludeDiagnostics,
     string UserDescription,
-    bool IncludeCrashDump = false);
+    bool IncludeCrashDump = false,
+    string? CrashReport = null);
 
 public sealed record PreparedDebugReport(
     string ZipPath,

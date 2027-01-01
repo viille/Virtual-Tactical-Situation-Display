@@ -142,6 +142,7 @@ public sealed partial class AarViewModel : ViewModelBase
         CreatePanelCommands();
         CreateTrackCommands();
         CreateStationCommands();
+        CreateFuelLinkCommand();
         ApplyClientState(_client.State);
     }
 

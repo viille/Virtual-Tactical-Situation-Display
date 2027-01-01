@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using TacticalDisplay.App.Data;
 using TacticalDisplay.App.Services;
 using TacticalDisplay.App.TacticalLink;
 using TacticalDisplay.App.ViewModels;
@@ -61,6 +62,30 @@ public sealed class WebAarPanelTests : IDisposable
     });
 
     private void Operation(string state) => Receive("REQUEST_ACCEPTED", new { operationId = "op", state, slot = "Active", tankerParticipantId = "me", receiverParticipantId = "p1", plannedKg = 1000, transferMode = "Fuel" }, "op");
+
+    [Fact]
+    public async Task FuelLinkCheckWaitsForTheAnswerOfTheServer()
+    {
+        var source = new FuelLink();
+        var aar = new AarViewModel(_client, _fuel, _link, new TacticalDisplaySettings(), () => source, () => [], () => null, () => true, () => false, () => true, () => { }, CancellationToken.None);
+
+        var check = aar.CheckFuelLinkAsync();
+        Assert.False(aar.CheckFuelLinkCommand.CanExecute(null));
+        Answer("FUEL_STATUS_ACCEPTED", new { adapterReady = true });
+        await check;
+        Assert.Equal([true, true], aar.FuelLinkSteps.Select(step => step.IsOk));
+
+        AarViewModel.ServerAnswerTime = TimeSpan.FromMilliseconds(200);
+        try
+        {
+            check = aar.CheckFuelLinkAsync();
+            Answer("MODULE_ERROR", new { code = "AAR_NOT_ALLOWED", message = "Too old." });
+            await check;
+            Assert.Equal("The server refused: Too old.", aar.FuelLinkSteps[^1].Text);
+        }
+        finally { AarViewModel.ServerAnswerTime = TimeSpan.FromSeconds(8); }
+        Assert.True(aar.CheckFuelLinkCommand.CanExecute(null));
+    }
 
     [Fact]
     public void LateTapDoesNotGiveTheNextClearance()
@@ -408,4 +433,20 @@ public sealed class WebAarPanelTests : IDisposable
     }
 
     private static string SourcePath([CallerFilePath] string path = "") => path;
+
+    /// <summary>Only the answer, because the whole message also reaches the window, which exists only on Windows.</summary>
+    private void Answer(string kind, object payload) =>
+        ((EventHandler<TacticalLinkModuleEvent>?)typeof(AarClient).GetField("EventReceived", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_client))!
+        .Invoke(_client, new TacticalLinkModuleEvent("aar", 1, 1, kind, null, null, JsonSerializer.SerializeToElement(payload)));
+
+    private sealed class FuelLink : IAarFuelAdapter, IFuelLinkSource
+    {
+        public event EventHandler<AarFuelReading>? FuelSampled { add { } remove { } }
+        public bool IsAvailable => true;
+        public bool CanReadFuel => true;
+        public bool CanWriteFuel => true;
+        public AarFuelReading? ReadFuel() => null;
+        public Task<AarFuelApplyResult> ApplyFuelDeltaKgAsync(double deltaKg, CancellationToken cancellationToken) => throw new InvalidOperationException("The check must not change the fuel.");
+        public Task<IReadOnlyList<FuelLinkStep>> CheckFuelLinkAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<FuelLinkStep>>([new("Fuel", true, "100 kg")]);
+    }
 }

@@ -1,5 +1,6 @@
 using TacticalDisplay.App.Data;
 using TacticalDisplay.App.Services;
+using TacticalDisplay.Core.Formatting;
 using TacticalDisplay.Core.Models;
 using System.Text.Json;
 
@@ -184,12 +185,12 @@ internal sealed class AarClient : ITacticalLinkClientModule, IDisposable
     private static void LogChanges(AarState before, AarState after, TacticalLinkModuleEvent message)
     {
         if (message.Kind == "MODULE_ERROR")
-            DataSourceDebugLog.Warn("AAR", $"Command refused | operationId={message.OperationId ?? "none"} message={after.LastError ?? "none"}");
+            DataSourceDebugLog.Warn("AAR", $"Command refused | refueling={RefuelingNumber.From(message.OperationId)} message={after.LastError ?? "none"}");
         foreach (var operation in after.Operations.Values)
         {
             var previous = before.Operations.GetValueOrDefault(operation.OperationId);
             if (previous?.Phase == operation.Phase && previous.TransferMode == operation.TransferMode) continue;
-            DataSourceDebugLog.Important("AAR", $"Refueling state | operationId={operation.OperationId} from={previous?.Phase.ToString() ?? "none"} to={operation.Phase} " +
+            DataSourceDebugLog.Important("AAR", $"Refueling state | refueling={RefuelingNumber.From(operation.OperationId)} operationId={operation.OperationId} from={previous?.Phase.ToString() ?? "none"} to={operation.Phase} " +
                 $"mode={operation.TransferMode} station={operation.Station ?? "none"} transferredKg={operation.TransferredKg:0.0} event={message.Kind} reason={after.LastReason ?? "none"}");
         }
     }

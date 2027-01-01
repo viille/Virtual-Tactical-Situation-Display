@@ -1,4 +1,5 @@
 using TacticalDisplay.App.Services;
+using TacticalDisplay.Core.Formatting;
 
 namespace TacticalDisplay.App.Data;
 
@@ -149,7 +150,7 @@ public sealed class AarFuelProposalProcessor
         {
             // Without a measured amount there is nothing true to acknowledge; TacticalLink then ends the operation safely.
             lock (_gate) _inFlight.Remove(proposalId);
-            DataSourceDebugLog.Important("AAR", $"Fuel result unknown, not acknowledged | operationId={operationId} proposalId={proposalId} reason={application.Error}");
+            DataSourceDebugLog.Important("AAR", $"Fuel result unknown, not acknowledged | refueling={RefuelingNumber.From(operationId)} proposalId={proposalId} reason={application.Error}");
             return null;
         }
 

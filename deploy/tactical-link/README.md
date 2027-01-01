@@ -19,6 +19,8 @@ Set `TACTICAL_LINK_JWT_PRIVATE_KEY` and the same `TACTICAL_LINK_JWT_KEY_ID` in t
 
 The service does not start without a valid `TACTICAL_LINK_JWT_PUBLIC_KEY`; the reason is in the container log.
 
+Each refueling has a six-character number, which is also in the log of VTSD in every aircraft. `docker compose logs tactical-link | grep 4F2A9C` shows its steps, the fuel that each aircraft wrote, and refused commands. These lines have no callsigns. An update of the server starts a new log.
+
 ## Run behind Caddy
 
 The compose file starts both the internal service and Caddy, with persistent certificate volumes and bounded JSON logs. Point the hostname's DNS records at the host and allow inbound TCP ports 80 and 443. Caddy uses those ports to obtain and serve the TLS certificate. Use the existing production DNS and signer settings when upgrading the production host.

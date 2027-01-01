@@ -3,6 +3,7 @@ using System.Text.Json;
 using TacticalDisplay.App.Services;
 using TacticalDisplay.App.TacticalLink;
 using TacticalDisplay.App.ViewModels;
+using TacticalDisplay.Core.Formatting;
 using TacticalDisplay.Core.Models;
 using TacticalLink.Server.Aar;
 using TacticalLink.Server.Modules;
@@ -14,6 +15,28 @@ namespace TacticalDisplay.Tests;
 public sealed class AarSeveralReceiversTests
 {
     private const double Left = -19, Middle = 0, Right = 19;
+
+    [Fact]
+    public async Task TheServerLogNamesTheRefuelingAndNoOne()
+    {
+        var fleet = await Fleet.CreateAsync();
+        var first = await fleet.StartRefuelingAsync("hornet1", 600, Left);
+        var second = await fleet.AcceptAsync("hornet2", 600);
+        await fleet.FlyAsync(5);
+        await Assert.ThrowsAnyAsync<Exception>(() => fleet.SendAsync("tanker", "START_TRANSFER", new { operationId = second }, second));
+        await fleet.SendAsync("tanker", "DISCONNECT", new { operationId = first }, first);
+        await fleet.FlyAsync(5);
+
+        // Both apps work the number out from the same operation id.
+        var number = RefuelingNumber.From(first);
+        Assert.Equal(6, number.Length);
+        Assert.NotEqual(number, RefuelingNumber.From(second));
+        var lines = fleet.Log.Where(line => line.Contains($"\"refueling\":\"{number}\"")).ToArray();
+        foreach (var expected in new[] { "\"step\":\"REQUEST_ACCEPTED\"", "\"step\":\"REFUELING_STARTED\"", "\"step\":\"OPERATION_COMPLETE\"", "\"aircraft\":\"tanker\"", "\"aircraft\":\"receiver\"" })
+            Assert.Contains(lines, line => line.Contains(expected));
+        Assert.Contains(fleet.Log, line => line.Contains("aar_refused") && line.Contains(RefuelingNumber.From(second)) && line.Contains("START_TRANSFER"));
+        Assert.DoesNotContain(fleet.Log, line => line.Contains("hornet", StringComparison.OrdinalIgnoreCase) || line.Contains("user-"));
+    }
 
     [Fact]
     public async Task ThePanelShowsEveryReceiverAndSaysWhomEachButtonIsFor()
@@ -502,6 +525,7 @@ public sealed class AarSeveralReceiversTests
 
         public Dictionary<string, double> Position { get; } = [];
         public Dictionary<string, string> Requests { get; } = [];
+        public List<string> Log { get; } = [];
         public int MostOpenTankerWrites { get; private set; }
         public double GivenKg { get; private set; }
         public double BurnedAtLastPortionKg { get; private set; }
@@ -518,7 +542,10 @@ public sealed class AarSeveralReceiversTests
                 new("falcon", "Falcon", ["F16"], true, false, true, [], [new("BoomReceptacle", 20, "confirmed_aircraft_specific_value", [])], [], null, "")
             ];
             _handler = new AarModuleHandler(new Registry(profiles), timeProvider: _clock, contactConfiguration: new AarContactConfiguration(
-                CaptureDebounce: TimeSpan.Zero, ReleaseDebounce: TimeSpan.Zero, MaximumPoseAge: TimeSpan.FromSeconds(2), MaximumAlignmentGap: TimeSpan.FromSeconds(2)));
+                CaptureDebounce: TimeSpan.Zero, ReleaseDebounce: TimeSpan.Zero, MaximumPoseAge: TimeSpan.FromSeconds(2), MaximumAlignmentGap: TimeSpan.FromSeconds(2)))
+            {
+                Log = Log.Add
+            };
             _handler.EventReady += item => Receive(item.ParticipantId, item.Kind, item.OperationId, item.OperationRevision, JsonSerializer.SerializeToElement(item.Payload));
             _handler.OperationalStateChangeRequested += change => Availability = change.Value;
             _router = new ModuleRouter([_handler]);

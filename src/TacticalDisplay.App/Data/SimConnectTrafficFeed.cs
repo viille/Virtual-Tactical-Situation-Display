@@ -33,6 +33,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
     private readonly object _sendLock = new();
     private readonly ConcurrentDictionary<string, PendingAarBridgeResponse> _pendingAarBridgeResponses = new(StringComparer.Ordinal);
     private readonly CommBusMessageAssembler _aarBridgeResponse = new();
+    private volatile SimConnectLibrary? _library;
+    private volatile string? _connectionFault;
     private NativeSimConnectApi? _activeSimConnectApi;
     private IntPtr _activeSimConnectHandle;
     private volatile string? _aircraftFile;
@@ -76,6 +78,8 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
     public bool AarSamplingEnabled { get => Volatile.Read(ref _aarSamplingEnabled); set => Volatile.Write(ref _aarSamplingEnabled, value); }
     public bool IsConnected { get; private set; }
     bool IAarBridgeTransport.IsConnected => IsConnected;
+    SimConnectLibrary? IAarBridgeTransport.Library => _library;
+    string? IAarBridgeTransport.ConnectionFault => _connectionFault;
     public bool IsAvailable => IsConnected;
     public bool CanReadFuel => IsConnected && _latestAarFuel is not null;
     // The public MSFS SimConnect fuel SimVars are readable, but their documented Settable column is empty.
@@ -203,6 +207,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
             if (string.IsNullOrWhiteSpace(dllPath))
             {
                 DataSourceDebugLog.Warn(LogSource, "No usable SimConnect DLL found");
+                _connectionFault = "SimConnect.dll was not found.";
                 SetConnected(false, forceNotify: true);
                 await Task.Delay(_reconnectDelay, cancellationToken);
                 continue;
@@ -215,11 +220,14 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                 if (api is null)
                 {
                     DataSourceDebugLog.Warn(LogSource, $"Failed to load SimConnect API from '{dllPath}'");
+                    _connectionFault = "SimConnect.dll could not be loaded.";
                     SetConnected(false, forceNotify: true);
                     await Task.Delay(_reconnectDelay, cancellationToken);
                     continue;
                 }
 
+                _connectionFault = null;
+                _library = api.Library;
                 var startedAt = Environment.TickCount64;
                 try { await PollLoopAsync(api, cancellationToken); }
                 finally { backoff.SessionEnded(TimeSpan.FromMilliseconds(Environment.TickCount64 - startedAt)); }
@@ -1015,6 +1023,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
         public SimConnectGetNextDispatchDelegate GetNextDispatch { get; }
         public SimConnectSubscribeToSystemEventDelegate SubscribeToSystemEvent { get; }
         public SimConnectSubscribeToSystemEventDelegate? RequestSystemState { get; }
+        public required SimConnectLibrary Library { get; init; }
         public SimConnectCallCommBusEventDelegate? CallCommBusEvent { get; }
         public SimConnectSubscribeToCommBusEventDelegate? SubscribeToCommBusEvent { get; }
 
@@ -1058,10 +1067,15 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                 var requestSystemState = TryGetDelegate<SimConnectSubscribeToSystemEventDelegate>(handle, "SimConnect_RequestSystemState");
                 var callCommBusEvent = TryGetDelegate<SimConnectCallCommBusEventDelegate>(handle, "SimConnect_CallCommBusEvent");
                 var subscribeToCommBusEvent = TryGetDelegate<SimConnectSubscribeToCommBusEventDelegate>(handle, "SimConnect_SubscribeToCommBusEvent");
+                // The name alone is no path, and then the file that Windows found is not known here.
+                var version = System.IO.File.Exists(dllPath) ? System.Diagnostics.FileVersionInfo.GetVersionInfo(dllPath).FileVersion ?? "unknown" : "unknown";
                 DataSourceDebugLog.Info(LogSource,
-                    $"Loaded SimConnect API | path={dllPath} version={System.Diagnostics.FileVersionInfo.GetVersionInfo(dllPath).FileVersion ?? "unknown"} commBusCall={callCommBusEvent is not null} commBusSubscribe={subscribeToCommBusEvent is not null}");
+                    $"Loaded SimConnect API | path={dllPath} version={version} commBusCall={callCommBusEvent is not null} commBusSubscribe={subscribeToCommBusEvent is not null}");
                 return new NativeSimConnectApi(open, close, addToDef, requestOnObject, requestByType, getNextDispatch, subscribeToSystemEvent,
-                    requestSystemState, callCommBusEvent, subscribeToCommBusEvent);
+                    requestSystemState, callCommBusEvent, subscribeToCommBusEvent)
+                {
+                    Library = new(version, callCommBusEvent is not null && subscribeToCommBusEvent is not null)
+                };
             }
             catch (Exception ex)
             {
