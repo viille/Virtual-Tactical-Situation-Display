@@ -34,22 +34,34 @@
                 <CheckBox x:Name="IncludeLogsCheck"
                           Content="Include logs"
                           IsChecked="True"
+                          Click="OnOptionChanged"
                           Foreground="#9AFAD7"
                           Margin="0,0,0,6" />
                 <CheckBox x:Name="IncludeSettingsCheck"
                           Content="Include settings"
                           IsChecked="True"
+                          Click="OnOptionChanged"
                           Foreground="#9AFAD7"
                           Margin="0,0,0,6" />
                 <CheckBox x:Name="IncludeDiagnosticsCheck"
                           Content="Include diagnostics"
                           IsChecked="True"
+                          Click="OnOptionChanged"
                           Foreground="#9AFAD7"
-                          Margin="0,0,0,12" />
+                          Margin="0,0,0,6" />
+                <StackPanel x:Name="CrashDumpPanel" Visibility="Collapsed">
+                    <CheckBox x:Name="IncludeCrashDumpCheck"
+                              Click="OnOptionChanged"
+                              Foreground="#9AFAD7" />
+                    <TextBlock Text="A crash dump shows where VTSD stopped. It is a copy of VTSD's memory, and can hold your sign-ins and the positions of other pilots. Include it only for a crash, and give it only to someone you trust."
+                               Foreground="#F7C873"
+                               TextWrapping="Wrap"
+                               Margin="20,2,0,0" />
+                </StackPanel>
 
                 <TextBlock Text="Describe the issue"
                            Foreground="#7CB9A9"
-                           Margin="0,0,0,4" />
+                           Margin="0,6,0,4" />
                 <TextBox x:Name="DescriptionBox"
                          MinHeight="90"
                          AcceptsReturn="True"
@@ -68,7 +80,7 @@
                                    FontWeight="SemiBold"
                                    Foreground="#9AFAD7"
                                    Margin="0,0,0,6" />
-                        <TextBlock Text="The package below will be uploaded as-is. Contents are not anonymized, masked, or scrubbed."
+                        <TextBlock Text="The package below is sent or saved as it is. Contents are not anonymized, masked, or scrubbed."
                                    Foreground="#F7C873"
                                    TextWrapping="Wrap"
                                    Margin="0,0,0,8" />
@@ -96,6 +108,12 @@
                     Width="90"
                     Margin="0,0,8,0"
                     Click="OnReviewClicked" />
+            <Button x:Name="SaveButton"
+                    Content="Save as file"
+                    Width="100"
+                    Margin="0,0,8,0"
+                    IsEnabled="False"
+                    Click="OnSaveClicked" />
             <Button x:Name="SendButton"
                     Content="Send"
                     Width="90"

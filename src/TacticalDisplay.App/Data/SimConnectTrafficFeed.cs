@@ -1050,7 +1050,7 @@ public sealed class SimConnectTrafficFeed : ITrafficDataFeed, IAarPoseSource, IA
                 var callCommBusEvent = TryGetDelegate<SimConnectCallCommBusEventDelegate>(handle, "SimConnect_CallCommBusEvent");
                 var subscribeToCommBusEvent = TryGetDelegate<SimConnectSubscribeToCommBusEventDelegate>(handle, "SimConnect_SubscribeToCommBusEvent");
                 DataSourceDebugLog.Info(LogSource,
-                    $"Loaded SimConnect API | path={dllPath} commBusCall={callCommBusEvent is not null} commBusSubscribe={subscribeToCommBusEvent is not null}");
+                    $"Loaded SimConnect API | path={dllPath} version={System.Diagnostics.FileVersionInfo.GetVersionInfo(dllPath).FileVersion ?? "unknown"} commBusCall={callCommBusEvent is not null} commBusSubscribe={subscribeToCommBusEvent is not null}");
                 return new NativeSimConnectApi(handle, open, close, addToDef, requestOnObject, requestByType, getNextDispatch, subscribeToSystemEvent,
                     requestSystemState, callCommBusEvent, subscribeToCommBusEvent);
             }

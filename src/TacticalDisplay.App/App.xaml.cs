@@ -46,7 +46,7 @@ public partial class App : Application
             var message =
                 startupCrashReportMessage +
                 $"{Environment.NewLine}{Environment.NewLine}" +
-                "Please send a debug report so this crash can be investigated. Open Settings > Support > SEND REPORT, keep logs selected, review the raw package, and confirm the upload.";
+                "Please send a debug report so this crash can be investigated. Open Settings > Support > SEND REPORT, keep the logs selected, and tick the crash dump if you agree to include it. Nothing is sent before you confirm it.";
             MessageBox.Show(
                 _mainWindow,
                 message,

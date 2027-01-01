@@ -150,7 +150,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         AppDataPaths.MigrateLegacyConfigIfNeeded();
         var configPath = ResolveConfigDirectory();
-        DataSourceDebugLog.Info("App", $"Application startup | configDir={configPath} logFile={DataSourceDebugLog.CurrentLogFilePath}");
+        DataSourceDebugLog.Info("App", $"Application startup | version={UpdateCheckService.GetCurrentVersion()} runtime={Environment.Version} os={Environment.OSVersion.Version} configDir={configPath} logFile={DataSourceDebugLog.CurrentLogFilePath}");
         _configStore = new JsonConfigStore(configPath);
         Settings = _configStore.LoadDisplaySettings();
         // High-volume diagnostics must always start disabled, regardless of the saved setting.
