@@ -6,6 +6,7 @@ public static class WindowsErrorReportCollector
 {
     private const string LogSource = "WindowsErrorReporting";
     private const int MaxReportsToLog = 5;
+    private static readonly TimeSpan CrashDumpRetention = TimeSpan.FromDays(14);
 
     public static string? LogExistingReports()
     {
@@ -13,8 +14,8 @@ public static class WindowsErrorReportCollector
         {
             if (WasLastShutdownClean())
             {
-                CleanupNonLogFiles();
-                DataSourceDebugLog.Important(LogSource, "Clean shutdown detected; crash popups suppressed and non-log files removed");
+                DeleteOldCrashFiles(DataSourceDebugLog.CurrentLogDirectoryPath, DateTime.UtcNow);
+                DataSourceDebugLog.Important(LogSource, "Clean shutdown detected; crash popups suppressed and old crash files removed");
                 return null;
             }
 
@@ -103,17 +104,25 @@ public static class WindowsErrorReportCollector
         }
     }
 
-    private static void CleanupNonLogFiles()
+    /// <summary>The newest crash dump in the log folder, or null.</summary>
+    internal static string? FindLatestCrashDump(string root) =>
+        Directory.Exists(root)
+            ? Directory.EnumerateFiles(root, "*.dmp", SearchOption.AllDirectories).MaxBy(File.GetLastWriteTimeUtc)
+            : null;
+
+    /// <summary>Keeps the newest crash dump for a while, because a report is often sent only after VTSD has been used again.</summary>
+    internal static void DeleteOldCrashFiles(string root, DateTime nowUtc)
     {
-        var root = DataSourceDebugLog.CurrentLogDirectoryPath;
         if (!Directory.Exists(root))
         {
             return;
         }
 
+        var latestDump = FindLatestCrashDump(root);
         foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
         {
-            if (string.Equals(Path.GetExtension(file), ".log", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(Path.GetExtension(file), ".log", StringComparison.OrdinalIgnoreCase) ||
+                file == latestDump && nowUtc - File.GetLastWriteTimeUtc(file) < CrashDumpRetention)
             {
                 continue;
             }

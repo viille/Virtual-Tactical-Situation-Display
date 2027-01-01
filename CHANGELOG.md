@@ -7,6 +7,11 @@
 - Keep `SimConnect.dll` loaded until VTSD ends. VTSD unloaded it after each session and check, while a background thread of the DLL could still be in it, and then crashed (`SimConnect.dll_unloaded`, 0xC0000005).
 - Send to SimConnect from one thread at a time (`_sendLock`). The requests for aircraft data and the messages to the AAR Bridge share one buffer in the DLL without a lock, so they could garble each other.
 - Log the crash dump settings of Windows at the start instead of writing them to HKCU, where Windows ignores them (`LocalDumpConfigurator.LogDumpSettings`). Full dumps need `DumpType` 2 in HKLM, which takes administrator rights.
+- Write events (`INFO`) to the log also while debug logging is off, at most ten per minute and source (`DataSourceDebugLog.Info`). They include connections, the loaded aircraft, and failures that were only logged as events, such as a tablet display that did not start. Before, a log without debug logging had nothing but warnings about the time before a fault.
+- Log the full version with the release candidate, the .NET and Windows versions at each start, and the version of the loaded `SimConnect.dll`. `metadata.json` in a debug report has the full version too (`fullVersion`). The server still gets the version without the suffix.
+- Always log that TacticalLink connected. The setting `Include TacticalLink in the log` decided only on that line. It now decides on the callsign in it, and its text says so.
+- Keep the newest crash dump for 14 days (`DeleteOldCrashFiles`). Each start after a normal exit deleted it, often before a report was sent.
+- Debug report: leave crash dumps out of the logs, and add the newest one only when the user ticks it, because a dump can hold sign-ins. Add `Save as file`. A package over the 100 MB limit of the server can only be saved. Changing a choice after the review asks for a new review.
 
 ## 0.17.0-rc.9 - 2027-01-01
 Replaces 0.17.0-rc.8 of the same day, which had everything below except the first two entries.

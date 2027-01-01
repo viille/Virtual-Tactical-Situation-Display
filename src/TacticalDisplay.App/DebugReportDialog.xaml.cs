@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text;
 using System.Windows;
 using TacticalDisplay.App.Services;
@@ -17,7 +18,13 @@ public partial class DebugReportDialog : Window
     {
         InitializeComponent();
         _uploadService = new DebugReportUploadService(appVersion, settings, telemetryService);
+        if (WindowsErrorReportCollector.FindLatestCrashDump(DataSourceDebugLog.CurrentLogDirectoryPath) is not { } dump) return;
+        var file = new FileInfo(dump);
+        IncludeCrashDumpCheck.Content = $"Include the crash dump of {file.LastWriteTime:g} ({FormatBytes(file.Length)})";
+        CrashDumpPanel.Visibility = Visibility.Visible;
     }
+
+    private bool CanSend => _preparedReport is { SizeBytes: <= DebugReportUploadService.MaxUploadBytes };
 
     protected override void OnClosed(EventArgs e)
     {
@@ -28,10 +35,7 @@ public partial class DebugReportDialog : Window
     private async void OnReviewClicked(object sender, RoutedEventArgs e)
     {
         SetBusy(true, "Preparing debug report...");
-        _preparedReport?.Dispose();
-        _preparedReport = null;
-        SummaryPanel.Visibility = Visibility.Collapsed;
-        SendButton.IsEnabled = false;
+        DiscardPreparedReport();
 
         try
         {
@@ -39,16 +43,60 @@ public partial class DebugReportDialog : Window
                 IncludeLogsCheck.IsChecked == true,
                 IncludeSettingsCheck.IsChecked == true,
                 IncludeDiagnosticsCheck.IsChecked == true,
-                DescriptionBox.Text.Trim());
+                DescriptionBox.Text.Trim(),
+                IncludeCrashDumpCheck.IsChecked == true);
             _preparedReport = await _uploadService.PrepareAsync(options, CancellationToken.None);
             SummaryText.Text = BuildSummary(_preparedReport);
             SummaryPanel.Visibility = Visibility.Visible;
-            SendButton.IsEnabled = true;
-            StatusText.Text = "Review the package summary, then click Send to upload.";
+            StatusText.Text = CanSend
+                ? "Review the package summary, then send it, or save it as a file to give it to someone yourself."
+                : $"The package is over {FormatBytes(DebugReportUploadService.MaxUploadBytes)}, which is too large to send. Save it as a file, or leave out the crash dump.";
         }
         catch (Exception ex)
         {
             StatusText.Text = $"Could not prepare debug report: {ex.Message}";
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    /// <summary>A package that was made with other choices must not be sent.</summary>
+    private void OnOptionChanged(object sender, RoutedEventArgs e)
+    {
+        if (_preparedReport is null) return;
+        DiscardPreparedReport();
+        StatusText.Text = "The choices have changed. Click Review again.";
+    }
+
+    private void DiscardPreparedReport()
+    {
+        _preparedReport?.Dispose();
+        _preparedReport = null;
+        SummaryPanel.Visibility = Visibility.Collapsed;
+        SendButton.IsEnabled = SaveButton.IsEnabled = false;
+    }
+
+    private async void OnSaveClicked(object sender, RoutedEventArgs e)
+    {
+        if (_preparedReport is not { } report) return;
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            FileName = $"vtsd-debug-report-{report.Metadata.CreatedAtUtc.ToLocalTime():yyyyMMdd-HHmm}-{report.Metadata.FullVersion}.zip",
+            Filter = "ZIP file|*.zip"
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        SetBusy(true, "Saving debug report...");
+        try
+        {
+            await Task.Run(() => File.Copy(report.ZipPath, dialog.FileName, overwrite: true));
+            StatusText.Text = $"Debug report saved: {dialog.FileName}";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not save debug report: {ex.Message}";
         }
         finally
         {
@@ -95,10 +143,12 @@ public partial class DebugReportDialog : Window
     private void SetBusy(bool busy, string? status = null)
     {
         ReviewButton.IsEnabled = !busy;
-        SendButton.IsEnabled = !busy && _preparedReport is not null;
+        SendButton.IsEnabled = !busy && CanSend;
+        SaveButton.IsEnabled = !busy && _preparedReport is not null;
         IncludeLogsCheck.IsEnabled = !busy;
         IncludeSettingsCheck.IsEnabled = !busy;
         IncludeDiagnosticsCheck.IsEnabled = !busy;
+        IncludeCrashDumpCheck.IsEnabled = !busy;
         DescriptionBox.IsEnabled = !busy;
         if (status is not null)
         {

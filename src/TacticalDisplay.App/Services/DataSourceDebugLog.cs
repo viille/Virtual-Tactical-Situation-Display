@@ -14,6 +14,8 @@ public static class DataSourceDebugLog
     private static readonly object PendingSync = new();
     private static readonly LogLineBuffer Pending = new(MaxLinesPerSource);
     private static readonly WarningLimiter Warnings = new(TimeProvider.System);
+    // Separate, so that events never use up the lines of the warnings.
+    private static readonly WarningLimiter Events = new(TimeProvider.System);
     private static readonly Timer WriteTimer = new(static _ => Flush());
     private static readonly Timer DisableTimer = new(static _ => DisableAfterTimeLimit());
     private static readonly ConcurrentDictionary<string, DateTimeOffset> LastWriteByKey = new(StringComparer.Ordinal);
@@ -59,25 +61,25 @@ public static class DataSourceDebugLog
     }
 
     public static void Debug(string source, string message) => Write("DEBUG", source, message);
-    public static void Info(string source, string message) => Write("INFO", source, message);
-    /// <summary>Warnings and errors are also written while debug logging is off, because problems are often noticed only afterwards.</summary>
-    public static void Warn(string source, string message) => WriteWarning("WARN", source, message);
+    /// <summary>Events, warnings, and errors are also written while debug logging is off, because problems are often noticed only afterwards.</summary>
+    public static void Info(string source, string message) => WriteLimited("INFO", source, message, Events);
+    public static void Warn(string source, string message) => WriteLimited("WARN", source, message, Warnings);
     public static void Error(string source, string message, Exception? ex = null)
     {
         var details = ex is null ? message : $"{message} | {ex.GetType().Name}: {ex.Message}";
-        WriteWarning("ERROR", source, details);
+        WriteLimited("ERROR", source, details, Warnings);
     }
 
-    private static void WriteWarning(string level, string source, string message)
+    private static void WriteLimited(string level, string source, string message, WarningLimiter limiter)
     {
         if (!_isEnabled)
         {
             int leftOut;
-            lock (Warnings)
+            lock (limiter)
             {
-                if (!Warnings.IsAllowed(source, message, out leftOut)) return;
+                if (!limiter.IsAllowed(source, message, out leftOut)) return;
             }
-            if (leftOut > 0) message += $" | {leftOut} earlier warnings of this kind left out";
+            if (leftOut > 0) message += $" | {leftOut} earlier lines from this source left out";
         }
 
         Write(level, source, message, force: true);

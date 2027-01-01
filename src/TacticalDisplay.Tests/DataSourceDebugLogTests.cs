@@ -6,7 +6,7 @@ namespace TacticalDisplay.Tests;
 public sealed class DataSourceDebugLogTests
 {
     [Fact]
-    public void WarningsAndErrorsAreWrittenWhileLoggingIsDisabled()
+    public void EventsWarningsAndErrorsAreWrittenWhileLoggingIsDisabled()
     {
         var wasEnabled = DataSourceDebugLog.IsEnabled;
         var id = Guid.NewGuid().ToString("N");
@@ -15,16 +15,21 @@ public sealed class DataSourceDebugLogTests
             DataSourceDebugLog.SetEnabled(false);
             DataSourceDebugLog.Warn("Test-" + id, "warning");
             DataSourceDebugLog.Error("Test-" + id, "error", new InvalidOperationException("reason"));
-            DataSourceDebugLog.Info("Test-" + id, "information");
+            // More events than the limit must not take the place of a warning.
+            for (var index = 0; index < 20; index++) DataSourceDebugLog.Info("Test-" + id, $"event {index}");
+            DataSourceDebugLog.Warn("Test-" + id, "last warning");
+            DataSourceDebugLog.Debug("Test-" + id, "detail");
             DataSourceDebugLog.Flush();
 
             // Other tests write to the same file.
             using var stream = new FileStream(DataSourceDebugLog.CurrentLogFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var reader = new StreamReader(stream);
             var lines = reader.ReadToEnd().Split(Environment.NewLine).Where(line => line.Contains(id, StringComparison.Ordinal)).ToArray();
-            Assert.Equal(2, lines.Length);
+            Assert.Equal(13, lines.Length);
             Assert.Contains("[WARN]", lines[0]);
             Assert.EndsWith("error | InvalidOperationException: reason", lines[1]);
+            Assert.Equal(10, lines.Count(line => line.Contains("[INFO]", StringComparison.Ordinal)));
+            Assert.EndsWith("last warning", lines[^1]);
         }
         finally
         {

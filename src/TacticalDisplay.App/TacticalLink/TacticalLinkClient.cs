@@ -127,7 +127,7 @@ public sealed class TacticalLinkClient : IAsyncDisposable
         LocalAircraftType = token.AircraftType;
         await SendAsync(new { type = "CONNECT", clientInstanceId = _clientInstanceId }, connectToken).ConfigureAwait(false);
         await SendAsync(new { type = "INTEREST_UPDATE", radiusNm = _interestRadiusNm }, connectToken).ConfigureAwait(false);
-        if (_debugDiagnostics) DataSourceDebugLog.Info("TacticalLink", $"Connected | callsign={token.Callsign} interestRadiusNm={_interestRadiusNm:0}");
+        DataSourceDebugLog.Info("TacticalLink", $"Connected | callsign={(_debugDiagnostics ? token.Callsign : "hidden")} interestRadiusNm={_interestRadiusNm:0}");
         Interlocked.Exchange(ref _lastReceivedTick, Environment.TickCount64);
         _serverClock.Reset();
         _clockWarningLogged = false;
