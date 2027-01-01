@@ -108,6 +108,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private bool _needsAck;
     private long _adizClearanceChangedAt;
     private bool _msfsRunning;
+    private bool _retryAarBridgeUpdate;
     private DateTimeOffset _msfsCheckedAt = DateTimeOffset.MinValue;
     private string _simConnectText = "N/A";
     private string _trafficText = "0 contacts";
@@ -2882,6 +2883,12 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             _msfsRunning = IsProcessRunning("FlightSimulator2024") || IsProcessRunning("FlightSimulator");
             // Starting MSFS later must not count the time before it against the connection.
             if (!_msfsRunning) _simConnectCheckingStartedAt = DateTimeOffset.UtcNow;
+            // MSFS can hold the files of the bridge, so the update is tried once more after it has closed.
+            if (!_msfsRunning && _retryAarBridgeUpdate)
+            {
+                _retryAarBridgeUpdate = false;
+                _ = UpdateInstalledAarBridgeAsync(retryAfterMsfs: false);
+            }
         }
 
         var text = ConnectionGuidance.Describe(SourceMode, SimConnected, Picture is not null, _msfsRunning) ?? string.Empty;
@@ -3048,14 +3055,25 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         RefreshMsfsAarBridgeStatus();
     }
 
-    private async Task InstallMsfsAarBridgeAsync()
+    /// <summary>Updates an installed bridge that is older than the one in this VTSD. A missing bridge is never installed.</summary>
+    internal async Task UpdateInstalledAarBridgeAsync(bool retryAfterMsfs = true)
+    {
+        var community = _msfsPackagePathResolver.ResolveCommunity2024(Settings.Msfs2024CommunityFolder);
+        if (community is null) return;
+        var installed = _msfsAarBridgeInstaller.InspectInstalled(community)?.Version;
+        if (AarBridgeUpdateNotice.Describe(_bundledAarBridgeVersion, installed, null) is null) return;
+        DataSourceDebugLog.Important("MSFS-AAR", $"Updating the installed bridge | installed={installed} bundled={_bundledAarBridgeVersion}");
+        _retryAarBridgeUpdate = !await InstallMsfsAarBridgeAsync() && retryAfterMsfs;
+    }
+
+    private async Task<bool> InstallMsfsAarBridgeAsync()
     {
         var community = _msfsPackagePathResolver.ResolveCommunity2024(Settings.Msfs2024CommunityFolder);
         if (community is null)
         {
             MsfsAarBridgeStatusText = "MSFS 2024 Community2024 folder could not be located. Select it first.";
             if (HasMsfsAarBridgeNotice) MsfsAarBridgeNoticeText = "The bridge cannot be updated before you select the Community2024 folder under Settings, Simulator.";
-            return;
+            return false;
         }
         try
         {
@@ -3064,12 +3082,14 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             SaveSettings();
             UpdateMsfsAarBridgeNotice(package.Version);
             MsfsAarBridgeStatusText = $"Bridge {package.Version} installed. Restart Microsoft Flight Simulator 2024 to load it.";
+            return true;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {
             DataSourceDebugLog.Important("MSFS-AAR", $"Bridge installation failed | {ex.GetType().Name}: {ex.Message}");
             MsfsAarBridgeStatusText = $"Bridge installation failed: {ex.Message}";
             if (HasMsfsAarBridgeNotice) MsfsAarBridgeNoticeText = MsfsAarBridgeStatusText;
+            return false;
         }
     }
 

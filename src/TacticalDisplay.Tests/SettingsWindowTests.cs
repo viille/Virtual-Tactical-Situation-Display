@@ -159,6 +159,15 @@ public sealed class SettingsWindowTests
             Wait(Task.Run(async () => { while (viewModel.HasMsfsAarBridgeNotice) await Task.Delay(20); }));
             Assert.Equal(MsfsAarBridgeInstaller.ReadBundledVersion(typeof(MainViewModel).Assembly), new MsfsAarBridgeInstaller().InspectInstalled(community)?.Version);
             Assert.True(viewModel.ShowAarBridgeSettings);
+
+            // At the start, VTSD updates an older bridge by itself but never installs a missing one.
+            var installer = new MsfsAarBridgeInstaller();
+            Assert.True(installer.Uninstall(community));
+            Wait(Dispatcher.CurrentDispatcher.Invoke(() => viewModel.UpdateInstalledAarBridgeAsync()));
+            Assert.Equal(AarBridgeInstallationState.NotInstalled, installer.InspectInstallation(community).State);
+            MsfsAarBridgeInstallerTests.CreatePackage(community, MsfsAarBridgeInstaller.PackageName, "1.0.0");
+            Wait(Dispatcher.CurrentDispatcher.Invoke(() => viewModel.UpdateInstalledAarBridgeAsync()));
+            Assert.Equal(MsfsAarBridgeInstaller.ReadBundledVersion(typeof(MainViewModel).Assembly), installer.InspectInstalled(community)?.Version);
             viewModel.SelectedDataSource = source;
         }
         finally

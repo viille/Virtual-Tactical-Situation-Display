@@ -323,36 +323,54 @@ public sealed class MsfsAarBridgeInstaller
         CancellationToken cancellationToken,
         Exception moveError)
     {
-        CopyDirectory(destination, backup, cancellationToken);
+        var keepBackup = false;
         try
         {
-            SynchronizeDirectory(stagedPackage, destination, cancellationToken);
-            if (!TryValidatePackage(destination, out var installedVersion) || installedVersion != expectedVersion)
-                throw new InvalidDataException("The in-place AAR Bridge update failed integrity validation.");
-        }
-        catch (Exception updateError)
-        {
+            CopyDirectory(destination, backup, cancellationToken);
             try
             {
-                SynchronizeDirectory(backup, destination, CancellationToken.None);
-                if (!TryValidatePackage(destination, out _))
-                    throw new InvalidDataException("The restored AAR Bridge package failed integrity validation.");
+                SynchronizeDirectory(stagedPackage, destination, cancellationToken);
+                if (!TryValidatePackage(destination, out var installedVersion) || installedVersion != expectedVersion)
+                    throw new InvalidDataException("The in-place AAR Bridge update failed integrity validation.");
             }
-            catch (Exception rollbackError)
+            catch (Exception updateError)
             {
+                try
+                {
+                    SynchronizeDirectory(backup, destination, CancellationToken.None);
+                    if (!TryValidatePackage(destination, out _))
+                        throw new InvalidDataException("The restored AAR Bridge package failed integrity validation.");
+                }
+                // A file that MSFS holds cannot be written back either, but then it has not changed.
+                catch (Exception rollbackError) when (!TryValidatePackage(destination, out _))
+                {
+                    keepBackup = true;
+                    throw new IOException(
+                        $"Bridge update failed after directory rename was denied. The previous package could not be restored; its backup remains at '{backup}'. Update error: {updateError.Message}",
+                        new AggregateException(moveError, updateError, rollbackError));
+                }
+                catch (Exception rollbackError)
+                {
+                    DataSourceDebugLog.Important("MSFS-AAR", $"Previous bridge is intact although a file could not be written back | error={rollbackError.Message}");
+                }
+
                 throw new IOException(
-                    $"Bridge update failed after directory rename was denied. The previous package could not be restored; its backup remains at '{backup}'. Update error: {updateError.Message}",
-                    new AggregateException(moveError, updateError, rollbackError));
+                    $"Bridge directory rename was denied and the in-place update failed. The previous package was restored. Update error: {updateError.Message}",
+                    new AggregateException(moveError, updateError));
             }
-
-            throw new IOException(
-                $"Bridge directory rename was denied and the in-place update failed. The previous package was restored. Update error: {updateError.Message}",
-                new AggregateException(moveError, updateError));
         }
-
-        try { Directory.Delete(backup, recursive: true); }
-        catch (IOException ex) { DataSourceDebugLog.Important("MSFS-AAR", $"In-place update succeeded; backup cleanup failed | path={backup} error={ex.Message}"); }
-        catch (UnauthorizedAccessException ex) { DataSourceDebugLog.Important("MSFS-AAR", $"In-place update succeeded; backup cleanup failed | path={backup} error={ex.Message}"); }
+        finally
+        {
+            // A backup left in Community2024 is a second copy of the bridge.
+            if (!keepBackup && Directory.Exists(backup))
+            {
+                try { Directory.Delete(backup, recursive: true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    DataSourceDebugLog.Important("MSFS-AAR", $"Bridge backup cleanup failed | path={backup} error={ex.Message}");
+                }
+            }
+        }
     }
 
     private static void SynchronizeDirectory(string source, string destination, CancellationToken cancellationToken)
