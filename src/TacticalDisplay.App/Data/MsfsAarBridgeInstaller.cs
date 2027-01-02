@@ -17,13 +17,17 @@ public static class AarBridgeUpdateNotice
     public static string? Describe(string? bundledVersion, string? installedVersion, string? runningVersion)
     {
         if (!Version.TryParse(bundledVersion, out var bundled)) return null;
-        // The bridge can also run from a folder that VTSD has not found, so fall back to the running version.
-        if (Version.TryParse(installedVersion ?? runningVersion, out var current) && current < bundled)
-            return $"MSFS AAR Bridge {current} is outdated. Update it to {bundled}, then restart MSFS 2024.";
+        if (NeedsInstall(bundledVersion, installedVersion, runningVersion))
+            return $"MSFS AAR Bridge {installedVersion ?? runningVersion} is outdated. Update it to {bundled}, then restart MSFS 2024.";
         if (Version.TryParse(runningVersion, out var running) && running < bundled)
             return $"MSFS is still running AAR Bridge {running}. Restart MSFS 2024 to use {installedVersion}.";
         return null;
     }
+
+    /// <summary>False when the new bridge is installed already and only MSFS has to be restarted.</summary>
+    public static bool NeedsInstall(string? bundledVersion, string? installedVersion, string? runningVersion) =>
+        // The bridge can also run from a folder that VTSD has not found, so fall back to the running version.
+        Version.TryParse(bundledVersion, out var bundled) && Version.TryParse(installedVersion ?? runningVersion, out var current) && current < bundled;
 }
 
 public sealed class Msfs2024PackagePathResolver

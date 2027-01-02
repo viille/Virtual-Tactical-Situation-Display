@@ -167,7 +167,7 @@ Use the `VTSD Cloud` tab in the settings to:
 
 A column beside the scope lists the frequencies: UNICOM first, then the sector you are in, the airports in range from the nearest, and the other sectors. Click its header to fold it.
 
-**QNH:** at the end of the same list is the QNH of the airports within 100 NM of your aircraft, from the nearest, for example `EFHK 12 NM  Q1013`. It is shown as the airport reports it: `Q1013` is in hPa, and `A2992` is 29.92 inHg. It comes from the VATSIM METAR service, so small airfields without a weather report are not listed, and neither are reports older than two hours.
+**QNH:** at the end of the same list is the QNH of the airports near your aircraft, from the nearest, for example `EFHK 12 NM  Q 1013`. Click it, or tap it on the tablet, to change between hPa (`Q 1013`) and inHg (`A 2991`, which is 29.91). It reaches 100 NM, and you can choose 20 to 300 NM in the settings under `Functions`. It comes from the VATSIM METAR service, so small airfields without a weather report are not listed, and neither are reports older than two hours.
 
 **Push numbers:** while you are connected to TacticalLink, each frequency has a short number, for example `EFHK_TWR  4  118.600`. Everyone on TacticalLink has the same numbers, so a flight can call "push 4". ATIS has no number. A number stays with its station, also when the controller reconnects within 15 minutes. The list then always reaches 100 NM, so that a called number is not missing because of a shorter range. You can turn the numbers off in the settings under `Functions`.
 

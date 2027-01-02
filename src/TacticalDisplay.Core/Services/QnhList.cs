@@ -8,7 +8,9 @@ namespace TacticalDisplay.Core.Services;
 /// <summary>The QNH of the airports nearby. Only airports with a weather report have one, which leaves out small airfields.</summary>
 public static partial class QnhList
 {
-    public const double RangeNm = 100;
+    public const double DefaultRangeNm = 100;
+    public const double MinimumRangeNm = 20;
+    public const double MaximumRangeNm = 300;
 
     /// <summary>Most airports report at least once an hour. An old QNH is worse than none.</summary>
     private static readonly TimeSpan ReportMaxAge = TimeSpan.FromHours(2);
@@ -26,16 +28,26 @@ public static partial class QnhList
         return reports;
     }
 
-    /// <summary>The airports in range from the nearest, or nothing without one.</summary>
-    public static IReadOnlyList<AtcListGroup> List(IReadOnlyList<QnhReport> reports, double latitudeDeg, double longitudeDeg, DateTimeOffset now)
+    /// <summary>The airports in range from the nearest, or null without one.</summary>
+    public static AtcListGroup? List(IReadOnlyList<QnhReport> reports, double latitudeDeg, double longitudeDeg, double rangeNm, bool inInches, DateTimeOffset now)
     {
         var rows = reports.Where(report => now - report.Time <= ReportMaxAge)
             .Select(report => (Report: report, Distance: GeoMath.DistanceNm(latitudeDeg, longitudeDeg, report.Airport.Location.LatitudeDeg, report.Airport.Location.LongitudeDeg)))
-            .Where(item => item.Distance <= RangeNm)
+            .Where(item => item.Distance <= rangeNm)
             .OrderBy(item => item.Distance)
-            .Select(item => new AtcPosition($"{item.Report.Airport.Id} {item.Distance:0} NM", item.Report.Qnh))
+            .Select(item => new AtcPosition($"{item.Report.Airport.Id} {item.Distance:0} NM", Format(item.Report.Qnh, inInches)))
             .ToArray();
-        return rows.Length == 0 ? [] : [new("QNH", rows)];
+        return rows.Length == 0 ? null : new(inInches ? "QNH inHg" : "QNH hPa", rows);
+    }
+
+    /// <summary>Q 1013 or A 2992. A converted value in hPa is rounded down, as in a METAR.</summary>
+    public static string Format(string reported, bool inInches)
+    {
+        const double HpaPerInch = 33.8639;
+        var value = int.Parse(reported.AsSpan(1), CultureInfo.InvariantCulture);
+        if (reported[0] == 'Q' && inInches) value = (int)System.Math.Round(value / HpaPerInch * 100);
+        else if (reported[0] == 'A' && !inInches) value = (int)(value * HpaPerInch / 100);
+        return $"{(inInches ? 'A' : 'Q')} {value:0000}";
     }
 
     /// <summary>A report has only the day of the month. The hour allows for a computer clock that is late.</summary>

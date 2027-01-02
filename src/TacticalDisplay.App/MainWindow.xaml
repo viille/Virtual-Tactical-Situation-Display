@@ -595,6 +595,40 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
+                                        <Button Command="{Binding ToggleQnhUnitCommand}" Cursor="Hand"
+                                                AutomationProperties.Name="Change the QNH unit" ToolTip="Click to change between hPa and inHg">
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border Background="Transparent">
+                                                                    <ContentPresenter />
+                                                                </Border>
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Qnh}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                            <StackPanel Margin="0,6,0,0">
+                                                <TextBlock Text="{Binding Qnh.Title}" FontWeight="Bold" Foreground="{Binding AtcBrush}" />
+                                                <ItemsControl ItemsSource="{Binding Qnh.Positions}" Focusable="False">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <DockPanel>
+                                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Frequency}" FontWeight="SemiBold" Foreground="#D9F2EC" />
+                                                                <TextBlock Text="{Binding Callsign}" Foreground="#B5CBD3" />
+                                                            </DockPanel>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </Button>
                                     </StackPanel>
                                 </ScrollViewer>
                             </DockPanel>
@@ -1485,7 +1519,8 @@
                                    Foreground="#D9F2EC" FontSize="11" Margin="0,0,0,10" />
                         <StackPanel x:Name="AarBridgeNotice" Visibility="{Binding HasMsfsAarBridgeNotice, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,0,0,8">
                             <TextBlock Text="{Binding MsfsAarBridgeNoticeText}" Foreground="#F0C060" TextWrapping="Wrap" Margin="0,0,0,4" />
-                            <Button Content="UPDATE BRIDGE" Command="{Binding InstallMsfsAarBridgeCommand}" HorizontalAlignment="Left" Padding="6,4" />
+                            <Button Content="UPDATE BRIDGE" Command="{Binding InstallMsfsAarBridgeCommand}" HorizontalAlignment="Left" Padding="6,4"
+                                    Visibility="{Binding NeedsAarBridgeInstall, Converter={StaticResource BooleanToVisibilityConverter}}" />
                         </StackPanel>
                         <StackPanel Visibility="{Binding AirRefueling, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,0,0,8">
                             <Button Content="{Binding Aar.CheckFuelLinkText}" Command="{Binding Aar.CheckFuelLinkCommand}" Padding="6,4"

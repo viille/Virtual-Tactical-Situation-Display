@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using TacticalDisplay.Core.Models;
+using TacticalDisplay.Core.Services;
 
 namespace TacticalDisplay.Core.Config;
 
@@ -390,6 +391,7 @@ public sealed class JsonConfigStore
             settings.SelectedRangeNm = 100;
         }
 
+        settings.QnhRangeNm = System.Math.Clamp(settings.QnhRangeNm, QnhList.MinimumRangeNm, QnhList.MaximumRangeNm);
         settings.RenderRateFps = System.Math.Clamp(settings.RenderRateFps, 10, 120);
 
         settings.TrailLengthSeconds = System.Math.Clamp(settings.TrailLengthSeconds,

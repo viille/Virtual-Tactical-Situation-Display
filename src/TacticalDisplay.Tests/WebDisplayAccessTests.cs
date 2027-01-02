@@ -87,6 +87,14 @@ public sealed class WebDisplayAccessTests
         Assert.All(names, name => Assert.True(position.TryGetProperty(name, out _)));
     }
 
+    [Fact]
+    public void QnhUnitIsChangedFromTheTablet()
+    {
+        var page = WebDisplayServer.BuildIndexHtml("token");
+        Assert.Contains("handleButtonCommand('qnh-unit')", page);
+        Assert.Contains("for (const { callsign, frequency } of snapshot.qnh.positions)", page);
+    }
+
     [Theory]
     [InlineData("Accept-Encoding: gzip, deflate", true)]
     [InlineData("Accept-Encoding: br", false)]
