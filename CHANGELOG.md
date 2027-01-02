@@ -2,6 +2,12 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## 0.17.0-rc.12 - 2027-01-02
+The published notes of this version cover everything since 0.17.0-rc.6, because 0.17.0-rc.7 to rc.10 are no longer available.
+
+- QNH list: a setting for its range, 20 to 300 NM, in the `Functions` tab (`QnhRangeNm`, 100 NM by default). Show the values as `Q 0990` or `A 2923`, all in one unit, and change the unit with a click on the list on the scope or a tap on the tablet (`QnhInInches`, hPa by default). hPa is rounded down when converted, as in a METAR.
+- AAR: hide `UPDATE BRIDGE` in the TAC view when the new bridge is installed already and only MSFS has to be restarted (`AarBridgeUpdateNotice.NeedsInstall`). The button had no visible effect then.
+
 ## 0.17.0-rc.11 - 2027-01-02
 - AAR: stop the write probe of the MSFS AAR Bridge from draining the aircraft (bridge 1.2.2). MSFS leaves unusable fuel out of the tank quantity that it reports, but a write sets the whole content. Each probe took the unusable part out of every tank with fuel, 5 gallons each in the default F/A-18 Super Hornet, and a failed probe was repeated every ten seconds. The bridge now adds the unusable part to each write. A probe that is not kept puts the fuel back once, skips the other tanks, and is not repeated by itself.
 - AAR: refuse bridges older than 1.2.2 (`MsfsAarFuelAdapter.DescribeUnsafeBridge`). VTSD asks them only for their version, which writes nothing.

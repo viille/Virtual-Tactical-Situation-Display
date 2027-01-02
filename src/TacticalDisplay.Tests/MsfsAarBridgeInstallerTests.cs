@@ -181,6 +181,7 @@ public sealed class MsfsAarBridgeInstallerTests
 
         if (expected is null) Assert.Null(notice);
         else Assert.Contains(expected, notice);
+        Assert.Equal(expected?.StartsWith("Update") == true, AarBridgeUpdateNotice.NeedsInstall(bundled, installed, running));
     }
 
     [Fact]

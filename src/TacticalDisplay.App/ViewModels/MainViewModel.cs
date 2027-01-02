@@ -1116,9 +1116,12 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             SetField(ref _msfsAarBridgeNoticeText, value);
             _msfsAarBridgeNeededAction |= value.Length > 0;
             Raise(nameof(HasMsfsAarBridgeNotice));
+            Raise(nameof(NeedsAarBridgeInstall));
             Raise(nameof(ShowAarBridgeSettings));
         }
     }
+    /// <summary>Without it, UPDATE BRIDGE would do nothing, because only MSFS has to be restarted.</summary>
+    public bool NeedsAarBridgeInstall { get; private set; }
     public bool HasMsfsAarBridgeNotice => Settings.AirRefueling && MsfsAarBridgeNoticeText.Length > 0;
     public string MsfsAarBridgeStatusText { get => _msfsAarBridgeStatusText; private set => SetField(ref _msfsAarBridgeStatusText, value); }
     public bool IsTacticalLinkConnected => _tacticalLink.ConnectionState == TacticalLinkConnectionState.Connected;
@@ -3152,9 +3155,12 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
-    private void UpdateMsfsAarBridgeNotice(string? installedVersion) =>
-        MsfsAarBridgeNoticeText = AarBridgeUpdateNotice.Describe(_bundledAarBridgeVersion, installedVersion,
-            (_feed as IAarBridgeRuntimeStatusSource)?.BridgeVersion) ?? string.Empty;
+    private void UpdateMsfsAarBridgeNotice(string? installedVersion)
+    {
+        var running = (_feed as IAarBridgeRuntimeStatusSource)?.BridgeVersion;
+        NeedsAarBridgeInstall = AarBridgeUpdateNotice.NeedsInstall(_bundledAarBridgeVersion, installedVersion, running);
+        MsfsAarBridgeNoticeText = AarBridgeUpdateNotice.Describe(_bundledAarBridgeVersion, installedVersion, running) ?? string.Empty;
+    }
 
     internal void RefreshMsfsAarBridgeStatus()
     {
