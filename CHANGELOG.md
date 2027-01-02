@@ -2,6 +2,11 @@
 
 <!-- Technical changes, for developers. The published notes for users are in docs/release-notes. -->
 
+## 0.17.0-rc.11 - 2027-01-02
+- AAR: stop the write probe of the MSFS AAR Bridge from draining the aircraft (bridge 1.2.2). MSFS leaves unusable fuel out of the tank quantity that it reports, but a write sets the whole content. Each probe took the unusable part out of every tank with fuel, 5 gallons each in the default F/A-18 Super Hornet, and a failed probe was repeated every ten seconds. The bridge now adds the unusable part to each write. A probe that is not kept puts the fuel back once, skips the other tanks, and is not repeated by itself.
+- AAR: refuse bridges older than 1.2.2 (`MsfsAarFuelAdapter.DescribeUnsafeBridge`). VTSD asks them only for their version, which writes nothing.
+- Take `SimConnect.dll` and the tools for the bridge from the MSFS 2024 SDK 1.8.3 (before: 1.8.1).
+
 ## 0.17.0-rc.10 - 2027-01-01
 Replaces 0.17.0-rc.9 of the same day, which had everything from the entry about showing a TacticalLink aircraft once.
 

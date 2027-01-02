@@ -27,6 +27,7 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
     private string? _diagnostic;
     private bool _canRead;
     private bool _canWrite;
+    private static readonly Version SafeBridgeVersion = new(1, 2, 2);
     private string[] _writeMethods = [];
     private string? _preferredWriteMethod;
     private string? _writeProfileSignature;
@@ -80,6 +81,12 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
             }
 
             lock (_gate) _bridgeVersion = hello.BridgeVersion;
+            if (DescribeUnsafeBridge(hello.BridgeVersion) is { } unsafeBridge)
+            {
+                DataSourceDebugLog.Warn(LogSource, $"Bridge refused | {unsafeBridge}");
+                SetRuntime(AarBridgeRuntimeState.ProtocolMismatch, unsafeBridge);
+                return;
+            }
             DataSourceDebugLog.Important(LogSource, $"===== MSFS AAR bridge connected | bridge={hello.BridgeVersion ?? "unknown"} protocol={ProtocolVersion} =====");
             DataSourceDebugLog.Debug(LogSource, "Requesting bridge capabilities");
             var capabilities = await SendAsync("GET_CAPABILITIES", cancellationToken).ConfigureAwait(false);
@@ -153,6 +160,12 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
                 steps.Add(FuelLinkStep.NotChecked(fuel));
                 return steps;
             }
+            if (DescribeUnsafeBridge(hello.BridgeVersion) is { } unsafeBridge)
+            {
+                steps.Add(new(bridge, false, unsafeBridge));
+                steps.Add(FuelLinkStep.NotChecked(fuel));
+                return steps;
+            }
             var notice = AarBridgeUpdateNotice.Describe(MsfsAarBridgeInstaller.ReadBundledVersion(typeof(MsfsAarFuelAdapter).Assembly), null, hello.BridgeVersion);
             steps.Add(new(bridge, notice is null, notice ?? $"Version {hello.BridgeVersion ?? "unknown"} answers."));
         }
@@ -199,6 +212,10 @@ public sealed class MsfsAarFuelAdapter(IAarBridgeTransport transport, TimeProvid
         if (!CanWriteFuel && steps.All(step => step.IsOk == true)) await ConnectAsync(cancellationToken).ConfigureAwait(false);
         return steps;
     }
+
+    /// <summary>Bridges before 1.2.2 take the unusable fuel out of each tank whenever they test it. HELLO is the only request that does not start a test.</summary>
+    private static string? DescribeUnsafeBridge(string? version) => Version.TryParse(version, out var running) && running >= SafeBridgeVersion ? null :
+        $"Version {version ?? "unknown"} can remove fuel from the aircraft, so VTSD does not use it. Update the bridge, then restart MSFS.";
 
     private static string FirstText(params string?[] texts) => texts.FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)) ?? "the bridge gives no reason";
 

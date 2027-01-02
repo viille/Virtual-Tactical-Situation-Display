@@ -3166,7 +3166,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
                 AarBridgeRuntimeState.Connecting => $"{name} connecting to MSFS 2024.{invalidPackageNotice}",
                 AarBridgeRuntimeState.ConnectedReadOnly => $"{name} connected. Fuel read {fuelRead}; fuel write unavailable.{restartNotice} {bridgeStatus?.BridgeDiagnostic ?? "Dry Hookup remains available."}{invalidPackageNotice}",
                 AarBridgeRuntimeState.ConnectedWritable => $"{name} connected. Fuel read {fuelRead}; fuel write {fuelWrite}.{restartNotice}{invalidPackageNotice}",
-                AarBridgeRuntimeState.ProtocolMismatch => $"{name} protocol is incompatible. Update the bridge.{restartNotice} {bridgeStatus?.BridgeDiagnostic}{invalidPackageNotice}",
+                AarBridgeRuntimeState.ProtocolMismatch => $"{name} cannot be used. Update the bridge.{restartNotice} {bridgeStatus?.BridgeDiagnostic}{invalidPackageNotice}",
                 _ => $"{name} error. {bridgeStatus?.BridgeDiagnostic ?? "Fuel transfer is stopped; Dry Hookup remains available."}{invalidPackageNotice}"
             };
             return;
