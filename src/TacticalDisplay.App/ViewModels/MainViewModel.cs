@@ -75,6 +75,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private IReadOnlyList<QnhReport> _qnhReports = [];
     private DateTimeOffset _qnhRequestedAt = DateTimeOffset.MinValue;
     private bool _qnhFailed;
+    private AtcListGroup? _qnh;
     private readonly CancellationTokenSource _runCts = new();
     private TacticalPicture? _picture;
     private IReadOnlyList<AirspaceArea> _airspaces = [];
@@ -238,6 +239,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         ToggleAdizClearanceCommand = CreateUiCommand(nameof(ToggleAdizClearanceCommand), ToggleAdizClearance);
         ToggleAarPanelCommand = CreateUiCommand(nameof(ToggleAarPanelCommand), () => SetAarPanelOpen(!ShowAarPanel));
         ToggleAtcSectorsCommand = CreateUiCommand(nameof(ToggleAtcSectorsCommand), ToggleAtcSectors);
+        ToggleQnhUnitCommand = CreateUiCommand(nameof(ToggleQnhUnitCommand), ToggleQnhUnit);
         ToggleLabelsCommand = CreateUiCommand(nameof(ToggleLabelsCommand), ToggleLabels);
         ToggleTrailsCommand = CreateUiCommand(nameof(ToggleTrailsCommand), ToggleTrails);
         ToggleBullseyeCommand = CreateUiCommand(nameof(ToggleBullseyeCommand), ToggleBullseye);
@@ -476,6 +478,13 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         private set => SetField(ref _atcListNote, value);
     }
 
+    /// <summary>The airports nearby with their QNH, below the frequencies.</summary>
+    public AtcListGroup? Qnh
+    {
+        get => _qnh;
+        private set => SetField(ref _qnh, value);
+    }
+
     public string UnicomText => VatsimAtcService.Unicom;
     public bool ShowAtcPanel => Settings.ShowAtcSectors;
     public bool AtcListExpanded
@@ -607,6 +616,19 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             Settings.PushNumbers = value;
             OnFunctionSwitched();
+            UpdateAtcSectors();
+        }
+    }
+
+    public double QnhRangeNm
+    {
+        get => Settings.QnhRangeNm;
+        set
+        {
+            var range = Math.Round(Math.Clamp(value, QnhList.MinimumRangeNm, QnhList.MaximumRangeNm));
+            if (Settings.QnhRangeNm == range) return;
+            Settings.QnhRangeNm = range;
+            Raise();
             UpdateAtcSectors();
         }
     }
@@ -1384,6 +1406,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand TestAlertSoundCommand { get; }
     public RelayCommand ToggleAdizClearanceCommand { get; }
     public RelayCommand ToggleAtcSectorsCommand { get; }
+    public RelayCommand ToggleQnhUnitCommand { get; }
     public RelayCommand ToggleAarPanelCommand { get; }
     public RelayCommand ToggleLabelsCommand { get; }
     public RelayCommand ToggleTrailsCommand { get; }
@@ -1884,6 +1907,13 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         UpdateAtcSectors();
     }
 
+    private void ToggleQnhUnit()
+    {
+        Settings.QnhInInches = !Settings.QnhInInches;
+        SaveSettings();
+        UpdateAtcSectors();
+    }
+
     private void UpdateAtcSectors()
     {
         if (!Settings.ShowAtcSectors)
@@ -1894,6 +1924,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             _atcRequestedAt = DateTimeOffset.MinValue;
             if (AtcSectors.Count > 0) AtcSectors = [];
             SetAtcList([]);
+            SetQnh(null);
             AtcText = "ATC: off";
             return;
         }
@@ -1915,6 +1946,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             if (AtcSectors.Count > 0) AtcSectors = [];
             _atcLayout = null;
             SetAtcList([]);
+            SetQnh(null);
             AtcListNote = "Waiting for own position";
             return;
         }
@@ -1929,10 +1961,11 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             list = _pushNumbers.AddNumbers(list);
         }
         // The weather of today does not belong to a recorded flight.
-        var qnh = IsReplay ? [] : QnhList.List(_qnhReports, ownship.LatitudeDeg, ownship.LongitudeDeg, now);
-        if (qnh.Count == 0 && _qnhFailed && !IsReplay) qnh = [new("QNH UNAVAILABLE", [])];
-        SetAtcList([.. list, .. qnh]);
-        AtcListNote = list.Count > 0 ? string.Empty :
+        SetQnh(IsReplay ? null :
+            QnhList.List(_qnhReports, ownship.LatitudeDeg, ownship.LongitudeDeg, Settings.QnhRangeNm, Settings.QnhInInches, now) ??
+            (_qnhFailed ? new("QNH UNAVAILABLE", []) : null));
+        SetAtcList(list);
+        AtcListNote = AtcList.Count > 0 ? string.Empty :
             IsReplay ? "Not shown in a replay" :
             _atcFailed ? "VATSIM data unavailable" :
             _atcLoading && _openAtcSectors.Count == 0 ? "Loading" : "No open ATC in range";
@@ -1948,10 +1981,15 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         // Replacing an equal list every two seconds would rebuild the panel for nothing.
         if (Describe(list) != Describe(AtcList)) AtcList = list;
-
-        static string Describe(IReadOnlyList<AtcListGroup> groups) =>
-            string.Join("\n", groups.Select(group => $"{group.Title}|{string.Join("|", group.Positions.Select(position => $"{position.PushNumber} {position.Label}"))}"));
     }
+
+    private void SetQnh(AtcListGroup? qnh)
+    {
+        if (Describe(qnh is null ? [] : [qnh]) != Describe(Qnh is null ? [] : [Qnh])) Qnh = qnh;
+    }
+
+    private static string Describe(IReadOnlyList<AtcListGroup> groups) =>
+        string.Join("\n", groups.Select(group => $"{group.Title}|{string.Join("|", group.Positions.Select(position => $"{position.PushNumber} {position.Label}"))}"));
 
     private async Task LoadAtcAsync()
     {

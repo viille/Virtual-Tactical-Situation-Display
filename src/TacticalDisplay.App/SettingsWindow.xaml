@@ -137,6 +137,12 @@
                                 <StackPanel>
                                     <CheckBox Content="Push numbers" IsChecked="{Binding PushNumbers, Mode=TwoWay}" Foreground="#D9F2EC" Margin="0,10,0,0" />
                                     <TextBlock Text="A short number for each open frequency, the same for everyone on TacticalLink: say &quot;push 4&quot; instead of the frequency. The list then always reaches 100 NM." Foreground="#7CB9A9" TextWrapping="Wrap" Margin="22,2,0,0" />
+                                    <TextBlock Text="{Binding QnhRangeNm, StringFormat='QNH of airports within {0:0} NM'}" Foreground="#7CB9A9" Margin="4,12,4,0" />
+                                    <Slider Minimum="20" Maximum="300" TickFrequency="10" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="QNH range (NM)"
+                                            ToolTip="How far from your aircraft the QNH list reaches. Also used on the tablet."
+                                            Value="{Binding QnhRangeNm, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            Margin="4,2,4,0" />
                                 </StackPanel>
                             </GroupBox>
                             <GroupBox Header="Air Refueling" Foreground="#9AFAD7" Margin="0,0,0,8" Padding="8">

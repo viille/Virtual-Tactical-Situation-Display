@@ -253,12 +253,22 @@ public sealed class AtcSectorTests : IDisposable
         var reports = await service.LoadQnhAsync(CancellationToken.None);
 
         Assert.Equal(new DateTimeOffset(2027, 2, 28, 23, 50, 0, TimeSpan.Zero), Assert.Single(reports).Time);
-        var group = Assert.Single(QnhList.List(reports, 61.317222, 24.963333, now));
-        Assert.Equal("QNH", group.Title);
-        Assert.Equal("EFHK 60 NM Q0998", Assert.Single(group.Positions).Label);
-        Assert.Empty(QnhList.List(reports, 62.1, 24.963333, now));
-        Assert.Empty(QnhList.List(reports, 61.317222, 24.963333, now.AddHours(2)));
+        var group = QnhList.List(reports, 61.317222, 24.963333, 100, false, now)!;
+        Assert.Equal("QNH hPa", group.Title);
+        Assert.Equal("EFHK 60 NM Q 0998", Assert.Single(group.Positions).Label);
+        Assert.Null(QnhList.List(reports, 61.317222, 24.963333, 50, false, now));
+        Assert.Null(QnhList.List(reports, 61.317222, 24.963333, 100, false, now.AddHours(2)));
     }
+
+    [Theory]
+    [InlineData("Q0990", false, "Q 0990")]
+    [InlineData("Q0990", true, "A 2923")]
+    [InlineData("Q1013", true, "A 2991")]
+    [InlineData("A2992", true, "A 2992")]
+    [InlineData("A2992", false, "Q 1013")]
+    [InlineData("A3019", false, "Q 1022")]
+    public void QnhIsShownInTheChosenUnit(string reported, bool inInches, string expected) =>
+        Assert.Equal(expected, QnhList.Format(reported, inInches));
 
     [Theory]
     [InlineData("EFHK 281150Z 20015KT 9999 BKN012 03/01 Q0998 NOSIG", "Q0998")]

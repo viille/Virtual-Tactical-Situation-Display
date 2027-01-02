@@ -1,0 +1,59 @@
+name: QNH check (temporary)
+on:
+  push:
+    branches: [claude/project-thread-0ww962]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet build src/TacticalDisplay.App --configuration Release
+      - name: Run
+        shell: pwsh
+        run: |
+          $data = "$env:APPDATA\VirtualTacticalSituationDisplay"
+          New-Item -ItemType Directory -Force $data, shots | Out-Null
+          Copy-Item src/TacticalDisplay.Tests/TestData/settings-0.16.4/* $data -Recurse -Force
+          $file = "$data\display.json"
+          $json = Get-Content $file -Raw | ConvertFrom-Json
+          $json.DataSourceMode = 'Demo'; $json.AtcListCollapsed = $false; $json.EnableDiagnosticTelemetry = $false
+          $json.VatsimDataFeedUrl = 'https://data.vatsim.net/v3/vatsim-data.json'
+          $json.WindowWidth = 1000; $json.WindowHeight = 700
+          $json | ConvertTo-Json -Depth 9 | Set-Content $file
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+          function Shot($name) {
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bmp = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("$pwd\shots\$name.png")
+          }
+          $exe = (Get-ChildItem src/TacticalDisplay.App/bin/Release -Recurse -Filter TacticalDisplay.App.exe)[0].FullName
+          $p = Start-Process $exe -PassThru
+          $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, 'Change the QNH unit')
+          $button = $null
+          foreach ($i in 1..45) {
+            Start-Sleep 2
+            $button = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst('Descendants', $condition)
+            if ($button -and -not $button.Current.IsOffscreen) { break }
+          }
+          Shot before
+          function Texts { $button.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } }
+          if (-not $button) { "No QNH button"; Get-ChildItem $data -Recurse -Filter *.log | Get-Content -Tail 40; exit 1 }
+          "BEFORE: " + ((Texts) -join ' | ')
+          $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+          Start-Sleep 2
+          Shot after
+          "AFTER: " + ((Texts) -join ' | ')
+          "SAVED: " + (Select-String 'Qnh' $file).Line
+          Stop-Process $p -Force
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots

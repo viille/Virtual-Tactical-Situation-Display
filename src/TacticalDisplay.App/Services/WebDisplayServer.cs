@@ -632,6 +632,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
             AtcSectors = _viewModel.AtcSectors,
             AtcList = _viewModel.AtcList,
             AtcListNote = _viewModel.AtcListNote,
+            Qnh = _viewModel.Qnh,
             Unicom = _viewModel.UnicomText
         }, airspaceRequest, imagePath);
     }
@@ -825,6 +826,9 @@ public sealed class WebDisplayServer : IAsyncDisposable
             case "atc":
                 _viewModel.ToggleAtcSectorsCommand.Execute(null);
                 break;
+            case "qnh-unit":
+                _viewModel.ToggleQnhUnitCommand.Execute(null);
+                break;
             case "target-up":
                 _viewModel.IncreaseTargetSymbolScaleCommand.Execute(null);
                 break;
@@ -1003,6 +1007,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
         public string AtcVersion { get; init; } = "";
         public IReadOnlyList<AtcListGroup> AtcList { get; init; } = [];
         public string AtcListNote { get; init; } = "";
+        public AtcListGroup? Qnh { get; init; }
         public string Unicom { get; init; } = "";
 
         public static WebSnapshot Unavailable(string status) =>
@@ -1542,6 +1547,18 @@ public sealed class WebDisplayServer : IAsyncDisposable
     button:active {
       transform: translateY(1px);
       background: #34505b;
+    }
+    button.atc-qnh {
+      display: block;
+      width: 100%;
+      height: auto;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      text-align: left;
     }
     .mapboxgl-control-container {
       font-family: Consolas, monospace;
@@ -2629,7 +2646,7 @@ public sealed class WebDisplayServer : IAsyncDisposable
     function updateAtcList() {
       const panel = document.getElementById('atcPanel');
       panel.hidden = !snapshot.showAtcSectors;
-      const key = JSON.stringify([snapshot.unicom, snapshot.atcListNote, snapshot.atcList]);
+      const key = JSON.stringify([snapshot.unicom, snapshot.atcListNote, snapshot.atcList, snapshot.qnh]);
       if (key === atcListKey) return;
       const list = document.getElementById('atcList');
       const rows = document.createDocumentFragment();
@@ -2654,6 +2671,16 @@ public sealed class WebDisplayServer : IAsyncDisposable
           badge.className = 'atc-push';
           if (pushNumber != null) badge.title = 'Push ' + pushNumber;
         }
+      }
+      if (snapshot.qnh) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'atc-qnh';
+        button.title = 'Tap to change between hPa and inHg';
+        button.addEventListener('click', () => handleButtonCommand('qnh-unit'));
+        button.append(row('atc-title', snapshot.qnh.title));
+        for (const { callsign, frequency } of snapshot.qnh.positions) button.append(row('atc-row plain', callsign, frequency));
+        rows.append(button);
       }
       list.replaceChildren(rows);
       atcListKey = key;

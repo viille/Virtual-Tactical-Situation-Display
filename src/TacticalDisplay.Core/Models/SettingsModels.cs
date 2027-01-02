@@ -1,3 +1,5 @@
+using TacticalDisplay.Core.Services;
+
 namespace TacticalDisplay.Core.Models;
 
 public sealed class TacticalDisplaySettings
@@ -59,6 +61,9 @@ public sealed class TacticalDisplaySettings
     public bool AreaAlerts { get; set; } = true;
     public bool BingoFuel { get; set; } = true;
     public bool PushNumbers { get; set; } = true;
+    public double QnhRangeNm { get; set; } = QnhList.DefaultRangeNm;
+    /// <summary>Show the QNH in inHg instead of hPa.</summary>
+    public bool QnhInInches { get; set; }
     public bool AirRefueling { get; set; } = true;
     /// <summary>The receiver's TACAN to the tanker.</summary>
     public bool TankerGuidance { get; set; } = true;
