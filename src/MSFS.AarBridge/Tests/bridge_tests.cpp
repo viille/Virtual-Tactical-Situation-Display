@@ -14,6 +14,8 @@ namespace {
 struct Aircraft {
     std::map<std::string, double> values;       // AVars without an index and LVars
     std::map<int, std::pair<double, double>> modern; // index -> quantity, capacity in gallons
+    std::map<int, double> unusable; // index -> gallons that a tank holds besides its quantity; a write sets both together
+    double lostPerWrite = 0; // an aircraft that does not keep what is written, for a reason the bridge does not know
     bool acceptsWrites = true;
     bool readable = true;
     bool sumsLegacyTanks = false;
@@ -180,6 +182,34 @@ void TestUnusableFuel() {
     Apply("a", 20 * kGallon);
     Run(1.1);
     Check(Near(aircraft.modern[1].first, 101) && Near(aircraft.modern[2].first, 70), "and is left as it is");
+}
+
+void TestWritesKeepUnusableFuel() {
+    // The default F/A-18 Super Hornet lost five gallons per tank with each probe, and the probe was repeated every ten seconds.
+    Load({ { 1, { 100.8564, 300 } }, { 2, { 247.9866, 300 } }, { 3, { 0, 300 } } });
+    aircraft.unusable = { { 1, 5 }, { 2, 5 }, { 3, 5 } };
+    const double before = ModernTotal();
+    for (int i = 0; i < 5; ++i) Check(MethodCount(Capabilities()) == 1, "an aircraft with unusable fuel is writable");
+    Check(Near(ModernTotal(), before, 0.001), "and keeps its fuel");
+    Apply("fill", 90 * kGallon);
+    Run(1.1);
+    Check(Near(ModernTotal(), before + 90) && aircraft.modern[3].first > 1, "it receives exactly the portion, also in an empty tank");
+    Apply("drain", -90 * kGallon);
+    Run(1.1);
+    Check(Near(ModernTotal(), before), "and gives exactly the portion");
+}
+
+void TestProbeThatChangesFuelIsNotRepeated() {
+    for (const double lost : { 5.0, -5.0 }) {
+        Load({ { 1, { 100, 500 } }, { 2, { 200, 500 } } });
+        aircraft.lostPerWrite = lost;
+        Check(MethodCount(Capabilities()) == 0, "a tank that does not keep its quantity offers no method");
+        Check(Near(aircraft.modern[1].first, 100) && Near(aircraft.modern[2].first, 200), "its fuel is put back and the other tanks are not touched");
+        aircraft.modern[1].first = 90;
+        g_probe.at -= std::chrono::seconds(60);
+        Fuel();
+        Check(Failed(Apply("a", 30)) && Near(aircraft.modern[1].first, 90), "and nothing is written afterwards");
+    }
 }
 
 void TestMalformedRequests() {
@@ -410,14 +440,19 @@ FsVarError fsVarsAVarGet(FsAVarId id, FsUnitId, FsVarParamArray params, double* 
     }
     if (!aircraft.readable) return FS_VAR_ERROR_FAIL;
     const auto tank = aircraft.modern.find(static_cast<int>(params.index));
-    *value = tank == aircraft.modern.end() ? 0 : name == "FUELSYSTEM TANK QUANTITY" ? tank->second.first : tank->second.second;
+    *value = tank == aircraft.modern.end() ? 0 : name == "FUELSYSTEM TANK QUANTITY" ? tank->second.first :
+        tank->second.second + (name == "FUELSYSTEM TANK CAPACITY" && aircraft.unusable.count(tank->first) != 0 ? aircraft.unusable[tank->first] : 0);
     return FS_VAR_ERROR_NONE;
 }
 
 FsVarError fsVarsAVarSet(FsAVarId id, FsUnitId, FsVarParamArray params, double value, FsObjectId) {
     if (!aircraft.acceptsWrites) return FS_VAR_ERROR_FAIL;
     if (params.size == 0) aircraft.values[names[static_cast<size_t>(id)]] = value;
-    else aircraft.modern.at(static_cast<int>(params.index)).first = value;
+    else {
+        const int index = static_cast<int>(params.index);
+        const double unusable = aircraft.unusable.count(index) != 0 ? aircraft.unusable[index] : 0;
+        aircraft.modern.at(index).first = std::max(0.0, value - unusable - aircraft.lostPerWrite);
+    }
     return FS_VAR_ERROR_NONE;
 }
 
@@ -447,6 +482,8 @@ int main() {
     TestLateRequestsAndResults();
     TestShortReadFailures();
     TestUnusableFuel();
+    TestWritesKeepUnusableFuel();
+    TestProbeThatChangesFuelIsNotRepeated();
     TestMalformedRequests();
     if (failures == 0) std::printf("All bridge tests passed.\n");
     return failures == 0 ? 0 : 1;

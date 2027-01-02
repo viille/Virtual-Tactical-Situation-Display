@@ -229,7 +229,7 @@ public sealed class MsfsAarFlowTests
                 RequestId = request.RequestId,
                 Action = request.Action,
                 ProtocolVersion = request.ProtocolVersion,
-                BridgeVersion = "1.2.0",
+                BridgeVersion = "1.2.2",
                 Status = "Success",
                 Operation = operation,
                 Capabilities = FuelReadDiagnostic is null ? ["fuel.read", "fuel.write"] : [],

@@ -64,6 +64,25 @@ public sealed class MsfsAarFuelAdapterTests
         Assert.False(adapter.CanWriteFuel);
     }
 
+    [Theory]
+    [InlineData("1.2.1")]
+    [InlineData("1.1.10")]
+    [InlineData(null)]
+    public async Task ABridgeThatCanRemoveFuelIsAskedForNothingButItsVersion(string? version)
+    {
+        var transport = new FakeTransport(bridgeVersion: version);
+        var adapter = new MsfsAarFuelAdapter(transport);
+
+        await adapter.ConnectAsync(CancellationToken.None);
+        await adapter.RefreshFuelStateAsync(CancellationToken.None);
+        var steps = await adapter.CheckAsync(CancellationToken.None);
+
+        Assert.All(transport.Actions, action => Assert.Equal("HELLO", action));
+        Assert.False(adapter.CanReadFuel);
+        Assert.Contains("remove fuel", adapter.Diagnostic);
+        Assert.Contains(steps, step => step.IsOk == false && step.Text.Contains("remove fuel", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task ReadOnlyBridgeKeepsFuelReadableButDisablesWrites()
     {
@@ -177,6 +196,7 @@ public sealed class MsfsAarFuelAdapterTests
                 RequestId = request.RequestId,
                 Action = request.Action,
                 ProtocolVersion = 2,
+                BridgeVersion = "1.2.2",
                 Status = "Success",
                 Operation = new() { OperationId = request.OperationId, State = "Completed" },
                 Capabilities = ["fuel.read", "fuel.write"],
@@ -201,22 +221,25 @@ public sealed class MsfsAarFuelAdapterTests
         double initialFuelKg = 100,
         double capacityKg = 500,
         string applyStatus = "Failed",
-        Func<double, double>? applyDelta = null) : IAarBridgeTransport
+        Func<double, double>? applyDelta = null,
+        string? bridgeVersion = "1.2.2") : IAarBridgeTransport
     {
         private double _fuelKg = initialFuelKg;
         public bool IsReadable { get; set; } = true;
+        public List<string> Actions { get; } = [];
         public bool IsConnected => true;
         public void SimulateFuelBurn(int amountKg) => _fuelKg -= amountKg;
 
         public Task<AarBridgeResponse> SendAsync(AarBridgeRequest request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            Actions.Add(request.Action);
             if (request.Action == "HELLO" && timeoutHello)
                 return Task.FromException<AarBridgeResponse>(new TimeoutException("Bridge response timeout."));
             var responseRequestId = request.Action == "HELLO" && invalidReply ? "wrong-request-id" : request.RequestId;
             var response = request.Action switch
             {
-                "HELLO" => new AarBridgeResponse { RequestId = responseRequestId, Action = request.Action, ProtocolVersion = protocolVersion, Status = "Success" },
+                "HELLO" => new AarBridgeResponse { RequestId = responseRequestId, Action = request.Action, ProtocolVersion = protocolVersion, BridgeVersion = bridgeVersion, Status = "Success" },
                 "GET_CAPABILITIES" => new AarBridgeResponse { RequestId = request.RequestId, Action = request.Action, ProtocolVersion = 2, Capabilities = !IsReadable ? [] : writable ? ["fuel.read", "fuel.write"] : ["fuel.read"], Diagnostics = new() { WriteMethods = writable ? ["modern"] : [] }, Status = "Success" },
                 "GET_FUEL_STATE" => new AarBridgeResponse { RequestId = request.RequestId, Action = request.Action, ProtocolVersion = 2, FuelState = State(_fuelKg), Status = "Success" },
                 "APPLY_FUEL_DELTA" => Apply(request),

@@ -26,7 +26,7 @@ using JsonAllocator = rapidjson::Document::AllocatorType;
 
 constexpr char kRequestEvent[] = "VTSD_AAR_REQUEST";
 constexpr char kResponseEvent[] = "VTSD_AAR_RESPONSE";
-constexpr char kBridgeVersion[] = "1.2.1";
+constexpr char kBridgeVersion[] = "1.2.2";
 constexpr int kProtocolVersion = 2;
 constexpr int kMaximumTankIndex = 64;
 constexpr int kMaximumTankIndexGap = 20;
@@ -60,6 +60,7 @@ struct Tank {
     FsAVarId quantityVar = 0;
     double quantityGallons = 0;
     double capacityGallons = 0;
+    double unusableGallons = 0; // MSFS leaves this part out of the quantity that it reports, but a write sets the whole content.
     int priority = 0; // As in flight_model.cfg: a higher value is filled first and emptied last.
 };
 
@@ -80,6 +81,7 @@ using TankPriorities = std::vector<std::pair<std::string, int>>;
 struct WriteProbe {
     TankLayout layout;
     bool writable = false;
+    bool changedFuel = false; // A tank did not keep its quantity. Repeating the probe could drain it.
     SteadyClock::time_point at{};
     std::string reason;
     std::vector<std::string> lines;
@@ -133,6 +135,7 @@ FsAVarId g_newFuelSystem = 0;
 FsAVarId g_unlimitedFuel = 0;
 FsAVarId g_tankQuantity = 0;
 FsAVarId g_tankCapacity = 0;
+FsAVarId g_tankWholeCapacity = 0;
 FsAVarId g_fuelWeightPerGallon = 0;
 FsAVarId g_totalQuantity = 0;
 FsAVarId g_totalQuantityWithUnusable = 0;
@@ -235,7 +238,7 @@ WriteResult WriteTank(const Tank& tank, double gallons, double& readBack, std::s
     FsVarError error = FS_VAR_ERROR_NONE;
     {
         ParamArray params(tank.index);
-        error = fsVarsAVarSet(tank.quantityVar, g_gallonsUnit, params.value, gallons, FS_OBJECT_ID_USER_AIRCRAFT);
+        error = fsVarsAVarSet(tank.quantityVar, g_gallonsUnit, params.value, gallons + tank.unusableGallons, FS_OBJECT_ID_USER_AIRCRAFT);
     }
     if (error != FS_VAR_ERROR_NONE) {
         diagnostic = Format("write refused: tank=%s error=%u", tank.id.c_str(), static_cast<unsigned int>(error));
@@ -243,7 +246,7 @@ WriteResult WriteTank(const Tank& tank, double gallons, double& readBack, std::s
     }
     if (!ReadVar(tank.quantityVar, g_gallonsUnit, tank.index, readBack, tank.id.c_str(), diagnostic)) return WriteResult::NotConfirmed;
     if (std::abs(readBack - gallons) <= 0.01) return WriteResult::Confirmed;
-    diagnostic = Format("read-back differed: tank=%s writtenGal=%.4f readBackGal=%.4f", tank.id.c_str(), gallons, readBack);
+    diagnostic = Format("read-back differed: tank=%s writtenGal=%.4f readBackGal=%.4f unusableGal=%.4f", tank.id.c_str(), gallons, readBack, tank.unusableGallons);
     return WriteResult::NotConfirmed;
 }
 
@@ -294,7 +297,7 @@ bool ReadLegacyTanks(FuelState& state, std::string& diagnostic) {
             if (firstIssue.empty()) firstIssue = issue;
             continue;
         }
-        if (capacity > kEpsilon && !AddTank(state, { named.id, 0, named.quantityVar, quantity, capacity, named.priority }, diagnostic)) return false;
+        if (capacity > kEpsilon && !AddTank(state, { named.id, 0, named.quantityVar, quantity, capacity, 0, named.priority }, diagnostic)) return false;
     }
     // A tank that was not found would otherwise be missing from the transferred amount.
     const double foundGallons = state.totalKg / state.kgPerGallon;
@@ -323,9 +326,11 @@ bool ScanModernTanks(FuelState& state, bool singleTanksOnly, std::string& diagno
             continue;
         }
         misses = 0;
+        double wholeCapacity = 0;
+        if (!ReadVar(g_tankWholeCapacity, g_gallonsUnit, index, wholeCapacity, "FUELSYSTEM TANK CAPACITY", issue)) wholeCapacity = capacity;
         // A tank that exists but cannot be read must not be left out silently.
         if (!ReadVar(g_tankQuantity, g_gallonsUnit, index, quantity, "FUELSYSTEM TANK QUANTITY", diagnostic) ||
-            !AddTank(state, { "tank-" + std::to_string(index), index, g_tankQuantity, quantity, capacity, 0 }, diagnostic)) return false;
+            !AddTank(state, { "tank-" + std::to_string(index), index, g_tankQuantity, quantity, capacity, std::max(0.0, wholeCapacity - capacity), 0 }, diagnostic)) return false;
     }
     if (state.tanks.empty()) diagnostic = firstIssue.empty() ? "no tank has a positive usable capacity" : firstIssue;
     return !state.tanks.empty();
@@ -445,7 +450,8 @@ bool ReadFuelState(FuelState& state) {
     return true;
 }
 
-/// Writes every tank's current value back to learn whether the aircraft accepts them.
+/// Writes every tank's current value back to learn whether the aircraft accepts them. Stops at the first tank that does not keep it,
+/// and puts back once what that tank has lost or gained.
 void ProbeWrites(const FuelState& state) {
     g_probe = {};
     g_probe.layout = LayoutOf(state);
@@ -454,11 +460,23 @@ void ProbeWrites(const FuelState& state) {
     for (const auto& tank : state.tanks) {
         double readBack = tank.quantityGallons;
         std::string diagnostic;
-        const bool confirmed = WriteTank(tank, tank.quantityGallons, readBack, diagnostic) == WriteResult::Confirmed;
+        const auto result = WriteTank(tank, tank.quantityGallons, readBack, diagnostic);
+        const bool confirmed = result == WriteResult::Confirmed;
+        if (result == WriteResult::NotConfirmed) {
+            g_probe.changedFuel = true;
+            Tank corrected = tank;
+            corrected.unusableGallons += tank.quantityGallons - readBack;
+            double restored = readBack;
+            std::string ignored;
+            const bool isRestored = WriteTank(corrected, tank.quantityGallons, restored, ignored) == WriteResult::Confirmed;
+            diagnostic += Format(" restored=%s", isRestored ? "true" : "false");
+        }
         g_probe.writable = g_probe.writable && confirmed;
         g_probe.lines.push_back(Format("tank=%s beforeGal=%.4f readBackGal=%.4f writable=%s detail=%s", tank.id.c_str(), tank.quantityGallons, readBack,
             confirmed ? "true" : "false", diagnostic.empty() ? "none" : diagnostic.c_str()));
-        if (!confirmed && g_probe.reason.empty()) g_probe.reason = diagnostic;
+        if (confirmed) continue;
+        g_probe.reason = diagnostic;
+        return;
     }
 }
 
@@ -466,8 +484,8 @@ void EnsureProbed(const FuelState& state) {
     if (g_operationRunning) return;
     const bool newLayout = !SameLayout(g_probe.layout, LayoutOf(state));
     if (newLayout) g_native.hadNoEffect = false;
-    // A probe that failed may only mean that the aircraft was still loading.
-    if (newLayout || (!g_probe.writable && SecondsSince(g_probe.at) >= kWriteProbeRetrySeconds)) ProbeWrites(state);
+    // A refused write may only mean that the aircraft was still loading.
+    if (newLayout || (!g_probe.writable && !g_probe.changedFuel && SecondsSince(g_probe.at) >= kWriteProbeRetrySeconds)) ProbeWrites(state);
 }
 
 // ---- A32NX family
@@ -910,6 +928,7 @@ extern "C" MSFS_CALLBACK void module_init(void) {
     g_unlimitedFuel = fsVarsGetAVarId("UNLIMITED FUEL");
     g_tankQuantity = fsVarsGetAVarId("FUELSYSTEM TANK QUANTITY");
     g_tankCapacity = fsVarsGetAVarId("FUELSYSTEM TANK USABLE CAPACITY");
+    g_tankWholeCapacity = fsVarsGetAVarId("FUELSYSTEM TANK CAPACITY");
     g_fuelWeightPerGallon = fsVarsGetAVarId("FUEL WEIGHT PER GALLON");
     g_totalQuantity = fsVarsGetAVarId("FUEL TOTAL QUANTITY");
     g_totalQuantityWithUnusable = fsVarsGetAVarId("FUEL TOTAL QUANTITY EX1");
